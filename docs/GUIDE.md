@@ -292,12 +292,16 @@ no menu), and can have a shortcut in *Keyboard shortcuts*.
 options, for the whole app, all off until chosen:
 
 - *Copy on select*: what is selected is copied at once.
-- *Paste on* the middle or the right button. With the right one the
-  terminal has no right-click menu.
-- *Hide the mouse pointer while typing*, until it moves.
-- *Open web addresses with Ctrl+click* (⌘+click): the pointer turns into a
+- *Paste with*: *Off*, the *Middle* or the *Right* button. With the right
+  one the terminal has no right-click menu.
+- *Hide the pointer* while typing, until it moves.
+- *Open web addresses* with Ctrl+click (⌘+click): the pointer turns into a
   hand over an address while Ctrl (⌘) is held.
-- *Triple-click selects the line break too*.
+- *Triple-click* selects the line with its line break.
+
+Dialogs can be used from the keyboard: Tab and Shift+Tab go from control to
+control (the one with the keyboard is ringed in blue) and Space presses or
+switches it.
 
 *Backspace sends*, on the *Terminal* page of the session settings, is `^H`
 (BS), as in SecureCRT: shells erase with it, and Huawei VRP and Nokia

@@ -481,6 +481,11 @@ impl TerminalView {
             response.request_focus();
             self.focus_requested = true;
         }
+        // A dialog in front (or another pane): its fields and buttons get
+        // the keys, Tab included, which the terminal would keep.
+        if !active && !clicked && response.has_focus() {
+            response.surrender_focus();
+        }
         let focused = response.has_focus();
 
         // Fit the grid to the widget, leaving room for the scroll bar.

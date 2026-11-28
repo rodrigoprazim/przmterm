@@ -894,7 +894,7 @@ impl KeymapEditor {
                     ui.label("Does");
                     let kinds = [Kind::Send, Kind::Command, Kind::Script, Kind::Button];
                     let chosen = kinds.iter().position(|k| *k == edit.kind);
-                    if let Some(i) = crate::theme::segmented(
+                    if let Some(i) = crate::widgets::segmented_index(
                         ui,
                         chosen,
                         &["Send text", "App command", "Run script", "Press button"],
@@ -1008,10 +1008,10 @@ cursor (the prompt): the text is sent only when it matches",
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::theme::primary_button(ui, "Save").clicked() {
+                    if crate::widgets::primary_button(ui, "Save").clicked() {
                         done = Some(true);
                     }
-                    if ui.button("Cancel").clicked() || escape {
+                    if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                         done = Some(false);
                     }
                 });

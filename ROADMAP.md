@@ -232,7 +232,7 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
 - Interface refresh, in phases:
   - [x] Theme and fonts: design tokens for both looks, corner radii,
     Inter Medium, JetBrains Mono as the built-in terminal font
-  - [ ] Shared controls (buttons, fields, segmented, toggle, settings rows)
+  - [x] Shared controls (buttons, fields, segmented, toggle, settings rows)
   - [ ] One Settings window (PrzmTerm and session defaults), unsaved
     changes kept until Save, errors beside their field
   - [ ] Menu bar on Windows and Linux, tab menu in groups with shortcuts,

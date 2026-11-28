@@ -236,7 +236,7 @@ impl VaultUi {
                             if ui.button(go).clicked() {
                                 done = Some(true);
                             }
-                            if ui.button("Cancel").clicked() || escape {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                                 done = Some(false);
                             }
                         });
@@ -567,7 +567,7 @@ impl VaultUi {
                     if ui.button("Save").clicked() || enter {
                         done = Some(true);
                     }
-                    if ui.button("Cancel").clicked() || escape {
+                    if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                         done = Some(false);
                     }
                 });
@@ -626,10 +626,10 @@ impl VaultUi {
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Delete").clicked() {
+                        if crate::widgets::danger_button(ui, "Delete").clicked() {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });
@@ -694,7 +694,7 @@ impl VaultUi {
                         if ui.button("Change").clicked() || enter {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });

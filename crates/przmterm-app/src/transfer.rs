@@ -449,7 +449,7 @@ impl TransferDialog {
                                 });
                             }
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             answer = Answer::Cancel;
                         }
                     });

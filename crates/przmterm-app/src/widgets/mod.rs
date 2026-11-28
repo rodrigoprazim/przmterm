@@ -1,0 +1,119 @@
+//! The interface's shared controls: buttons, fields, choices and the rows
+//! and sections settings pages are made of. Their colours and measures come
+//! from [`crate::theme`]; each shows where the keyboard focus is.
+
+mod buttons;
+mod choice;
+mod fields;
+mod layout;
+
+pub use buttons::{danger_button, primary_button, secondary_button};
+pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
+pub use fields::{Field, mono_field, path_field, text_field};
+pub use layout::{help_icon, section, section_header, settings_row, settings_row_wide};
+
+use eframe::egui;
+
+use crate::theme::{RADIUS_CONTROL, p};
+
+/// A ring around `response`'s widget while it has the keyboard focus, so
+/// Tab shows where it is.
+pub fn focus_ring(ui: &egui::Ui, response: &egui::Response) {
+    focus_ring_with(ui, response, RADIUS_CONTROL);
+}
+
+/// [`focus_ring`] for a widget with corners of `radius`.
+pub fn focus_ring_with(ui: &egui::Ui, response: &egui::Response, radius: u8) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(FOCUS_GAP),
+            radius.saturating_add(FOCUS_GAP as u8),
+            egui::Stroke::new(FOCUS_WIDTH, p().primary_text),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
+/// Keeps the keyboard focus inside a dialog shown as a window: Tab goes
+/// round its controls instead of the session list and tabs behind it.
+/// Called after the window is shown, with what it returned.
+pub fn keep_focus_in<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+    if let Some(shown) = shown {
+        ctx.memory_mut(|m| m.set_modal_layer(shown.response.layer_id));
+    }
+}
+
+/// How far the focus ring stands off its widget, and how thick it is.
+const FOCUS_GAP: f32 = 2.0;
+const FOCUS_WIDTH: f32 = 1.5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws `ui` twice in a window-less context: once to find where the
+    /// widget `ui` returns is, then with a click on its middle.
+    fn click_on(mut ui: impl FnMut(&mut egui::Ui) -> egui::Rect) {
+        let ctx = egui::Context::default();
+        let mut rect = egui::Rect::NOTHING;
+        let frame = |ctx: &egui::Context,
+                     events: Vec<egui::Event>,
+                     rect: &mut egui::Rect,
+                     ui: &mut dyn FnMut(&mut egui::Ui) -> egui::Rect| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |root| {
+                egui::CentralPanel::default().show(root, |inner| *rect = ui(inner));
+            })
+            .drop_without_applying_deltas();
+        };
+        frame(&ctx, Vec::new(), &mut rect, &mut ui);
+        let at = rect.center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            &ctx,
+            vec![egui::Event::PointerMoved(at), press(true)],
+            &mut rect,
+            &mut ui,
+        );
+        frame(&ctx, vec![press(false)], &mut rect, &mut ui);
+    }
+
+    #[test]
+    fn a_toggle_flips_when_clicked() {
+        let mut on = false;
+        let mut changed = false;
+        click_on(|ui| {
+            let r = toggle_switch(ui, &mut on, "Copy on select");
+            changed |= r.changed();
+            r.rect
+        });
+        assert!(on && changed);
+    }
+
+    #[test]
+    fn a_segment_picks_its_value() {
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        enum Look {
+            Dark,
+            Light,
+        }
+        let mut look = Look::Dark;
+        let mut changed = false;
+        // Only one segment, so its middle is the control's.
+        click_on(|ui| {
+            let r = segmented_control(ui, &mut look, &[(Look::Light, "Light")]);
+            changed |= r.changed();
+            r.rect
+        });
+        assert_eq!(look, Look::Light);
+        assert!(changed);
+    }
+}

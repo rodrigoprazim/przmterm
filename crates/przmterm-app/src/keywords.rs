@@ -334,8 +334,8 @@ impl KeywordEditor {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    delete = crate::theme::primary_button(ui, "Delete").clicked();
-                    keep = ui.button("Cancel").clicked();
+                    delete = crate::widgets::danger_button(ui, "Delete").clicked();
+                    keep = crate::widgets::secondary_button(ui, "Cancel").clicked();
                 });
             });
         });
@@ -436,7 +436,7 @@ impl KeywordEditor {
                     self.discard();
                     self.perform(action.clone());
                 }
-                if crate::theme::primary_button(ui, "Save and go on").clicked() {
+                if crate::widgets::primary_button(ui, "Save and go on").clicked() {
                     self.pending = None;
                     match self.save() {
                         Ok(()) => self.perform(action.clone()),

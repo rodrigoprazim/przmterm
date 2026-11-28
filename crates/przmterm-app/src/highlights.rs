@@ -133,14 +133,14 @@ impl HighlightsDialog {
                                 |ui| {
                                     let save = ui
                                         .add_enabled_ui(!trimmed.is_empty() && usable, |ui| {
-                                            crate::theme::primary_button(ui, "Save")
+                                            crate::widgets::primary_button(ui, "Save")
                                         })
                                         .inner;
                                     if save.clicked() || (entered && !trimmed.is_empty() && usable)
                                     {
                                         out = Out::Save(trimmed.clone());
                                     }
-                                    if ui.button("Cancel").clicked() {
+                                    if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                                         self.save_name = None;
                                     }
                                 },
@@ -163,7 +163,7 @@ impl HighlightsDialog {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if crate::theme::primary_button(ui, "Close").clicked() {
+                                    if crate::widgets::primary_button(ui, "Close").clicked() {
                                         out = Out::Close;
                                     }
                                 },
@@ -220,9 +220,11 @@ fn rule_row(ui: &mut egui::Ui, i: usize, rule: &mut Rule, focus: bool) -> bool {
         ui.add_space(4.0);
         color_button(ui, i, &mut rule.color);
         ui.add_space(4.0);
-        if let Some(pick) =
-            crate::theme::segmented(ui, Some(usize::from(rule.whole_line)), &["Text", "Line"])
-        {
+        if let Some(pick) = crate::widgets::segmented_index(
+            ui,
+            Some(usize::from(rule.whole_line)),
+            &["Text", "Line"],
+        ) {
             rule.whole_line = pick == 1;
         }
         ui.add_space(4.0);
