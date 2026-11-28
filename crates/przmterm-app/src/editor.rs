@@ -989,8 +989,8 @@ impl Editor {
                                 .show(ui, |ui| {
                                     ui.label(
                                         egui::RichText::new(self.page.label())
-                                            .font(egui::FontId::new(17.0, crate::theme::semibold()))
-                                            .color(crate::theme::p().text_strong),
+                                            .font(crate::theme::title_font())
+                                            .color(crate::theme::p().text_primary),
                                     );
                                     ui.add_space(6.0);
                                     self.form(ui, &cx, root)
@@ -2518,7 +2518,7 @@ fn reset<T>(ui: &mut egui::Ui, value: &mut Option<T>, inherited: &str) {
 pub fn color_sample(ui: &mut egui::Ui, bg: [u8; 3], fg: [u8; 3]) {
     egui::Frame::new()
         .fill(crate::view::rgb(bg))
-        .stroke(egui::Stroke::new(1.0, crate::theme::p().control_border))
+        .stroke(egui::Stroke::new(1.0, crate::theme::p().border_subtle))
         .corner_radius(4)
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {

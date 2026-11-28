@@ -988,7 +988,7 @@ impl SftpBrowser {
                                 }
                                 State::Done => {
                                     ui.colored_label(
-                                        egui::Color32::from_rgb(110, 200, 120),
+                                        crate::theme::p().success,
                                         format!("done, {}", size_text(t.total)),
                                     );
                                 }

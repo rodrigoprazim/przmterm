@@ -281,10 +281,10 @@ impl Status {
         }
     }
 
-    fn draw(self, ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect) {
+    fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
         let color = match self {
             Status::Alert(c) => view::rgb(c),
-            _ => status_color(ui, self != Status::Disconnected),
+            _ => status_color(self != Status::Disconnected),
         };
         icons::draw(painter, self.icon(), rect, color);
     }
@@ -292,12 +292,11 @@ impl Status {
 
 /// The colour of a connection's status: green while connected, red once
 /// it has ended.
-fn status_color(ui: &egui::Ui, connected: bool) -> egui::Color32 {
-    match (connected, ui.visuals().dark_mode) {
-        (true, true) => egui::Color32::from_rgb(70, 190, 100),
-        (true, false) => egui::Color32::from_rgb(30, 150, 60),
-        (false, true) => egui::Color32::from_rgb(225, 85, 75),
-        (false, false) => egui::Color32::from_rgb(200, 50, 45),
+fn status_color(connected: bool) -> egui::Color32 {
+    if connected {
+        theme::p().success
+    } else {
+        theme::p().danger
     }
 }
 
@@ -354,7 +353,7 @@ fn tab_widget(
     let text_color = if active {
         view::rgb(ink.fg)
     } else {
-        theme::p().text_weak
+        theme::p().text_secondary
     };
     let galley = ui
         .painter()
@@ -410,7 +409,7 @@ fn tab_widget(
                 egui::pos2(x + 6.0, rect.center().y),
                 egui::vec2(14.0, 14.0),
             );
-            status.draw(ui, painter, icon);
+            status.draw(painter, icon);
             x += dot_w;
         }
         painter.galley(
@@ -420,10 +419,10 @@ fn tab_widget(
         );
         if active || hovered {
             if close.hovered() {
-                painter.rect_filled(close_rect, 4, theme::p().pressed);
+                painter.rect_filled(close_rect, 4, theme::p().bg_pressed);
             }
             let mark = if close.hovered() && !active {
-                theme::p().text_strong
+                theme::p().text_primary
             } else {
                 text_color
             };
@@ -680,16 +679,6 @@ struct GroupName {
     tabs: Vec<u64>,
     name: String,
 }
-
-/// The colours groups take in turn.
-const GROUP_COLORS: [egui::Color32; 6] = [
-    egui::Color32::from_rgb(90, 160, 240),
-    egui::Color32::from_rgb(110, 190, 110),
-    egui::Color32::from_rgb(230, 160, 60),
-    egui::Color32::from_rgb(200, 110, 200),
-    egui::Color32::from_rgb(90, 190, 190),
-    egui::Color32::from_rgb(220, 100, 100),
-];
 
 /// User actions, collected while drawing and applied afterwards.
 enum Action {
@@ -1773,11 +1762,11 @@ impl PrzmApp {
         let id = self.next_group;
         self.next_group += 1;
         let used: Vec<egui::Color32> = self.groups.iter().map(|g| g.color).collect();
-        let color = GROUP_COLORS
+        let color = theme::GROUP_COLORS
             .iter()
             .copied()
             .find(|c| !used.contains(c))
-            .unwrap_or(GROUP_COLORS[id as usize % GROUP_COLORS.len()]);
+            .unwrap_or(theme::GROUP_COLORS[id as usize % theme::GROUP_COLORS.len()]);
         self.groups.push(Group {
             id,
             name: if name.is_empty() {
@@ -2689,21 +2678,21 @@ impl PrzmApp {
         // Shaped like the other status bar buttons: filled green while
         // logging, red while not, with an icon that keeps the state readable
         // without colour (a file being written, or a plain one).
-        let green = egui::Color32::from_rgb(40, 135, 65);
-        let red = egui::Color32::from_rgb(160, 52, 52);
+        let green = theme::p().success_fill;
+        let red = theme::p().danger_fill;
         let (text, fill, icon, icon_color) = if logging {
             (
                 format!("Log  {}", short_name(name.as_deref().unwrap_or(""))),
                 green,
                 icons::Icon::Logging,
-                egui::Color32::WHITE,
+                theme::p().on_primary,
             )
         } else {
             (
                 "Log".to_string(),
                 red,
                 icons::Icon::NotLogging,
-                egui::Color32::from_white_alpha(170),
+                theme::p().on_primary.gamma_multiply(0.67),
             )
         };
         let response = icons::icon_text_button(
@@ -2712,7 +2701,7 @@ impl PrzmApp {
             icon_color,
             &text,
             Some(fill),
-            Some(egui::Color32::WHITE),
+            Some(theme::p().on_primary),
         )
         .on_hover_text(match (&name, logging) {
             (Some(name), true) => format!(
@@ -3120,8 +3109,8 @@ impl PrzmApp {
                 );
                 ui.add_space(6.0);
                 egui::Frame::new()
-                    .fill(theme::p().sunken)
-                    .stroke(egui::Stroke::new(1.0, theme::p().border))
+                    .fill(theme::p().bg_input)
+                    .stroke(egui::Stroke::new(1.0, theme::p().border_subtle))
                     .corner_radius(4)
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
@@ -3245,8 +3234,8 @@ impl PrzmApp {
                         ui.weak(you);
                         theme::section_title(ui, "What's new");
                         egui::Frame::new()
-                            .fill(theme::p().sunken)
-                            .stroke(egui::Stroke::new(1.0, theme::p().border))
+                            .fill(theme::p().bg_input)
+                            .stroke(egui::Stroke::new(1.0, theme::p().border_subtle))
                             .corner_radius(4)
                             .inner_margin(egui::Margin::same(10))
                             .show(ui, |ui| {
@@ -3816,7 +3805,7 @@ impl PrzmApp {
         let mut pasted: Option<(usize, String)> = None;
         let broadcast = self.broadcast;
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            let mark = broadcast_color(ui.visuals());
+            let mark = broadcast_color();
             let tab = &mut self.tabs[self.active_tab];
             let area = ui.available_rect_before_wrap();
             let n = tab.panes.len();
@@ -3834,10 +3823,7 @@ impl PrzmApp {
                         egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), PANE_CAPTION));
                     let visuals = ui.visuals();
                     let (fill, text) = if active {
-                        (
-                            egui::Color32::from_rgb(30, 70, 100),
-                            egui::Color32::from_rgb(220, 240, 255),
-                        )
+                        (theme::p().caption_active, theme::p().caption_active_text)
                     } else {
                         (visuals.faint_bg_color, visuals.weak_text_color())
                     };
@@ -3849,7 +3835,7 @@ impl PrzmApp {
                             egui::pos2(left + 6.0, caption.center().y),
                             egui::vec2(12.0, 12.0),
                         );
-                        status.draw(ui, &ui.painter().with_clip_rect(caption), icon);
+                        status.draw(&ui.painter().with_clip_rect(caption), icon);
                         left += 16.0;
                     }
                     ui.painter().with_clip_rect(caption).text(
@@ -3985,7 +3971,7 @@ impl PrzmApp {
             if let Some((from, at)) = dragging {
                 if let Some(to) = target_at(at).filter(|&to| to != from) {
                     let target = tab.layout.rect(area, to, n, gap);
-                    let blue = egui::Color32::from_rgb(110, 200, 255);
+                    let blue = theme::p().primary_text;
                     ui.painter()
                         .rect_filled(target, 0.0, blue.gamma_multiply(0.18));
                     ui.painter().rect_stroke(
@@ -5203,7 +5189,7 @@ impl PrzmApp {
 /// group can do.
 fn group_label(ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action>) {
     let text = egui::RichText::new(&group.name)
-        .color(egui::Color32::from_gray(20))
+        .color(theme::p().on_warning)
         .strong();
     let response = ui
         .add(
@@ -5439,12 +5425,8 @@ fn short_name(name: &str) -> String {
 /// The colour that frames the pane with the keyboard; with "send to all"
 /// every pane that gets the keys is framed in it, and the status bar
 /// button wears it too.
-fn broadcast_color(visuals: &egui::Visuals) -> egui::Color32 {
-    if visuals.dark_mode {
-        egui::Color32::from_rgb(110, 200, 255)
-    } else {
-        egui::Color32::from_rgb(0, 105, 175)
-    }
+fn broadcast_color() -> egui::Color32 {
+    theme::p().broadcast
 }
 
 /// The "File Browser" submenu of a tab or a session: `Some(true)` when SCP
@@ -5575,7 +5557,7 @@ fn tree_row(
             RowKind::Folder(_) => icons::draw(painter, icons::Icon::Folder, icon_rect(x), color),
             RowKind::Session { protocol, open } => {
                 let icon_color = if open {
-                    status_color(ui, true)
+                    status_color(true)
                 } else {
                     ui.visuals().weak_text_color()
                 };
@@ -6144,8 +6126,8 @@ impl eframe::App for PrzmApp {
                 if !weak.is_empty() {
                     ui.label(
                         egui::RichText::new(" legacy ")
-                            .color(egui::Color32::BLACK)
-                            .background_color(egui::Color32::from_rgb(240, 170, 60)),
+                            .color(theme::p().on_warning)
+                            .background_color(theme::p().warning),
                     )
                     .on_hover_text(format!(
                         "This connection uses old, weak algorithms: {}.\n\
@@ -6160,7 +6142,7 @@ impl eframe::App for PrzmApp {
                     let broadcast = split && {
                         let button = if self.broadcast {
                             // Outlined in the same colour as the panes it types into.
-                            let mark = broadcast_color(ui.visuals());
+                            let mark = broadcast_color();
                             egui::Button::new(
                                 egui::RichText::new("⇶ Typing to all").color(mark).strong(),
                             )
@@ -6232,7 +6214,7 @@ impl eframe::App for PrzmApp {
                         let arrow = if t.sending { "↑" } else { "↓" };
                         ui.label(
                             egui::RichText::new(format!("{arrow} {} {} {amount}", t.label, p.file))
-                                .color(theme::p().accent_text),
+                                .color(theme::p().primary_text),
                         );
                     }
                     if let Some(name) = pane.script_name() {
@@ -6244,7 +6226,7 @@ impl eframe::App for PrzmApp {
                             actions.push(Action::StopScript(self.active_tab));
                         }
                         ui.label(
-                            egui::RichText::new(format!("▶ {name}")).color(theme::p().accent_text),
+                            egui::RichText::new(format!("▶ {name}")).color(theme::p().primary_text),
                         );
                     }
                     if pane.view.offer_break
@@ -6264,7 +6246,7 @@ impl eframe::App for PrzmApp {
                         // on hover.
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(text).color(theme::p().accent_text),
+                                egui::RichText::new(text).color(theme::p().primary_text),
                             )
                             .truncate(),
                         );
@@ -6281,6 +6263,7 @@ impl eframe::App for PrzmApp {
 
         if self.sessions_hidden {
             egui::Panel::left("sessions-folded")
+                .frame(theme::sidebar(ui.style()))
                 .resizable(false)
                 .exact_size(30.0)
                 .show(ui, |ui| {
@@ -6297,6 +6280,7 @@ impl eframe::App for PrzmApp {
         }
         let mut sessions_open = !self.sessions_hidden;
         egui::Panel::left("sessions")
+            .frame(theme::sidebar(ui.style()))
             .resizable(true)
             .default_size(220.0)
             .show_collapsible(ui, &mut sessions_open, |ui| {

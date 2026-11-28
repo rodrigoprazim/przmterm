@@ -365,8 +365,8 @@ impl KeywordEditor {
     /// No set to edit yet.
     fn empty_ui(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
-            .fill(crate::theme::p().sunken)
-            .stroke(egui::Stroke::new(1.0, crate::theme::p().border))
+            .fill(crate::theme::p().bg_input)
+            .stroke(egui::Stroke::new(1.0, crate::theme::p().border_subtle))
             .corner_radius(4)
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
@@ -474,8 +474,8 @@ impl KeywordEditor {
         let mut swap = None;
         let count = self.set.rules.len();
         egui::Frame::new()
-            .fill(crate::theme::p().sunken)
-            .stroke(egui::Stroke::new(1.0, crate::theme::p().border))
+            .fill(crate::theme::p().bg_input)
+            .stroke(egui::Stroke::new(1.0, crate::theme::p().border_subtle))
             .corner_radius(4)
             .inner_margin(egui::Margin::same(6))
             .show(ui, |ui| {

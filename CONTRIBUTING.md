@@ -52,6 +52,15 @@ add one, put its Lucide name in `scripts/lucide-icons.py`, run it on the
 code point to `Icon` in `crates/przmterm-app/src/icons.rs`; a test checks
 that the font has every icon.
 
+## Fonts
+
+The interface is set in Inter (Regular, Medium, SemiBold) and monospace
+text and the terminal in JetBrains Mono, all under the SIL Open Font
+License, with their licences beside them in `assets/fonts/`. Colours,
+corner radii, spacing and text sizes come from `crates/przmterm-app/src/theme.rs`
+(the `Palette` tokens and the constants after it): use those rather than
+numbers of your own.
+
 ## Installer artwork
 
 The disk image background (`packaging/macos/`) and the setup pictures

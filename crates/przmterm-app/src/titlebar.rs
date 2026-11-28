@@ -45,9 +45,9 @@ fn paint(frame: &eframe::Frame, dark: bool) {
     let color = |c: egui::Color32| Color::from_rgb(c.r(), c.g(), c.b());
     // The bar in the colour of the bar under it (Quick connect), its title
     // in the interface's text colour, the window's edge in its lines'.
-    window.set_title_background_color(Some(color(pal.chrome)));
-    window.set_title_text_color(color(pal.text));
-    window.set_border_color(Some(color(pal.border)));
+    window.set_title_background_color(Some(color(pal.bg_app)));
+    window.set_title_text_color(color(pal.text_primary));
+    window.set_border_color(Some(color(pal.border_subtle)));
     tracing::debug!("title bar {}", if dark { "dark" } else { "light" });
 }
 

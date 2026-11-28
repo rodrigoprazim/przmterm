@@ -7,7 +7,21 @@ use std::sync::{Arc, OnceLock};
 use eframe::egui;
 
 /// Shown for the font that comes with PrzmTerm.
-pub const BUILT_IN: &str = "Built-in (Hack)";
+pub const BUILT_IN: &str = "Built-in (JetBrains Mono)";
+/// Hack, the built-in font before JetBrains Mono, which also comes with
+/// PrzmTerm (in egui): chosen by this name.
+pub const HACK: &str = "Hack";
+/// JetBrains Mono's name among egui's fonts.
+const JETBRAINS_MONO: &str = "JetBrainsMono";
+/// The height of a line of Hack, in ems (2384 of 2048 units): JetBrains
+/// Mono's own (1.32) is set to it, so the terminal shows as many rows as
+/// before.
+const LINE_HEIGHT: f32 = 2384.0 / 2048.0;
+
+/// The egui family of [`HACK`], with the other built-in fonts after it.
+fn hack_family() -> egui::FontFamily {
+    egui::FontFamily::Name("builtin:Hack".into())
+}
 
 /// The installed font families the terminal can use, sorted.
 #[derive(Debug, Default, Clone)]
@@ -70,6 +84,9 @@ impl TermFonts {
         let Some(name) = name.filter(|n| !n.is_empty() && *n != BUILT_IN) else {
             return egui::FontFamily::Monospace;
         };
+        if name == HACK {
+            return hack_family();
+        }
         let pass = ctx.cumulative_pass_nr();
         if let Some(&added) = self.loaded.get(name) {
             return if pass > added {
@@ -200,12 +217,22 @@ pub fn font_menu(
             if matches(BUILT_IN) && ui.selectable_label(current.is_none(), BUILT_IN).clicked() {
                 picked = Some(FontChoice::BuiltIn);
             }
+            if matches(HACK)
+                && ui
+                    .selectable_label(current == Some(HACK), "Hack (built-in)")
+                    .clicked()
+            {
+                picked = Some(FontChoice::Family(HACK.to_string()));
+            }
             let Some(list) = list else {
                 ui.weak("Reading the installed fonts…");
                 return;
             };
             let mut section = |ui: &mut egui::Ui, title: &str, names: &[String]| {
-                let shown: Vec<&String> = names.iter().filter(|n| matches(n)).collect();
+                let shown: Vec<&String> = names
+                    .iter()
+                    .filter(|n| matches(n) && n.as_str() != HACK)
+                    .collect();
                 if shown.is_empty() {
                     return;
                 }
@@ -325,9 +352,81 @@ fn base_definitions() -> egui::FontDefinitions {
             family.push(SYMBOLS.to_owned());
         }
     }
+    // JetBrains Mono first for the terminal and for monospace text in the
+    // interface; Hack stays next, and as a family of its own to choose.
+    let mut jetbrains = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf").to_vec();
+    fit_line_height(&mut jetbrains, LINE_HEIGHT);
+    fonts.font_data.insert(
+        JETBRAINS_MONO.to_owned(),
+        Arc::new(egui::FontData::from_owned(jetbrains)),
+    );
+    let mono = fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default();
+    let others: Vec<String> = mono.iter().filter(|n| *n != "Hack").cloned().collect();
+    mono.insert(0, JETBRAINS_MONO.to_owned());
+    let mut hack = vec!["Hack".to_owned(), JETBRAINS_MONO.to_owned()];
+    hack.extend(others);
+    fonts.families.insert(hack_family(), hack);
     crate::theme::add_fonts(&mut fonts);
     crate::icons::add_font(&mut fonts);
     fonts
+}
+
+/// Sets a font's line height to `line` ems, ascent and descent shrunk or
+/// grown alike and no gap between lines: the vertical metrics in `hhea`
+/// and `OS/2` are rewritten in place (the glyphs stay as they are). Whether
+/// they were.
+fn fit_line_height(font: &mut [u8], line: f32) -> bool {
+    let u16_at = |font: &[u8], at: usize| -> Option<u16> {
+        Some(u16::from_be_bytes(font.get(at..at + 2)?.try_into().ok()?))
+    };
+    let u32_at = |font: &[u8], at: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(font.get(at..at + 4)?.try_into().ok()?))
+    };
+    let table = |font: &[u8], tag: &[u8; 4]| -> Option<(usize, usize)> {
+        let count = usize::from(u16_at(font, 4)?);
+        (0..count).find_map(|i| {
+            let at = 12 + 16 * i;
+            (font.get(at..at + 4)? == tag).then_some(())?;
+            let start = u32_at(font, at + 8)? as usize;
+            let len = u32_at(font, at + 12)? as usize;
+            (start + len <= font.len()).then_some((start, len))
+        })
+    };
+    let (Some((head, head_len)), Some((hhea, hhea_len))) =
+        (table(font, b"head"), table(font, b"hhea"))
+    else {
+        return false;
+    };
+    if head_len < 20 || hhea_len < 10 {
+        return false;
+    }
+    let Some(units) = u16_at(font, head + 18).map(f32::from) else {
+        return false;
+    };
+    let ascent = f32::from(u16_at(font, hhea + 4).unwrap_or(0) as i16);
+    let descent = -f32::from(u16_at(font, hhea + 6).unwrap_or(0) as i16);
+    if units <= 0.0 || ascent + descent <= 0.0 {
+        return false;
+    }
+    let scale = line * units / (ascent + descent);
+    let new_ascent = (ascent * scale).round() as i16;
+    let new_descent = (descent * scale).round() as i16;
+    let os2 = table(font, b"OS/2").filter(|&(_, len)| len >= 78);
+    let mut put = |at: usize, value: i16| font[at..at + 2].copy_from_slice(&value.to_be_bytes());
+    put(hhea + 4, new_ascent);
+    put(hhea + 6, -new_descent);
+    put(hhea + 8, 0);
+    if let Some((os2, _)) = os2 {
+        put(os2 + 68, new_ascent);
+        put(os2 + 70, -new_descent);
+        put(os2 + 72, 0);
+        put(os2 + 74, new_ascent);
+        put(os2 + 76, new_descent);
+    }
+    true
 }
 
 /// The interface's symbol font (see [`base_definitions`]).
@@ -359,6 +458,45 @@ mod tests {
                 String::from_utf8_lossy(&font[at..at + 4]).into_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn jetbrains_mono_is_first_with_the_line_height_of_hack() {
+        use skrifa::MetadataProvider;
+        use skrifa::prelude::{LocationRef, Size};
+        let defs = base_definitions();
+        let mono = &defs.families[&egui::FontFamily::Monospace];
+        assert_eq!(mono[0], JETBRAINS_MONO);
+        assert!(mono.contains(&"Hack".to_string()), "Hack still falls back");
+        let hack = &defs.families[&hack_family()];
+        assert_eq!(hack[..2], ["Hack".to_string(), JETBRAINS_MONO.to_string()]);
+        assert_eq!(hack[2..], mono[2..], "the same fallbacks after them");
+
+        let data = &defs.font_data[JETBRAINS_MONO];
+        let font = skrifa::FontRef::new((*data.font).as_ref()).unwrap();
+        let m = font.metrics(Size::unscaled(), LocationRef::default());
+        let line = (m.ascent - m.descent + m.leading) / f32::from(m.units_per_em);
+        assert!((line - LINE_HEIGHT).abs() < 0.002, "{line}");
+        // Shrunk alike: the baseline stays where the font puts it.
+        assert!((m.ascent / -m.descent - 1020.0 / 300.0).abs() < 0.02);
+
+        let mut atlas = crate::atlas::Atlas::default();
+        atlas.set_fonts(&defs);
+        let jetbrains = atlas.ascent(&egui::FontFamily::Monospace, 14.0);
+        assert!((jetbrains - 14.0 * 0.9).abs() < 0.01, "{jetbrains}");
+        let hack = atlas.ascent(&hack_family(), 14.0);
+        assert!((hack - 14.0 * 1901.0 / 2048.0).abs() < 0.01, "{hack}");
+    }
+
+    #[test]
+    fn a_broken_font_keeps_its_line_height() {
+        let mut nothing = Vec::new();
+        assert!(!fit_line_height(&mut nothing, 1.0));
+        // A directory naming tables past the end of the file.
+        let mut short = directory(&[b"head", b"hhea"]);
+        let copy = short.clone();
+        assert!(!fit_line_height(&mut short, 1.0));
+        assert_eq!(short, copy);
     }
 
     #[test]
