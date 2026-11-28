@@ -289,7 +289,7 @@ impl ScriptGuide {
                         });
                         if let Some((ok, text)) = &self.message {
                             let color = if *ok {
-                                egui::Color32::from_rgb(110, 200, 120)
+                                crate::theme::p().success
                             } else {
                                 ui.visuals().error_fg_color
                             };

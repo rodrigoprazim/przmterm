@@ -7,6 +7,18 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A new look for the interface, dark and light: zinc greys, a deeper blue
+  accent, rounder corners on controls (6) and windows (10), Inter Medium on
+  buttons, and status colours (connected, disconnected, legacy, logging)
+  from one set of colours. Text sizes and the height of controls are as
+  they were. Every text colour reads at a contrast of 4.5:1 or more.
+- The terminal's built-in font is JetBrains Mono (with the line height
+  Hack had, so as many rows fit). Sessions that never chose a font get it;
+  Hack is still in the font list as *Hack (built-in)*, and monospace text
+  in the interface is JetBrains Mono too.
+
 ## [1.0.0-rc.11] - 2026-11-26
 
 ### Added

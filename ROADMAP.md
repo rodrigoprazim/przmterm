@@ -229,6 +229,15 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
 - [x] Buttons and shortcuts that type a password can require the prompt
   they answer (*Only when*, `only_when`); changing them in the app asks for
   the master password
+- Interface refresh, in phases:
+  - [x] Theme and fonts: design tokens for both looks, corner radii,
+    Inter Medium, JetBrains Mono as the built-in terminal font
+  - [ ] Shared controls (buttons, fields, segmented, toggle, settings rows)
+  - [ ] One Settings window (PrzmTerm and session defaults), unsaved
+    changes kept until Save, errors beside their field
+  - [ ] Menu bar on Windows and Linux, tab menu in groups with shortcuts,
+    REC on logging tabs, status bar reordered
+  - [ ] Timestamp on each line of session logs
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

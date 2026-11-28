@@ -10,7 +10,9 @@ License: MIT or Apache-2.0
  LICENSE-APACHE at https://github.com/rodrigoprazim/przmterm.
 
 Files: usr/bin/*
-Copyright: The Inter Project Authors; Lucide Icons and Contributors
+Copyright: The Inter Project Authors; The JetBrains Mono Project Authors;
+ Lucide Icons and Contributors
 License: OFL-1.1 and ISC
- Built into the programs, beside PrzmTerm's own code: the Inter fonts
- (SIL Open Font License 1.1) and the Lucide icons (ISC licence).
+ Built into the programs, beside PrzmTerm's own code: the Inter and
+ JetBrains Mono fonts (SIL Open Font License 1.1) and the Lucide icons (ISC
+ licence).

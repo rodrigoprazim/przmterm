@@ -1,7 +1,7 @@
 //! PrzmTerm's look: the colours, sizes and fonts of the interface, in the
 //! spirit of today's editors (flat surfaces, thin borders, one blue
-//! accent), dark or light. The terminal's own colours belong to the
-//! sessions.
+//! accent), dark or light. Every colour and measure of the interface comes
+//! from here; the terminal's own colours belong to the sessions.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,77 +15,181 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// The interface's colours, one set for the dark look and one for the light.
+/// The interface's colours (its design tokens), one set for the dark look
+/// and one for the light. Text colours keep a contrast of at least 4.5:1
+/// on every background here, except `text_disabled`.
 pub struct Palette {
-    /// The window's own surfaces: the side panel, the bars.
-    pub chrome: Color32,
-    /// The tab strip, dialogs and menus.
-    pub raised: Color32,
-    /// Text fields and lists inside dialogs.
-    pub sunken: Color32,
-    /// Lines between areas.
-    pub border: Color32,
-    /// Borders of controls (fields, buttons), a little stronger.
-    pub control_border: Color32,
-    /// The border of a control under the pointer.
-    pub hover_border: Color32,
-    /// A button's own fill.
-    pub button: Color32,
-    pub hover: Color32,
+    /// The window itself: the bars at the top and the bottom.
+    pub bg_app: Color32,
+    /// The session list and the tab strip.
+    pub bg_sidebar: Color32,
+    /// Dialogs, cards and the pop-ups of combo boxes and menus.
+    pub bg_surface: Color32,
+    /// Text fields, combo boxes, segmented controls and buttons.
+    pub bg_input: Color32,
+    /// A control or row under the pointer.
+    pub bg_hover: Color32,
+    /// A control being pressed.
+    pub bg_pressed: Color32,
     /// A tab under the pointer, a shade off the tab strip.
     pub tab_hover: Color32,
-    pub pressed: Color32,
-    pub text: Color32,
-    pub text_strong: Color32,
-    pub text_weak: Color32,
-    /// The accent: focus, selection, links.
-    pub accent: Color32,
-    pub accent_text: Color32,
-    /// A selected row or item.
+    /// A selected row, item or text.
     pub selected: Color32,
+    /// Lines between areas, and the borders of controls.
+    pub border_subtle: Color32,
+    /// The border of a control under the pointer.
+    pub border_strong: Color32,
+    pub text_primary: Color32,
+    /// Descriptions and secondary labels.
+    pub text_secondary: Color32,
+    /// Placeholders and what cannot be used.
+    pub text_disabled: Color32,
+    /// The main button, selection and focus.
+    pub primary: Color32,
+    pub primary_hover: Color32,
+    pub primary_active: Color32,
+    /// The accent as text (links, what is running): lighter than
+    /// `primary` in the dark look, so it reads.
+    pub primary_text: Color32,
+    /// Text and marks on `primary`, `success_fill` and `danger_fill`.
+    pub on_primary: Color32,
+    /// Errors and destructive actions.
+    pub danger: Color32,
+    /// An error as text.
+    pub danger_text: Color32,
+    /// Connected, done.
+    pub success: Color32,
+    /// Warnings, reconnecting.
+    pub warning: Color32,
+    /// Text on `warning` and on the group colours.
+    pub on_warning: Color32,
+    /// `success` and `danger` deep enough to carry `on_primary` text (the
+    /// log button of the status bar).
+    pub success_fill: Color32,
+    pub danger_fill: Color32,
+    /// What typing to every pane of a tab is marked with.
+    pub broadcast: Color32,
+    /// The pane in front's caption in a split tab, and its text.
+    pub caption_active: Color32,
+    pub caption_active_text: Color32,
     /// How dark the shadows under windows and menus are.
     pub shadow: u8,
 }
 
 pub const DARK: Palette = Palette {
-    chrome: rgb(25, 26, 27),
-    raised: rgb(32, 33, 34),
-    sunken: rgb(18, 19, 20),
-    border: rgb(43, 44, 45),
-    control_border: rgb(58, 59, 61),
-    hover_border: rgb(78, 79, 82),
-    button: rgb(42, 43, 45),
-    hover: rgb(45, 46, 48),
-    tab_hover: rgb(39, 40, 42),
-    pressed: rgb(55, 56, 58),
-    text: rgb(204, 204, 204),
-    text_strong: rgb(240, 240, 240),
-    text_weak: rgb(140, 141, 143),
-    accent: rgb(0, 120, 212),
-    accent_text: rgb(55, 148, 255),
-    selected: rgb(4, 57, 94),
+    bg_app: rgb(0x12, 0x12, 0x14),
+    bg_sidebar: rgb(0x18, 0x18, 0x1b),
+    bg_surface: rgb(0x1f, 0x1f, 0x23),
+    bg_input: rgb(0x27, 0x27, 0x2a),
+    bg_hover: rgb(0x2e, 0x2e, 0x33),
+    bg_pressed: rgb(0x36, 0x36, 0x3c),
+    tab_hover: rgb(0x23, 0x23, 0x27),
+    selected: rgb(0x1b, 0x2b, 0x4f),
+    border_subtle: rgb(0x2a, 0x2a, 0x30),
+    border_strong: rgb(0x3f, 0x3f, 0x46),
+    text_primary: rgb(0xed, 0xed, 0xef),
+    text_secondary: rgb(0xa1, 0xa1, 0xaa),
+    text_disabled: rgb(0x71, 0x71, 0x7a),
+    primary: rgb(0x25, 0x63, 0xeb),
+    primary_hover: rgb(0x1d, 0x4e, 0xd8),
+    primary_active: rgb(0x1e, 0x40, 0xaf),
+    primary_text: rgb(0x60, 0xa5, 0xfa),
+    on_primary: rgb(0xff, 0xff, 0xff),
+    danger: rgb(0xef, 0x44, 0x44),
+    danger_text: rgb(0xf8, 0x71, 0x71),
+    success: rgb(0x22, 0xc5, 0x5e),
+    warning: rgb(0xf5, 0x9e, 0x0b),
+    on_warning: rgb(0x18, 0x18, 0x1b),
+    success_fill: rgb(0x15, 0x80, 0x3d),
+    danger_fill: rgb(0xb9, 0x1c, 0x1c),
+    broadcast: rgb(0x6e, 0xc8, 0xff),
+    caption_active: rgb(0x1e, 0x3a, 0x8a),
+    caption_active_text: rgb(0xdb, 0xea, 0xfe),
     shadow: 140,
 };
 
+/// The same tokens for the light look (the specification gives only the
+/// dark ones): zinc greys, the same blue.
 pub const LIGHT: Palette = Palette {
-    chrome: rgb(243, 243, 243),
-    raised: rgb(250, 250, 250),
-    sunken: rgb(255, 255, 255),
-    border: rgb(225, 225, 225),
-    control_border: rgb(204, 204, 204),
-    hover_border: rgb(165, 165, 165),
-    button: rgb(236, 236, 236),
-    hover: rgb(228, 228, 228),
-    tab_hover: rgb(236, 236, 236),
-    pressed: rgb(214, 214, 214),
-    text: rgb(51, 51, 51),
-    text_strong: rgb(15, 15, 15),
-    text_weak: rgb(112, 112, 112),
-    accent: rgb(0, 120, 212),
-    accent_text: rgb(0, 95, 184),
-    selected: rgb(204, 228, 247),
+    bg_app: rgb(0xf4, 0xf4, 0xf5),
+    bg_sidebar: rgb(0xfa, 0xfa, 0xfa),
+    bg_surface: rgb(0xff, 0xff, 0xff),
+    bg_input: rgb(0xff, 0xff, 0xff),
+    bg_hover: rgb(0xe9, 0xe9, 0xec),
+    bg_pressed: rgb(0xdc, 0xdc, 0xe0),
+    tab_hover: rgb(0xef, 0xef, 0xf1),
+    selected: rgb(0xd6, 0xe2, 0xfb),
+    border_subtle: rgb(0xd4, 0xd4, 0xd8),
+    border_strong: rgb(0xa1, 0xa1, 0xaa),
+    text_primary: rgb(0x18, 0x18, 0x1b),
+    text_secondary: rgb(0x52, 0x52, 0x5b),
+    text_disabled: rgb(0xa1, 0xa1, 0xaa),
+    primary: rgb(0x25, 0x63, 0xeb),
+    primary_hover: rgb(0x1d, 0x4e, 0xd8),
+    primary_active: rgb(0x1e, 0x40, 0xaf),
+    primary_text: rgb(0x1d, 0x4e, 0xd8),
+    on_primary: rgb(0xff, 0xff, 0xff),
+    danger: rgb(0xdc, 0x26, 0x26),
+    danger_text: rgb(0xb9, 0x1c, 0x1c),
+    success: rgb(0x15, 0x80, 0x3d),
+    warning: rgb(0xd9, 0x77, 0x06),
+    on_warning: rgb(0x18, 0x18, 0x1b),
+    success_fill: rgb(0x15, 0x80, 0x3d),
+    danger_fill: rgb(0xb9, 0x1c, 0x1c),
+    broadcast: rgb(0x00, 0x69, 0xaf),
+    caption_active: rgb(0xd6, 0xe2, 0xfb),
+    caption_active_text: rgb(0x1e, 0x3a, 0x8a),
     shadow: 45,
 };
+
+/// The colours tab groups take in turn, readable under `on_warning` text.
+pub const GROUP_COLORS: [Color32; 6] = [
+    rgb(90, 160, 240),
+    rgb(110, 190, 110),
+    rgb(230, 160, 60),
+    rgb(200, 110, 200),
+    rgb(90, 190, 190),
+    rgb(220, 100, 100),
+];
+
+/// Spacing, on a scale of 4 points (12, 24 and 32 join as they are used).
+pub const SPACE_4: f32 = 4.0;
+pub const SPACE_8: f32 = 8.0;
+pub const SPACE_16: f32 = 16.0;
+
+/// The height of a field, button, combo box or segmented control (kept as
+/// it was: the interface is not made larger).
+pub const CONTROL_HEIGHT: f32 = 24.0;
+/// The corners of controls.
+pub const RADIUS_CONTROL: u8 = 6;
+/// The corners of a check box's square.
+pub const RADIUS_MARK: u8 = 4;
+/// The corners of windows, menus and pop-ups.
+pub const RADIUS_WINDOW: u8 = 10;
+
+/// Text sizes, in points (kept as they were).
+pub const TEXT_TITLE: f32 = 17.0;
+pub const TEXT_SECTION: f32 = 14.5;
+pub const TEXT_HEADING: f32 = 13.5;
+pub const TEXT_BODY: f32 = 13.0;
+pub const TEXT_CAPTION: f32 = 11.5;
+pub const TEXT_SMALL: f32 = 11.0;
+pub const TEXT_MONO: f32 = 12.5;
+
+/// A page's title (the settings pages).
+pub fn title_font() -> FontId {
+    FontId::new(TEXT_TITLE, semibold())
+}
+
+/// A section's title inside a page.
+pub fn section_font() -> FontId {
+    FontId::new(TEXT_SECTION, semibold())
+}
+
+/// Small print: progress, hints under a control.
+pub fn caption_font() -> FontId {
+    FontId::proportional(TEXT_CAPTION)
+}
 
 /// Whether the light look is the one shown (kept by [`sync`]).
 static LIGHT_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -118,43 +222,63 @@ pub fn set_look(ctx: &egui::Context, look: przmterm_session::preferences::Look) 
 
 /// The family of the semibold interface font (titles).
 pub fn semibold() -> FontFamily {
-    FontFamily::Name("ui-semibold".into())
+    FontFamily::Name("semibold".into())
+}
+
+/// The family of the medium interface font (buttons).
+pub fn medium() -> FontFamily {
+    FontFamily::Name("medium".into())
 }
 
 /// Puts Inter first for the interface text (egui's own fonts stay as
-/// fallbacks) and adds its semibold for titles.
+/// fallbacks for symbols), with its medium and semibold as families of
+/// their own: egui makes no bold of its own.
 pub fn add_fonts(fonts: &mut egui::FontDefinitions) {
-    let regular = "Inter";
-    let bold = "Inter-SemiBold";
-    fonts.font_data.insert(
-        regular.into(),
-        Arc::new(egui::FontData::from_static(include_bytes!(
-            "../../../assets/fonts/Inter-Regular.ttf"
-        ))),
-    );
-    fonts.font_data.insert(
-        bold.into(),
-        Arc::new(egui::FontData::from_static(include_bytes!(
-            "../../../assets/fonts/Inter-SemiBold.ttf"
-        ))),
-    );
+    let faces: [(&str, &'static [u8]); 3] = [
+        (
+            "Inter",
+            include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
+        ),
+        (
+            "Inter-Medium",
+            include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
+        ),
+        (
+            "Inter-SemiBold",
+            include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"),
+        ),
+    ];
+    for (name, bytes) in faces {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(egui::FontData::from_static(bytes)));
+    }
     let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
-    proportional.insert(0, regular.into());
+    proportional.insert(0, "Inter".into());
     let fallbacks: Vec<String> = proportional[1..].to_vec();
-    let mut titles = vec![bold.to_string()];
-    titles.extend(fallbacks);
-    fonts.families.insert(semibold(), titles);
+    for (family, face) in [(medium(), "Inter-Medium"), (semibold(), "Inter-SemiBold")] {
+        let mut chain = vec![face.to_string()];
+        chain.extend(fallbacks.iter().cloned());
+        fonts.families.insert(family, chain);
+    }
 }
 
 /// The strip the session tabs sit on: the tabs reach its bottom edge, so
 /// the active one joins the terminal below.
 pub fn tab_strip() -> egui::Frame {
-    egui::Frame::new().fill(p().raised).inner_margin(Margin {
-        left: 6,
-        right: 6,
-        top: 4,
-        bottom: 0,
-    })
+    egui::Frame::new()
+        .fill(p().bg_sidebar)
+        .inner_margin(Margin {
+            left: 6,
+            right: 6,
+            top: 4,
+            bottom: 0,
+        })
+}
+
+/// The session list's panel.
+pub fn sidebar(style: &egui::Style) -> egui::Frame {
+    egui::Frame::side_top_panel(style).fill(p().bg_sidebar)
 }
 
 /// The width of a text field or list in a form, so their right edges line
@@ -171,8 +295,8 @@ pub fn combo_width(_ui: &egui::Ui) -> f32 {
 /// not like buttons; call it in the row that holds the combo box.
 pub fn sunken_combos(ui: &mut egui::Ui) {
     let w = &mut ui.visuals_mut().widgets;
-    w.inactive.weak_bg_fill = p().sunken;
-    w.open.weak_bg_fill = p().sunken;
+    w.inactive.weak_bg_fill = p().bg_input;
+    w.open.weak_bg_fill = p().bg_input;
 }
 
 /// The button of a window's main action (Save, OK…), in the accent.
@@ -180,13 +304,13 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets;
         for (state, fill) in [
-            (&mut w.inactive, p().accent),
-            (&mut w.hovered, rgb(26, 137, 224)),
-            (&mut w.active, rgb(0, 100, 180)),
+            (&mut w.inactive, p().primary),
+            (&mut w.hovered, p().primary_hover),
+            (&mut w.active, p().primary_active),
         ] {
             state.weak_bg_fill = fill;
             state.bg_stroke = Stroke::NONE;
-            state.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+            state.fg_stroke = Stroke::new(1.0, p().on_primary);
         }
         ui.button(text)
     })
@@ -213,7 +337,7 @@ pub fn segmented(ui: &mut egui::Ui, selected: Option<usize>, options: &[&str]) -
     );
     let mut clicked = None;
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, 4, p().sunken);
+    painter.rect_filled(rect, RADIUS_CONTROL, p().bg_input);
     let mut x = rect.left();
     for (i, (galley, w)) in galleys.into_iter().zip(&widths).enumerate() {
         let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(*w, height));
@@ -222,16 +346,14 @@ pub fn segmented(ui: &mut egui::Ui, selected: Option<usize>, options: &[&str]) -
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let chosen = selected == Some(i);
         if chosen {
-            painter.rect_filled(cell.shrink(2.0), 3, p().accent);
+            painter.rect_filled(cell.shrink(2.0), RADIUS_CONTROL - 2, p().primary);
         } else if response.hovered() {
-            painter.rect_filled(cell.shrink(2.0), 3, p().hover);
+            painter.rect_filled(cell.shrink(2.0), RADIUS_CONTROL - 2, p().bg_hover);
         }
         let color = if chosen {
-            Color32::WHITE
-        } else if response.hovered() {
-            p().text_strong
+            p().on_primary
         } else {
-            p().text
+            p().text_primary
         };
         painter.galley(cell.center() - galley.size() / 2.0, galley, color);
         if response.clicked() {
@@ -241,8 +363,8 @@ pub fn segmented(ui: &mut egui::Ui, selected: Option<usize>, options: &[&str]) -
     }
     painter.rect_stroke(
         rect,
-        4,
-        Stroke::new(1.0, p().control_border),
+        RADIUS_CONTROL,
+        Stroke::new(1.0, p().border_subtle),
         egui::StrokeKind::Inside,
     );
     clicked
@@ -260,8 +382,8 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, after: impl FnOnce(&mut eg
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(title)
-                .font(FontId::new(14.5, semibold()))
-                .color(p().text_strong),
+                .font(section_font())
+                .color(p().text_primary),
         );
         after(ui);
     });
@@ -271,7 +393,7 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, after: impl FnOnce(&mut eg
     ui.painter().hline(
         rect.left()..=rect.right(),
         rect.top() + 1.0,
-        Stroke::new(1.0, p().border),
+        Stroke::new(1.0, p().border_subtle),
     );
     ui.add_space(8.0);
 }
@@ -280,7 +402,7 @@ pub fn section_header(ui: &mut egui::Ui, title: &str, after: impl FnOnce(&mut eg
 /// it between the left edge and the close button, so a blank as wide as
 /// the button goes first. For windows with a close button.
 pub fn window_title(ctx: &egui::Context, text: impl Into<String>) -> egui::Atoms<'static> {
-    let side = ctx.fonts_mut(|f| f.row_height(&FontId::new(13.5, semibold())));
+    let side = ctx.fonts_mut(|f| f.row_height(&FontId::new(TEXT_HEADING, semibold())));
     (
         egui::Atom::custom(
             egui::IdSalt::new("przm-title-balance"),
@@ -302,7 +424,7 @@ pub fn progress(
 ) -> egui::Response {
     const BAR: f32 = 4.0;
     const GAP: f32 = 3.0;
-    let font = FontId::proportional(11.5);
+    let font = caption_font();
     let row = ui.fonts_mut(|f| f.row_height(&font));
     let (rect, response) = ui.allocate_exact_size(vec2(width, row + GAP + BAR), Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -313,7 +435,7 @@ pub fn progress(
     let text_rect = Rect::from_min_size(rect.min, vec2(width, row));
     let percent = fraction.map(|f| format!("{:.0}%", (f.clamp(0.0, 1.0) * 100.0).floor()));
     let percent_width = percent.as_ref().map_or(0.0, |t| {
-        let galley = painter.layout_no_wrap(t.clone(), font.clone(), pal.text_strong);
+        let galley = painter.layout_no_wrap(t.clone(), font.clone(), pal.text_primary);
         let w = galley.size().x;
         painter.galley(
             pos2(
@@ -321,14 +443,14 @@ pub fn progress(
                 text_rect.center().y - galley.size().y / 2.0,
             ),
             galley,
-            pal.text_strong,
+            pal.text_primary,
         );
         w + 8.0
     });
     let label = painter.layout(
         text.to_owned(),
         font,
-        pal.text_weak,
+        pal.text_secondary,
         (width - percent_width).max(0.0),
     );
     painter.galley(
@@ -337,18 +459,18 @@ pub fn progress(
             text_rect.center().y - label.size().y / 2.0,
         ),
         label,
-        pal.text_weak,
+        pal.text_secondary,
     );
 
     let track = Rect::from_min_size(pos2(rect.left(), rect.bottom() - BAR), vec2(width, BAR));
     let radius = CornerRadius::same(1);
-    painter.rect_filled(track, radius, pal.border);
+    painter.rect_filled(track, radius, pal.border_subtle);
     match fraction {
         Some(f) => {
             let filled = track.width() * f.clamp(0.0, 1.0);
             if filled > 0.0 {
                 let bar = Rect::from_min_size(track.min, vec2(filled.max(2.0), BAR));
-                painter.rect_filled(bar, radius, pal.accent);
+                painter.rect_filled(bar, radius, pal.primary);
             }
         }
         None => {
@@ -363,7 +485,7 @@ pub fn progress(
                     track.bottom(),
                 ),
             );
-            painter.rect_filled(bar, radius, pal.accent);
+            painter.rect_filled(bar, radius, pal.primary);
             ui.ctx().request_repaint();
         }
     }
@@ -386,7 +508,7 @@ pub fn close_corner<R>(
     let style = ctx.global_style();
     let margin = style.spacing.window_margin;
     let stroke = style.visuals.window_stroke.width;
-    let row = ctx.fonts_mut(|f| f.row_height(&FontId::new(13.5, semibold())));
+    let row = ctx.fonts_mut(|f| f.row_height(&FontId::new(TEXT_HEADING, semibold())));
     let bar = stroke + f32::from(margin.top) + row + f32::from(margin.bottom);
     let cross = egui::pos2(
         window.right() - stroke - f32::from(margin.right) - row / 2.0,
@@ -417,7 +539,7 @@ pub fn close_corner<R>(
         let painter = ctx.layer_painter(shown.response.layer_id);
         let visuals = style.visuals.widgets.hovered;
         let square = egui::Rect::from_center_size(cross, egui::vec2(22.0, 22.0));
-        painter.rect_filled(square, CornerRadius::same(4), p().pressed);
+        painter.rect_filled(square, CornerRadius::same(RADIUS_CONTROL), p().bg_pressed);
         let x = egui::Rect::from_center_size(cross, egui::vec2(half * 2.0, half * 2.0)).shrink(2.0);
         painter.line_segment([x.left_top(), x.right_bottom()], visuals.fg_stroke);
         painter.line_segment([x.right_top(), x.left_bottom()], visuals.fg_stroke);
@@ -457,25 +579,25 @@ pub fn checkbox(
         |painter, rect, on, hovered| {
             let square = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
             if on {
-                painter.rect_filled(square, 3, p().accent);
+                painter.rect_filled(square, RADIUS_MARK, p().primary);
                 painter.add(egui::Shape::line(
                     vec![
                         square.lerp_inside(egui::vec2(0.22, 0.52)),
                         square.lerp_inside(egui::vec2(0.42, 0.72)),
                         square.lerp_inside(egui::vec2(0.78, 0.30)),
                     ],
-                    Stroke::new(1.8, Color32::WHITE),
+                    Stroke::new(1.8, p().on_primary),
                 ));
             } else {
-                painter.rect_filled(square, 3, p().sunken);
+                painter.rect_filled(square, RADIUS_MARK, p().bg_input);
                 let border = if hovered {
-                    p().text_weak
+                    p().text_secondary
                 } else {
-                    p().control_border
+                    p().text_disabled
                 };
                 painter.rect_stroke(
                     square,
-                    3,
+                    RADIUS_MARK,
                     Stroke::new(1.0, border),
                     egui::StrokeKind::Inside,
                 );
@@ -500,14 +622,14 @@ pub fn radio(ui: &mut egui::Ui, chosen: bool, text: impl Into<egui::WidgetText>)
         |painter, rect, on, hovered| {
             let c = rect.center();
             if on {
-                painter.circle_filled(c, 7.5, p().accent);
-                painter.circle_filled(c, 3.0, Color32::WHITE);
+                painter.circle_filled(c, 7.5, p().primary);
+                painter.circle_filled(c, 3.0, p().on_primary);
             } else {
-                painter.circle_filled(c, 7.5, p().sunken);
+                painter.circle_filled(c, 7.5, p().bg_input);
                 let border = if hovered {
-                    p().text_weak
+                    p().text_secondary
                 } else {
-                    p().control_border
+                    p().text_disabled
                 };
                 painter.circle_stroke(c, 7.0, Stroke::new(1.0, border));
             }
@@ -541,11 +663,7 @@ fn mark_and_text(
             egui::vec2(mark, mark),
         );
         paint(ui.painter(), mark_rect, on, response.hovered());
-        let color = if response.hovered() {
-            p().text_strong
-        } else {
-            p().text
-        };
+        let color = p().text_primary;
         ui.painter().galley(
             egui::pos2(
                 mark_rect.right() + gap,
@@ -570,18 +688,18 @@ fn style_with(style: &mut egui::Style, pal: &Palette, dark: bool) {
     {
         use egui::TextStyle;
         style.text_styles = [
-            (TextStyle::Small, FontId::proportional(11.0)),
-            (TextStyle::Body, FontId::proportional(13.0)),
-            (TextStyle::Button, FontId::proportional(13.0)),
-            (TextStyle::Monospace, FontId::monospace(12.5)),
-            (TextStyle::Heading, FontId::new(13.5, semibold())),
+            (TextStyle::Small, FontId::proportional(TEXT_SMALL)),
+            (TextStyle::Body, FontId::proportional(TEXT_BODY)),
+            (TextStyle::Button, FontId::new(TEXT_BODY, medium())),
+            (TextStyle::Monospace, FontId::monospace(TEXT_MONO)),
+            (TextStyle::Heading, FontId::new(TEXT_HEADING, semibold())),
         ]
         .into();
 
         let spacing = &mut style.spacing;
-        spacing.item_spacing = egui::vec2(8.0, 6.0);
-        spacing.button_padding = egui::vec2(10.0, 4.0);
-        spacing.interact_size = egui::vec2(36.0, 24.0);
+        spacing.item_spacing = egui::vec2(SPACE_8, 6.0);
+        spacing.button_padding = egui::vec2(10.0, SPACE_4);
+        spacing.interact_size = egui::vec2(36.0, CONTROL_HEIGHT);
         // The title bar takes the top and bottom: kept low. Inter's capitals
         // sit above the middle of its line, so the top gets a little more.
         spacing.window_margin = Margin {
@@ -591,17 +709,22 @@ fn style_with(style: &mut egui::Style, pal: &Palette, dark: bool) {
             bottom: 8,
         };
         spacing.menu_margin = Margin::same(5);
-        spacing.indent = 16.0;
+        spacing.indent = SPACE_16;
         spacing.icon_width = 14.0;
         spacing.icon_width_inner = 8.0;
 
         let v = &mut style.visuals;
         v.dark_mode = dark;
         v.override_text_color = None;
-        v.panel_fill = pal.chrome;
-        v.window_fill = pal.raised;
-        v.window_stroke = Stroke::new(1.0, pal.control_border);
-        v.window_corner_radius = CornerRadius::same(8);
+        // Hints in fields show inherited values: secondary text, which
+        // reads, rather than the disabled colour.
+        v.weak_text_color = Some(pal.text_secondary);
+        v.error_fg_color = pal.danger_text;
+        v.warn_fg_color = pal.warning;
+        v.panel_fill = pal.bg_app;
+        v.window_fill = pal.bg_surface;
+        v.window_stroke = Stroke::new(1.0, pal.border_subtle);
+        v.window_corner_radius = CornerRadius::same(RADIUS_WINDOW);
         v.window_shadow = Shadow {
             offset: [0, 8],
             blur: 28,
@@ -614,51 +737,51 @@ fn style_with(style: &mut egui::Style, pal: &Palette, dark: bool) {
             spread: 0,
             color: Color32::from_black_alpha(pal.shadow.saturating_sub(20)),
         };
-        v.menu_corner_radius = CornerRadius::same(6);
-        v.extreme_bg_color = pal.sunken;
-        v.text_edit_bg_color = Some(pal.sunken);
-        v.faint_bg_color = pal.raised;
-        v.code_bg_color = pal.sunken;
-        v.hyperlink_color = pal.accent_text;
+        v.menu_corner_radius = CornerRadius::same(RADIUS_WINDOW);
+        v.extreme_bg_color = pal.bg_input;
+        v.text_edit_bg_color = Some(pal.bg_input);
+        v.faint_bg_color = pal.bg_surface;
+        v.code_bg_color = pal.bg_input;
+        v.hyperlink_color = pal.primary_text;
         v.selection.bg_fill = pal.selected;
-        v.selection.stroke = Stroke::new(1.0, pal.accent_text);
+        v.selection.stroke = Stroke::new(1.0, pal.primary_text);
         v.striped = false;
         v.indent_has_left_vline = false;
         v.collapsing_header_frame = false;
 
-        let radius = CornerRadius::same(4);
+        let radius = CornerRadius::same(RADIUS_CONTROL);
         let w = &mut v.widgets;
-        w.noninteractive.bg_fill = pal.chrome;
-        w.noninteractive.weak_bg_fill = pal.chrome;
-        w.noninteractive.bg_stroke = Stroke::new(1.0, pal.border);
-        w.noninteractive.fg_stroke = Stroke::new(1.0, pal.text);
+        w.noninteractive.bg_fill = pal.bg_app;
+        w.noninteractive.weak_bg_fill = pal.bg_app;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, pal.border_subtle);
+        w.noninteractive.fg_stroke = Stroke::new(1.0, pal.text_primary);
         w.noninteractive.corner_radius = radius;
 
-        w.inactive.bg_fill = pal.sunken;
-        w.inactive.weak_bg_fill = pal.button;
-        w.inactive.bg_stroke = Stroke::new(1.0, pal.control_border);
-        w.inactive.fg_stroke = Stroke::new(1.0, pal.text);
+        w.inactive.bg_fill = pal.bg_input;
+        w.inactive.weak_bg_fill = pal.bg_input;
+        w.inactive.bg_stroke = Stroke::new(1.0, pal.border_subtle);
+        w.inactive.fg_stroke = Stroke::new(1.0, pal.text_primary);
         w.inactive.corner_radius = radius;
         w.inactive.expansion = 0.0;
 
-        w.hovered.bg_fill = pal.hover;
-        w.hovered.weak_bg_fill = pal.hover;
-        w.hovered.bg_stroke = Stroke::new(1.0, pal.hover_border);
-        w.hovered.fg_stroke = Stroke::new(1.5, pal.text_strong);
+        w.hovered.bg_fill = pal.bg_hover;
+        w.hovered.weak_bg_fill = pal.bg_hover;
+        w.hovered.bg_stroke = Stroke::new(1.0, pal.border_strong);
+        w.hovered.fg_stroke = Stroke::new(1.5, pal.text_primary);
         w.hovered.corner_radius = radius;
         w.hovered.expansion = 0.0;
 
-        w.active.bg_fill = pal.pressed;
-        w.active.weak_bg_fill = pal.pressed;
-        w.active.bg_stroke = Stroke::new(1.0, pal.accent);
-        w.active.fg_stroke = Stroke::new(1.5, pal.text_strong);
+        w.active.bg_fill = pal.bg_pressed;
+        w.active.weak_bg_fill = pal.bg_pressed;
+        w.active.bg_stroke = Stroke::new(1.0, pal.primary);
+        w.active.fg_stroke = Stroke::new(1.5, pal.text_primary);
         w.active.corner_radius = radius;
         w.active.expansion = 0.0;
 
-        w.open.bg_fill = pal.hover;
-        w.open.weak_bg_fill = pal.hover;
-        w.open.bg_stroke = Stroke::new(1.0, pal.control_border);
-        w.open.fg_stroke = Stroke::new(1.0, pal.text_strong);
+        w.open.bg_fill = pal.bg_hover;
+        w.open.weak_bg_fill = pal.bg_hover;
+        w.open.bg_stroke = Stroke::new(1.0, pal.border_subtle);
+        w.open.fg_stroke = Stroke::new(1.0, pal.text_primary);
         w.open.corner_radius = radius;
     }
 }
@@ -705,7 +828,7 @@ pub fn color_swatches(ui: &mut egui::Ui, current: Option<&str>) -> Option<Option
                 }
                 None => {
                     // No colour: a ring with a slash.
-                    let stroke = Stroke::new(1.5, p().text_weak);
+                    let stroke = Stroke::new(1.5, p().text_secondary);
                     painter.circle_stroke(center, 6.5, stroke);
                     painter.line_segment(
                         [
@@ -718,9 +841,9 @@ pub fn color_swatches(ui: &mut egui::Ui, current: Option<&str>) -> Option<Option
             }
             if selected || response.hovered() {
                 let ring = if selected {
-                    p().text_strong
+                    p().text_primary
                 } else {
-                    p().text_weak
+                    p().text_secondary
                 };
                 painter.circle_stroke(center, 9.5, Stroke::new(1.5, ring));
             }

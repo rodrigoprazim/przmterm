@@ -210,7 +210,7 @@ Used when `protocol = "serial"`.
 | --- | --- | --- | --- |
 | `term_type` | text | `"xterm-256color"` | Terminal type announced to the server. |
 | `scrollback` | number | 10000 | Lines kept above the screen. |
-| `font` | text | built-in (Hack) | An installed monospace font family. `""` is the built-in one. |
+| `font` | text | built-in (JetBrains Mono) | An installed monospace font family. `""` is the built-in one; `"Hack"` is the built-in font of earlier versions, which still comes with PrzmTerm. |
 | `font_size` | 8 to 36 | 14 | Font size in points. |
 | `cursor` | `"block"`, `"underline"` or `"bar"` | `"block"` | Cursor shape. |
 | `cursor_blink` | `true` or `false` | `false` | Blinking cursor. |
