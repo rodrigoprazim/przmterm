@@ -721,7 +721,7 @@ impl SessionSettings {
             "keepalive" => s.keepalive = Some(DEFAULT_KEEPALIVE),
             "anti_idle_interval" => s.anti_idle_interval = Some(DEFAULT_ANTI_IDLE_INTERVAL),
             "auto_reconnect" => s.auto_reconnect = Some(false),
-            "legacy_algorithms" => s.legacy_algorithms = Some(false),
+            "legacy_algorithms" => s.legacy_algorithms = Some(true),
             "x11_forwarding" => s.x11_forwarding = Some(false),
             "log.path" => s.log.path = Some(DEFAULT_LOG_TEMPLATE.into()),
             "mcp.access" => s.mcp.access = Some(McpAccess::None),
@@ -893,7 +893,7 @@ impl Session {
                 secs => Some(std::time::Duration::from_secs(u64::from(secs))),
             },
             auto_reconnect: settings.auto_reconnect.unwrap_or(false),
-            legacy_algorithms: settings.legacy_algorithms.unwrap_or(false),
+            legacy_algorithms: settings.legacy_algorithms.unwrap_or(true),
             x11_forwarding: settings.x11_forwarding.unwrap_or(false),
             keywords: settings.keywords.clone().filter(|k| !k.trim().is_empty()),
             logon_script: settings
@@ -2424,6 +2424,24 @@ mod tests {
         assert!(dissolve_folder(&sessions.join("Edge")).is_err());
         assert!(sessions.join("Edge/e1.toml").is_file());
         assert!(!sessions.join("e1.toml").exists());
+    }
+
+    #[test]
+    fn legacy_algorithms_are_offered_unless_turned_off() {
+        let on = Session::quick_connect("admin@10.0.0.1").unwrap();
+        assert!(on.legacy_algorithms, "on by default");
+        let off = SessionSettings {
+            host: Some("10.0.0.1".into()),
+            legacy_algorithms: Some(false),
+            ..SessionSettings::default()
+        };
+        let session = Session::resolve("r1", Vec::new(), PathBuf::new(), &off).unwrap();
+        assert!(!session.legacy_algorithms);
+        assert_eq!(
+            SessionSettings::builtin("legacy_algorithms", Protocol::Ssh)
+                .and_then(|s| s.legacy_algorithms),
+            Some(true)
+        );
     }
 
     #[test]

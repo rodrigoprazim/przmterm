@@ -103,7 +103,7 @@ anything a script writes.
 Session settings come in three layers, and each one overrides the one
 before:
 
-1. `defaults.toml`: the global settings (*Global settings* in the app).
+1. `defaults.toml`: the global settings (*Settings* › *Session defaults* in the app).
 2. Each `folder.toml` from `sessions/` down to the session's folder.
 3. The session's own file.
 
@@ -158,7 +158,7 @@ send = ' '
 | `keepalive` | seconds | 30 | Seconds between SSH keepalives or Telnet NOPs. `0` turns them off. |
 | `auto_reconnect` | `true` or `false` | `false` | Reconnect when the connection drops or cannot be made. |
 | `jump_host` | text | none | SSH: connect through this server first. Either the name of another session or `user@host:port`. That session's own jump host is used too. |
-| `legacy_algorithms` | `true` or `false` | `false` | SSH: also offer old algorithms (SHA-1 key exchange, CBC, HMAC-SHA1, DSA) for old equipment. |
+| `legacy_algorithms` | `true` or `false` | `true` | SSH: also offer old algorithms (SHA-1 key exchange, CBC, HMAC-SHA1, DSA) for old equipment, after the modern ones. `false` offers only modern ones. |
 | `x11_forwarding` | `true` or `false` | `false` | SSH: show remote graphical programs on this screen (`ssh -X`). |
 | `color` | `#rrggbb` | none | `folder.toml` only: the folder's colour in the session list (its icon and name). Not passed down to what is inside. |
 | `description` | text | none | What the session or folder is (several lines are fine); shown in the session list. Not passed down to what is inside. |
@@ -443,13 +443,13 @@ triple_click_newline = false
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `check_for_updates` | `true` or `false` | `true` | Look for a newer release on GitHub when PrzmTerm starts. |
-| `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings*). `system` follows the computer's mode. |
+| `check_for_updates` | `true` or `false` | `true` | Look for a newer release on GitHub when PrzmTerm starts (*Settings* › *General*). |
+| `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
-| `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Diagnostics* › *Detailed log*). |
+| `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
 | `closed_folders` | list of folder paths | `[]` | Folders of the session list left closed, by their path from the sessions folder (`"Data Center/Network"`); kept as they are opened and closed. |
 
-`[mouse]`, what the mouse does in the terminal (*Settings*). All off
+`[mouse]`, what the mouse does in the terminal (*Settings* › *Mouse*). All off
 unless chosen:
 
 | Key | Type | Default | Meaning |

@@ -77,6 +77,8 @@ pub struct Palette {
     pub caption_active_text: Color32,
     /// How dark the shadows under windows and menus are.
     pub shadow: u8,
+    /// How dark the window gets behind a settings window.
+    pub backdrop: u8,
 }
 
 pub const DARK: Palette = Palette {
@@ -111,6 +113,7 @@ pub const DARK: Palette = Palette {
     caption_active: rgb(0x1e, 0x3a, 0x8a),
     caption_active_text: rgb(0xdb, 0xea, 0xfe),
     shadow: 140,
+    backdrop: 150,
 };
 
 /// The same tokens for the light look (the specification gives only the
@@ -147,6 +150,7 @@ pub const LIGHT: Palette = Palette {
     caption_active: rgb(0xd6, 0xe2, 0xfb),
     caption_active_text: rgb(0x1e, 0x3a, 0x8a),
     shadow: 45,
+    backdrop: 90,
 };
 
 /// The colours tab groups take in turn, readable under `on_warning` text.
@@ -159,10 +163,12 @@ pub const GROUP_COLORS: [Color32; 6] = [
     rgb(220, 100, 100),
 ];
 
-/// Spacing, on a scale of 4 points (12, 24 and 32 join as they are used).
+/// Spacing, on a scale of 4 points.
 pub const SPACE_4: f32 = 4.0;
 pub const SPACE_8: f32 = 8.0;
+pub const SPACE_12: f32 = 12.0;
 pub const SPACE_16: f32 = 16.0;
+pub const SPACE_24: f32 = 24.0;
 
 /// The height of a field, button, combo box or segmented control (kept as
 /// it was: the interface is not made larger).
@@ -291,6 +297,10 @@ pub fn sidebar(style: &egui::Style) -> egui::Frame {
 /// The width of a text field or list in a form, so their right edges line
 /// up.
 pub const FIELD_WIDTH: f32 = 280.0;
+
+/// The column the controls of settings rows sit in: a field and the ↺ that
+/// goes back to the inherited value.
+pub const CONTROL_COLUMN: f32 = FIELD_WIDTH + 36.0;
 
 /// The width of a combo box matching a field of [`FIELD_WIDTH`] (both
 /// widths include the padding).
@@ -700,6 +710,13 @@ fn style_with(style: &mut egui::Style, pal: &Palette, dark: bool) {
         w.open.fg_stroke = Stroke::new(1.0, pal.text_primary);
         w.open.corner_radius = radius;
     }
+}
+
+/// The frame of a question over a window (discard the changes?).
+pub fn question_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::window(&ctx.global_style())
+        .inner_margin(Margin::same(SPACE_16 as i8))
+        .corner_radius(RADIUS_WINDOW)
 }
 
 /// The width of a small dialog's content (a name, a password): its text

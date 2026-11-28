@@ -26,7 +26,9 @@ mod openpgp;
 mod pane;
 mod problems;
 mod scriptguide;
+mod settings;
 mod sftp;
+mod shell;
 mod theme;
 mod titlebar;
 mod transfer;
@@ -896,7 +898,8 @@ struct PrzmApp {
     download: Option<update::Download>,
     update_window: bool,
     /// The Appearance window is open.
-    appearance_window: bool,
+    /// The Settings window: PrzmTerm's preferences and the session defaults.
+    settings_window: Option<settings::SettingsWindow>,
     /// The Diagnostics window is open.
     diagnostics_window: bool,
     /// The scale last written to the log.
@@ -1066,7 +1069,7 @@ impl PrzmApp {
             update: None,
             download: None,
             update_window: false,
-            appearance_window: false,
+            settings_window: None,
             diagnostics_window: false,
             logged_ppp: 0.0,
             look_shown: przmterm_session::preferences::Look::Dark,
@@ -2948,7 +2951,7 @@ impl PrzmApp {
             || self.lock_dialog.is_some()
             || self.highlights_dialog.is_some()
             || self.vault.modal()
-            || self.appearance_window
+            || self.settings_window.is_some()
             || self.diagnostics_window
     }
 
@@ -2963,9 +2966,7 @@ impl PrzmApp {
                 self.update = Some(update::Check::start(ctx));
                 self.update_window = true;
             }
-            AppCommand::Appearance => {
-                self.appearance_window = true;
-            }
+            AppCommand::Appearance => self.open_settings(false),
             AppCommand::Diagnostics => {
                 self.diagnostics_window = true;
             }
@@ -3003,100 +3004,111 @@ impl PrzmApp {
     }
 
     /// The Settings window: the interface's look and the mouse.
-    fn appearance_ui(&mut self, ctx: &egui::Context) {
-        /// The window's width: rows of a label and a control.
-        const SETTINGS_WIDTH: f32 = 470.0;
-        use przmterm_session::preferences::{Look, PasteButton};
-        if !self.appearance_window {
+    /// Opens Settings on General, or on the session defaults.
+    fn open_settings(&mut self, sessions: bool) {
+        if let Some(dir) = &self.config_dir {
+            self.settings_window = Some(settings::SettingsWindow::new(dir, &self.prefs, sessions));
+        }
+    }
+
+    /// The Settings window, and what it asks for.
+    fn settings_ui(&mut self, ctx: &egui::Context) {
+        let (Some(window), Some(dir)) = (&mut self.settings_window, self.config_dir.clone()) else {
             return;
+        };
+        let editor = &mut window.editor;
+        editor.vault_names = self.vault.names();
+        if editor.font_families.is_none() {
+            editor.font_families = self.fonts.families().cloned();
         }
-        let mut open = true;
-        let mut look = self.prefs.look;
-        let mut mouse = self.prefs.mouse;
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "Settings"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .auto_sized()
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                use crate::widgets::{section, segmented_control, settings_row, toggle_switch};
-                ui.set_width(SETTINGS_WIDTH);
-                section(ui, "Appearance", "", |ui| {
-                    settings_row(
-                        ui,
-                        "Interface",
-                        "System follows the computer's dark or light mode",
-                        |ui| segmented_control(ui, &mut look, &Look::ALL.map(|l| (l, l.label()))),
-                    );
-                    ui.add_space(theme::SPACE_4);
-                    ui.weak(
-                        "The terminal's background and text colors are in Global settings → \
-                         Terminal (every session) and in Font, Colors and Cursor (one tab).",
-                    );
-                });
-                section(ui, "Mouse", "", |ui| {
-                    settings_row(
-                        ui,
-                        "Copy on select",
-                        "Copies what is selected at once",
-                        |ui| toggle_switch(ui, &mut mouse.copy_on_select, ""),
-                    );
-                    let mut paste = mouse.paste.then_some(mouse.paste_button);
-                    settings_row(
-                        ui,
-                        "Paste with",
-                        "With Right, the terminal has no right-click menu",
-                        |ui| {
-                            segmented_control(
-                                ui,
-                                &mut paste,
-                                &[
-                                    (None, "Off"),
-                                    (Some(PasteButton::Middle), "Middle"),
-                                    (Some(PasteButton::Right), "Right"),
-                                ],
-                            )
-                        },
-                    );
-                    mouse.paste = paste.is_some();
-                    if let Some(button) = paste {
-                        mouse.paste_button = button;
-                    }
-                    settings_row(
-                        ui,
-                        "Hide the pointer",
-                        "While typing, until it moves",
-                        |ui| toggle_switch(ui, &mut mouse.hide_pointer, ""),
-                    );
-                    settings_row(
-                        ui,
-                        "Open web addresses",
-                        if cfg!(target_os = "macos") {
-                            "With ⌘+click"
+        if editor.known_vault_names.is_none() {
+            editor.known_vault_names = Some(przmterm_session::vault::names_in_use(&dir));
+        }
+        if editor.take_unlock_request() {
+            self.vault
+                .ask_unlock("Unlock the vault to list its entries.".into());
+        }
+        if editor.take_vault_request() {
+            self.vault.open_window();
+        }
+        window.folder = Some(dir.clone());
+        // A window it opened is in front: it has the keyboard.
+        let in_front = !(self.vault.modal()
+            || self.keymap_editor.is_some()
+            || self.folder_dialog.is_some()
+            || self.diagnostics_window
+            || self.bundle_dialog.is_some()
+            || self.import_result.is_some());
+        let result = window.show(ctx, &dir, &self.sessions.root, in_front);
+        let changes = window.editor.take_keyword_changes();
+        let requests = window.take_requests();
+        self.keyword_sets_changed(&changes);
+        for request in requests {
+            use settings::Request;
+            match request {
+                Request::Vault => self.vault.open_window(),
+                Request::Shortcuts => self.app_command(ctx, appmenu::AppCommand::Shortcuts),
+                Request::SettingsFolder => {
+                    self.app_command(ctx, appmenu::AppCommand::SettingsFolder)
+                }
+                Request::Diagnostics => self.diagnostics_window = true,
+                Request::BackUp => self.back_up(),
+                Request::Restore => self.open_bundle(),
+            }
+        }
+        match result {
+            settings::SettingsResult::Open => {}
+            settings::SettingsResult::Cancel => {
+                self.settings_window = None;
+                theme::set_look(ctx, self.prefs.look);
+            }
+            settings::SettingsResult::Saved {
+                prefs,
+                before,
+                sessions,
+            } => {
+                self.settings_window = None;
+                // What changed in the window; the rest may have changed
+                // meanwhile (Diagnostics, Software Update).
+                if prefs.look != before.look {
+                    self.prefs.look = prefs.look;
+                }
+                if prefs.mouse != before.mouse {
+                    self.prefs.mouse = prefs.mouse;
+                }
+                if prefs.check_for_updates != before.check_for_updates {
+                    self.prefs.check_for_updates = prefs.check_for_updates;
+                }
+                if prefs.debug_log != before.debug_log {
+                    self.prefs.debug_log = prefs.debug_log;
+                    diagnostics::set_detailed(prefs.debug_log);
+                }
+                theme::set_look(ctx, self.prefs.look);
+                tracing::info!(
+                    "settings: look {:?}, mouse {:?}, updates {}, detailed log {}",
+                    self.prefs.look,
+                    self.prefs.mouse,
+                    self.prefs.check_for_updates,
+                    self.prefs.debug_log
+                );
+                self.save_prefs();
+                self.notice = Some(match sessions {
+                    None => "Settings saved.".to_string(),
+                    Some(name) => {
+                        tracing::info!("settings saved: {name}");
+                        let reconnect = self.reload_sessions();
+                        if reconnect.is_empty() {
+                            format!("Saved {name}")
                         } else {
-                            "With Ctrl+click"
-                        },
-                        |ui| toggle_switch(ui, &mut mouse.open_urls, ""),
-                    );
-                    settings_row(
-                        ui,
-                        "Triple-click",
-                        "Selects the line with its line break",
-                        |ui| toggle_switch(ui, &mut mouse.triple_click_newline, ""),
-                    );
+                            format!(
+                                "Saved {name} Open sessions use the changes now; the \
+                                 connection settings of {} take effect when it reconnects.",
+                                reconnect.join(", ")
+                            )
+                        }
+                    }
                 });
-            });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
-        if look != self.prefs.look || mouse != self.prefs.mouse {
-            tracing::info!("settings: look {look:?}, mouse {mouse:?}");
-            self.prefs.mouse = mouse;
-            self.prefs.look = look;
-            self.save_prefs();
-        }
-        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.appearance_window = false;
+            }
         }
     }
 
@@ -4484,7 +4496,7 @@ impl PrzmApp {
         self.folder_dialog_ui(ctx, center, escape);
         self.about_ui(ctx);
         self.update_ui(ctx);
-        self.appearance_ui(ctx);
+        self.settings_ui(ctx);
         self.diagnostics_ui(ctx);
         if let Some(dialog) = &mut self.split_dialog {
             let tabs = &self.tabs;
@@ -4998,7 +5010,7 @@ impl PrzmApp {
             }
         }
         if let (Some(editor), Some(dir)) = (&mut self.editor, self.config_dir.clone()) {
-            let result = editor.show(ctx, &dir, &self.sessions.root);
+            let result = editor.show(ctx, &dir, &self.sessions.root, !self.vault.modal());
             // Sets saved with the settings, before the form goes.
             let changes = editor.take_keyword_changes();
             self.keyword_sets_changed(&changes);
@@ -5379,7 +5391,7 @@ fn tab_menu(
         if quick {
             "Save Session"
         } else {
-            "Session Options"
+            "Session Settings"
         },
         Action::SessionOptions(i),
     );
@@ -5636,7 +5648,7 @@ fn list_menu(ui: &mut egui::Ui, picked: &mut Vec<TreeAction>) {
     item(ui, "Collapse all", TreeAction::ExpandAll(false));
     item(ui, "Reload", TreeAction::Reload);
     ui.separator();
-    item(ui, "Global settings", TreeAction::GlobalSettings);
+    item(ui, "Session defaults", TreeAction::GlobalSettings);
     item(ui, "Show settings folder", TreeAction::ShowSettingsFolder);
 }
 
@@ -5824,7 +5836,7 @@ fn folder_ui(
             {
                 picked.push(TreeAction::Browse(s.clone(), scp));
             }
-            if ui.button("Edit").clicked() {
+            if ui.button("Session settings").clicked() {
                 picked.push(TreeAction::Edit(s.clone()));
                 ui.close();
             }
@@ -6342,12 +6354,12 @@ impl eframe::App for PrzmApp {
                     {
                         self.drag_unlocked = !self.drag_unlocked;
                     }
-                    if let Some(dir) = &self.config_dir
+                    if self.config_dir.is_some()
                         && icons::button(ui, icons::Icon::Gear, false)
-                            .on_hover_text("Global settings for every session")
+                            .on_hover_text("Settings: the defaults of every session")
                             .clicked()
                     {
-                        self.editor = Some(Editor::global(dir));
+                        self.open_settings(true);
                     }
                     if self.config_dir.is_some() {
                         let plus = icons::button(ui, icons::Icon::Plus, false)
@@ -6456,7 +6468,7 @@ impl eframe::App for PrzmApp {
                             ui.separator();
                             if ui
                                 .button("Settings")
-                                .on_hover_text("PrzmTerm's own: its look and the mouse")
+                                .on_hover_text("PrzmTerm's settings and the defaults of every session")
                                 .clicked()
                             {
                                 menu_command = Some(appmenu::AppCommand::Appearance);
@@ -6718,11 +6730,7 @@ impl eframe::App for PrzmApp {
                                         self.reload_sessions();
                                         self.notice = Some("Read the sessions again.".into());
                                     }
-                                    TreeAction::GlobalSettings => {
-                                        if let Some(dir) = &self.config_dir {
-                                            self.editor = Some(Editor::global(dir));
-                                        }
-                                    }
+                                    TreeAction::GlobalSettings => self.open_settings(true),
                                     TreeAction::ShowSettingsFolder => {
                                         if let Some(dir) = &self.config_dir
                                             && let Err(e) = desktop::reveal(dir)

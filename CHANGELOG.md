@@ -9,6 +9,34 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- One *Settings* window for PrzmTerm's own settings (*General*,
+  *Appearance*, *Mouse*) and the session defaults (the global settings);
+  the gear above the sessions opens it at the session defaults. Update
+  checks, the settings folder, backup, the vault, shortcuts and the
+  detailed log are on *General*.
+- The settings windows (Settings, and a session's or folder's) are larger
+  and resizable, over a dimmed window, with a side menu of pages and a
+  footer that stays put. Changes are kept until *Save*: the footer says
+  when there are unsaved changes, *Save* waits for one, and *Cancel*, Esc
+  or × ask before throwing changes away. *Restore defaults* clears the
+  page shown.
+- Errors show under their field as they are typed (a port outside
+  1–65535, a missing host or serial port, a key file that does not exist,
+  numbers, triggers, tunnels, blocked commands), with a red dot on the
+  page in the side menu; *Save* waits until they are fixed.
+- Pages reorganised: *Login* is *Authentication*; keepalive, auto
+  reconnect and anti-idle are on *Connection* under *Keep alive*; debug
+  login, legacy algorithms and the SCP shell are under *Advanced*. Every
+  option has a line saying what it does; switches replace check boxes.
+  ↺ (*Use the inherited value*) says where the inherited value comes from
+  (a folder, the global settings or PrzmTerm's default).
+- *Legacy algorithms* is on by default: old SSH key exchanges, ciphers and
+  MACs are offered after the modern ones, so old switches and routers
+  connect without changing anything (a modern server still picks a modern
+  one; a connection that does not shows the *legacy* badge).
+  `legacy_algorithms = false` offers only modern ones.
+- The session and tab menus say *Session settings* (it was *Edit* and
+  *Session Options*); the list's menu has *Session defaults*.
 - A new look for the interface, dark and light: zinc greys, a deeper blue
   accent, rounder corners on controls (6) and windows (10), Inter Medium on
   buttons, and status colours (connected, disconnected, legacy, logging)
