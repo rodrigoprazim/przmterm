@@ -181,7 +181,9 @@ impl ImportWizard {
                             "Nothing new".to_string()
                         };
                         let import = ui
-                            .add_enabled_ui(count > 0, |ui| crate::theme::primary_button(ui, &text))
+                            .add_enabled_ui(count > 0, |ui| {
+                                crate::widgets::primary_button(ui, &text)
+                            })
                             .inner;
                         if import.clicked() {
                             result = WizardResult::Import(
@@ -190,7 +192,7 @@ impl ImportWizard {
                                 self.existing,
                             );
                         }
-                        if ui.button("Cancel").clicked() {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = WizardResult::Cancel;
                         }
                     });

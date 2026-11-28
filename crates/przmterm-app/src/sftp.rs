@@ -458,7 +458,7 @@ impl SftpBrowser {
                          (a command this server has: sudo su -, sudo -i, su -…).",
                     );
                     ui.add_space(4.0);
-                    if crate::theme::primary_button(ui, "Open without the SCP shell").clicked() {
+                    if crate::widgets::primary_button(ui, "Open without the SCP shell").clicked() {
                         self.error = None;
                         self.without_shell = true;
                         self.client.without_shell();
@@ -982,7 +982,7 @@ impl SftpBrowser {
                                         &format!("{} of {}", size_text(t.done), size_text(t.total)),
                                         260.0,
                                     );
-                                    if ui.button("Cancel").clicked() {
+                                    if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                                         cancel = Some(t.id);
                                     }
                                 }
@@ -1136,7 +1136,7 @@ impl SftpBrowser {
                         if ui.button(ok).clicked() || enter {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });

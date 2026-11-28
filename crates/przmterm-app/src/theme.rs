@@ -67,6 +67,9 @@ pub struct Palette {
     /// log button of the status bar).
     pub success_fill: Color32,
     pub danger_fill: Color32,
+    /// `danger_fill` under the pointer and pressed (destructive buttons).
+    pub danger_hover: Color32,
+    pub danger_active: Color32,
     /// What typing to every pane of a tab is marked with.
     pub broadcast: Color32,
     /// The pane in front's caption in a split tab, and its text.
@@ -102,6 +105,8 @@ pub const DARK: Palette = Palette {
     on_warning: rgb(0x18, 0x18, 0x1b),
     success_fill: rgb(0x15, 0x80, 0x3d),
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
+    danger_hover: rgb(0x99, 0x1b, 0x1b),
+    danger_active: rgb(0x7f, 0x1d, 0x1d),
     broadcast: rgb(0x6e, 0xc8, 0xff),
     caption_active: rgb(0x1e, 0x3a, 0x8a),
     caption_active_text: rgb(0xdb, 0xea, 0xfe),
@@ -136,6 +141,8 @@ pub const LIGHT: Palette = Palette {
     on_warning: rgb(0x18, 0x18, 0x1b),
     success_fill: rgb(0x15, 0x80, 0x3d),
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
+    danger_hover: rgb(0x99, 0x1b, 0x1b),
+    danger_active: rgb(0x7f, 0x1d, 0x1d),
     broadcast: rgb(0x00, 0x69, 0xaf),
     caption_active: rgb(0xd6, 0xe2, 0xfb),
     caption_active_text: rgb(0x1e, 0x3a, 0x8a),
@@ -297,105 +304,6 @@ pub fn sunken_combos(ui: &mut egui::Ui) {
     let w = &mut ui.visuals_mut().widgets;
     w.inactive.weak_bg_fill = p().bg_input;
     w.open.weak_bg_fill = p().bg_input;
-}
-
-/// The button of a window's main action (Save, OK…), in the accent.
-pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        for (state, fill) in [
-            (&mut w.inactive, p().primary),
-            (&mut w.hovered, p().primary_hover),
-            (&mut w.active, p().primary_active),
-        ] {
-            state.weak_bg_fill = fill;
-            state.bg_stroke = Stroke::NONE;
-            state.fg_stroke = Stroke::new(1.0, p().on_primary);
-        }
-        ui.button(text)
-    })
-    .inner
-}
-
-/// One choice of several, as a row of joined segments (the chosen one in
-/// the accent). Returns the index clicked, if any.
-pub fn segmented(ui: &mut egui::Ui, selected: Option<usize>, options: &[&str]) -> Option<usize> {
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let pad = 12.0;
-    let height = ui.spacing().interact_size.y;
-    let galleys: Vec<_> = options
-        .iter()
-        .map(|text| {
-            ui.painter()
-                .layout_no_wrap(text.to_string(), font.clone(), Color32::PLACEHOLDER)
-        })
-        .collect();
-    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + 2.0 * pad).collect();
-    let (rect, whole) = ui.allocate_exact_size(
-        egui::vec2(widths.iter().sum(), height),
-        egui::Sense::hover(),
-    );
-    let mut clicked = None;
-    let painter = ui.painter().clone();
-    painter.rect_filled(rect, RADIUS_CONTROL, p().bg_input);
-    let mut x = rect.left();
-    for (i, (galley, w)) in galleys.into_iter().zip(&widths).enumerate() {
-        let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(*w, height));
-        let response = ui
-            .interact(cell, whole.id.with(i), egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let chosen = selected == Some(i);
-        if chosen {
-            painter.rect_filled(cell.shrink(2.0), RADIUS_CONTROL - 2, p().primary);
-        } else if response.hovered() {
-            painter.rect_filled(cell.shrink(2.0), RADIUS_CONTROL - 2, p().bg_hover);
-        }
-        let color = if chosen {
-            p().on_primary
-        } else {
-            p().text_primary
-        };
-        painter.galley(cell.center() - galley.size() / 2.0, galley, color);
-        if response.clicked() {
-            clicked = Some(i);
-        }
-        x += w;
-    }
-    painter.rect_stroke(
-        rect,
-        RADIUS_CONTROL,
-        Stroke::new(1.0, p().border_subtle),
-        egui::StrokeKind::Inside,
-    );
-    clicked
-}
-
-/// A section's title in a form: larger and bolder than the labels, with a
-/// line under it across the form.
-pub fn section_title(ui: &mut egui::Ui, title: &str) {
-    section_header(ui, title, |_| {});
-}
-
-/// [`section_title`] with more after the title on its row (a ? button).
-pub fn section_header(ui: &mut egui::Ui, title: &str, after: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(14.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(title)
-                .font(section_font())
-                .color(p().text_primary),
-        );
-        after(ui);
-    });
-    // The line goes under the whole row, from the form's left edge to its
-    // right edge, whatever the row holds.
-    let rect = ui.available_rect_before_wrap();
-    ui.painter().hline(
-        rect.left()..=rect.right(),
-        rect.top() + 1.0,
-        Stroke::new(1.0, p().border_subtle),
-    );
-    ui.add_space(8.0);
 }
 
 /// A window title that sits in the middle of the title bar: egui centres
@@ -663,6 +571,14 @@ fn mark_and_text(
             egui::vec2(mark, mark),
         );
         paint(ui.painter(), mark_rect, on, response.hovered());
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                mark_rect.expand(2.0),
+                RADIUS_MARK + 2,
+                Stroke::new(1.5, p().primary_text),
+                egui::StrokeKind::Outside,
+            );
+        }
         let color = p().text_primary;
         ui.painter().galley(
             egui::pos2(

@@ -59,7 +59,9 @@ text and the terminal in JetBrains Mono, all under the SIL Open Font
 License, with their licences beside them in `assets/fonts/`. Colours,
 corner radii, spacing and text sizes come from `crates/przmterm-app/src/theme.rs`
 (the `Palette` tokens and the constants after it): use those rather than
-numbers of your own.
+numbers of your own. Buttons, fields, switches, segmented choices and the rows and
+sections of settings pages are in `crates/przmterm-app/src/widgets/`; a new
+dialog builds on them, so it looks the same and works with the keyboard.
 
 ## Installer artwork
 

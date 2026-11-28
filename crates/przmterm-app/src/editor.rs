@@ -918,7 +918,7 @@ impl Editor {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            go = crate::theme::primary_button(ui, "Save").clicked() || enter;
+                            go = crate::widgets::primary_button(ui, "Save").clicked() || enter;
                             back = ui.button("Back").clicked() || escape;
                         });
                     });
@@ -1015,7 +1015,7 @@ impl Editor {
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::theme::primary_button(ui, "Save").clicked()
+                        if crate::widgets::primary_button(ui, "Save").clicked()
                             || (enter && !popup && !self.in_description)
                         {
                             match self
@@ -1027,13 +1027,14 @@ impl Editor {
                                 Err(e) => self.error = Some(e),
                             }
                         }
-                        if ui.button("Cancel").clicked() {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = EditorResult::Cancel;
                         }
                     });
                 });
             });
         crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         if !open {
             result = EditorResult::Cancel;
         }
@@ -1114,7 +1115,9 @@ impl Editor {
                     ui.end_row();
                 }
                 if self.target != Target::Global {
-                    ui.label("Description").on_hover_text(
+                    label_help(
+                        ui,
+                        "Description",
                         "What it is, who to call, anything worth knowing: shown when \
                          the pointer rests on it in the session list",
                     );
@@ -1128,8 +1131,7 @@ impl Editor {
                     ui.end_row();
                 }
                 if matches!(self.target, Target::Folder { .. }) {
-                    ui.label("Color")
-                        .on_hover_text("The folder's colour in the session list");
+                    label_help(ui, "Color", "The folder's colour in the session list");
                     if let Some(color) = crate::theme::color_swatches(ui, self.color.as_deref()) {
                         self.color = color;
                     }
@@ -1138,18 +1140,13 @@ impl Editor {
 
                 ui.label("Protocol");
                 ui.horizontal(|ui| {
-                    crate::theme::sunken_combos(ui);
-                    egui::ComboBox::from_id_salt("protocol")
-                        .width(crate::theme::combo_width(ui))
-                        .selected_text(shown(
-                            self.protocol.map(|p| p.to_string()),
-                            cx.hint("protocol"),
-                        ))
-                        .show_ui(ui, |ui| {
-                            for p in [Protocol::Ssh, Protocol::Telnet, Protocol::Serial] {
-                                ui.selectable_value(&mut self.protocol, Some(p), p.to_string());
-                            }
-                        });
+                    let shown_protocol =
+                        shown(self.protocol.map(|p| p.to_string()), cx.hint("protocol"));
+                    crate::widgets::combo(ui, "protocol", shown_protocol, |ui| {
+                        for p in [Protocol::Ssh, Protocol::Telnet, Protocol::Serial] {
+                            ui.selectable_value(&mut self.protocol, Some(p), p.to_string());
+                        }
+                    });
                     reset(ui, &mut self.protocol, &cx.hint("protocol"));
                 });
                 ui.end_row();
@@ -1251,10 +1248,10 @@ impl Editor {
     /// Host, port and keepalive, for SSH and Telnet.
     fn network_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
         if self.is_session() {
-            field(ui, "Host", &mut self.host, "10.0.0.1 or router.example.com");
+            mono(ui, "Host", &mut self.host, "10.0.0.1 or router.example.com");
         }
-        field(ui, "Port", &mut self.port, &cx.hint("port"));
-        field(
+        mono(ui, "Port", &mut self.port, &cx.hint("port"));
+        mono(
             ui,
             "Keepalive (s)",
             &mut self.keepalive,
@@ -1270,18 +1267,14 @@ impl Editor {
         }
         self.credential_field(ui, cx);
         ui.label("Key file");
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.identity_file)
-                    .hint_text(cx.hint("identity_file"))
-                    .desired_width(200.0),
-            );
-            if ui.button("Browse…").clicked()
-                && let Some(path) = pick_key_file()
-            {
-                self.identity_file = tilde(&path);
-            }
-        });
+        crate::widgets::path_field(
+            ui,
+            &mut self.identity_file,
+            &cx.hint("identity_file"),
+            crate::theme::FIELD_WIDTH,
+            None,
+            || pick_key_file().map(|path| tilde(&path)),
+        );
         ui.end_row();
         ui.label("Save password");
         save_pick(
@@ -1291,8 +1284,11 @@ impl Editor {
             None,
         );
         ui.end_row();
-        ui.label("Debug login")
-            .on_hover_text("Show each step of the connection and login, like ssh -v");
+        label_help(
+            ui,
+            "Debug login",
+            "Show each step of the connection and login, like ssh -v",
+        );
         bool_pick(
             ui,
             &mut self.debug,
@@ -1305,7 +1301,9 @@ impl Editor {
 
     /// SSH extras: old algorithms, X11, SCP shell, jump host, tunnels.
     fn ssh_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Legacy algorithms").on_hover_text(
+        label_help(
+            ui,
+            "Legacy algorithms",
             "Also offer old algorithms for equipment that knows nothing newer: \
              SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1, DSA host keys. \
              A modern server never picks them; a connection using them shows a \
@@ -1320,7 +1318,9 @@ impl Editor {
         );
         ui.end_row();
 
-        ui.label("X11 forwarding").on_hover_text(
+        label_help(
+            ui,
+            "X11 forwarding",
             "Show remote graphical programs on this computer's X server \
              (XQuartz on macOS, VcXsrv or similar on Windows), like ssh -X",
         );
@@ -1333,7 +1333,9 @@ impl Editor {
         );
         ui.end_row();
 
-        ui.label("SCP shell").on_hover_text(
+        label_help(
+            ui,
+            "SCP shell",
             "Where the SCP file browser and SCP transfers run their commands. \
              Default is the login shell; sudo su - or su - work as root (the \
              password is asked when needed)",
@@ -1367,8 +1369,11 @@ impl Editor {
         });
         ui.end_row();
 
-        ui.label("Jump host")
-            .on_hover_text("Connect through this SSH server first (ProxyJump)");
+        label_help(
+            ui,
+            "Jump host",
+            "Connect through this SSH server first (ProxyJump)",
+        );
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.jump_host)
@@ -1665,7 +1670,9 @@ impl Editor {
 
     /// The vault entry picker.
     fn credential_field(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Vault entry").on_hover_text(
+        label_help(
+            ui,
+            "Vault entry",
             "Log in with a user name, password and key passphrase from the \
              password vault (its user name replaces the one above)",
         );
@@ -1730,7 +1737,9 @@ impl Editor {
 
     /// Keywords, triggers, logon script, reconnecting.
     fn automation_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Logon script").on_hover_text(
+        label_help(
+            ui,
+            "Logon script",
             "A Rhai script run each time the session connects, \
              e.g. to answer the login prompts",
         );
@@ -1748,7 +1757,9 @@ impl Editor {
         });
         ui.end_row();
 
-        ui.label("Auto reconnect").on_hover_text(
+        label_help(
+            ui,
+            "Auto reconnect",
             "Reconnect on its own when the connection drops or cannot be made \
              (not after a normal logout or a failed login)",
         );
@@ -1838,13 +1849,15 @@ impl Editor {
             reset(ui, &mut self.term_type, &cx.hint("terminal.term_type"));
         });
         ui.end_row();
-        field(
+        mono(
             ui,
             "Scrollback lines",
             &mut self.scrollback,
             &cx.hint("terminal.scrollback"),
         );
-        ui.label("Backspace sends").on_hover_text(
+        label_help(
+            ui,
+            "Backspace sends",
             "^H, as SecureCRT sends, erases in shells and on Huawei and Nokia \
              equipment. ^? (what Linux terminals send) is for the rare program \
              that erases only with it",
@@ -1856,7 +1869,7 @@ impl Editor {
         let options = [Backspace::Backspace, Backspace::Delete];
         let labels = options.map(|b| b.label());
         let chosen = options.iter().position(|b| *b == effective);
-        if let Some(i) = crate::theme::segmented(ui, chosen, &labels) {
+        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &labels) {
             self.backspace = Some(options[i]);
         }
         ui.end_row();
@@ -1864,8 +1877,11 @@ impl Editor {
 
     /// The keyword set this session (folder, every session) uses.
     fn keyword_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Keyword set")
-            .on_hover_text("Highlight words and patterns in the output with a keyword set");
+        label_help(
+            ui,
+            "Keyword set",
+            "Highlight words and patterns in the output with a keyword set",
+        );
         // A set named here that is gone (deleted before it was taken out of
         // the sessions, or not copied to this computer).
         let missing = self
@@ -1912,8 +1928,11 @@ impl Editor {
 
     /// The terminal text's font.
     fn font_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Family")
-            .on_hover_text("The font of the terminal text: built in, or one installed here");
+        label_help(
+            ui,
+            "Family",
+            "The font of the terminal text: built in, or one installed here",
+        );
         ui.horizontal(|ui| {
             let shown_name = self.font.as_ref().map(|f| {
                 if f.is_empty() {
@@ -2045,31 +2064,27 @@ impl Editor {
         ui.end_row();
 
         ui.label("Folder");
-        // The file name's field reaches as far as Browse… does here.
-        let row = ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_dir)
-                    .hint_text(cx.hint("log.dir"))
-                    .desired_width(200.0),
-            );
-            if ui.button("Browse…").clicked()
-                && let Some(dir) = rfd::FileDialog::new()
+        crate::widgets::path_field(
+            ui,
+            &mut self.log_dir,
+            &cx.hint("log.dir"),
+            crate::theme::FIELD_WIDTH,
+            None,
+            || {
+                rfd::FileDialog::new()
                     .set_title("Folder for log files")
                     .pick_folder()
-            {
-                self.log_dir = tilde(&dir);
-            }
-        });
-        let full_width = row.response.rect.width();
+                    .map(|dir| tilde(&dir))
+            },
+        );
         ui.end_row();
 
         ui.label("File name");
         ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_path)
-                    .hint_text(cx.hint("log.path"))
-                    .desired_width(full_width),
-            );
+            crate::widgets::Field::new(&mut self.log_path)
+                .hint(&cx.hint("log.path"))
+                .mono()
+                .show(ui);
             if ui
                 .selectable_label(self.show_log_help, " ? ")
                 .on_hover_text("Variables and examples")
@@ -2124,7 +2139,7 @@ fn section_help(
 ) {
     let shown = *open == Some(title);
     let mut toggle = false;
-    crate::theme::section_header(ui, title, |ui| {
+    crate::widgets::section_header(ui, title, |ui| {
         toggle = ui
             .selectable_label(shown, " ? ")
             .on_hover_text("What is this?")
@@ -2140,7 +2155,7 @@ fn section_help(
 }
 
 fn section(ui: &mut egui::Ui, title: &str, about: &str) {
-    crate::theme::section_title(ui, title);
+    crate::widgets::section_header(ui, title, |_| {});
     if !about.is_empty() {
         ui.weak(about);
         ui.add_space(4.0);
@@ -2168,7 +2183,7 @@ fn choice_pick<T: Copy + PartialEq>(
         let effective = value.unwrap_or(inherited);
         let labels: Vec<&str> = options.iter().map(|o| o.1).collect();
         let chosen = options.iter().position(|o| o.0 == effective);
-        if let Some(i) = crate::theme::segmented(ui, chosen, &labels) {
+        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &labels) {
             *value = Some(options[i].0);
         }
         reset(ui, value, hint);
@@ -2177,12 +2192,24 @@ fn choice_pick<T: Copy + PartialEq>(
 
 fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
     ui.label(label);
-    ui.add(
-        egui::TextEdit::singleline(value)
-            .hint_text(hint)
-            .desired_width(crate::theme::FIELD_WIDTH),
-    );
+    crate::widgets::text_field(ui, value, hint);
     ui.end_row();
+}
+
+/// [`field`] in monospace: addresses, ports, numbers.
+fn mono(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
+    ui.label(label);
+    crate::widgets::mono_field(ui, value, hint);
+    ui.end_row();
+}
+
+/// A label with a (?) explaining it, as one grid cell.
+fn label_help(ui: &mut egui::Ui, label: &str, help: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = crate::theme::SPACE_4;
+        ui.label(label);
+        crate::widgets::help_icon(ui, help);
+    });
 }
 
 fn pick_key_file() -> Option<PathBuf> {
@@ -2356,8 +2383,8 @@ fn folder_picker(ui: &mut egui::Ui, root: &Folder, trail: &mut Vec<String>, pick
                 }
             } else {
                 ui.horizontal(|ui| {
-                    create |= crate::theme::primary_button(ui, "Create").clicked();
-                    cancel = ui.button("Cancel").clicked();
+                    create |= crate::widgets::primary_button(ui, "Create").clicked();
+                    cancel = crate::widgets::secondary_button(ui, "Cancel").clicked();
                 });
             }
             if cancel {
@@ -2566,7 +2593,7 @@ fn save_pick(
         let effective = value.or(inherited);
         let options = [None, Some(true), Some(false)];
         let chosen = options.iter().position(|o| *o == effective);
-        if let Some(i) = crate::theme::segmented(ui, chosen, &["ask", "always", "never"]) {
+        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &["ask", "always", "never"]) {
             *value = options[i];
         }
         if value.is_none()

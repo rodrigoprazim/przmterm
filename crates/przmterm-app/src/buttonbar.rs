@@ -520,10 +520,10 @@ the prompt it answers, so a stray press does not show it on screen.",
                         edit.error = None;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::theme::primary_button(ui, "Save").clicked() {
+                        if crate::widgets::primary_button(ui, "Save").clicked() {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });
@@ -577,10 +577,10 @@ the prompt it answers, so a stray press does not show it on screen.",
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::theme::primary_button(ui, "OK").clicked() || enter {
+                        if crate::widgets::primary_button(ui, "OK").clicked() || enter {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });
@@ -627,10 +627,10 @@ the prompt it answers, so a stray press does not show it on screen.",
                     ));
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Delete").clicked() {
+                            if crate::widgets::danger_button(ui, "Delete").clicked() {
                                 done = Some(true);
                             }
-                            if ui.button("Cancel").clicked() || escape {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                                 done = Some(false);
                             }
                         });

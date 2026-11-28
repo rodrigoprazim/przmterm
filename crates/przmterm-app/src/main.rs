@@ -33,6 +33,7 @@ mod transfer;
 mod update;
 mod vault;
 mod view;
+mod widgets;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1586,7 +1587,7 @@ impl PrzmApp {
                     if ui.add_enabled(can, egui::Button::new(ok)).clicked() {
                         *answer = Some(true);
                     }
-                    if ui.button("Cancel").clicked() || escape {
+                    if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                         *answer = Some(false);
                     }
                 });
@@ -2893,7 +2894,7 @@ impl PrzmApp {
                         if ui.button("Paste").clicked() || send_keys {
                             done = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             done = Some(false);
                         }
                     });
@@ -2947,6 +2948,8 @@ impl PrzmApp {
             || self.lock_dialog.is_some()
             || self.highlights_dialog.is_some()
             || self.vault.modal()
+            || self.appearance_window
+            || self.diagnostics_window
     }
 
     /// Runs a command of the app menu (macOS) or the **+** menu.
@@ -3001,6 +3004,8 @@ impl PrzmApp {
 
     /// The Settings window: the interface's look and the mouse.
     fn appearance_ui(&mut self, ctx: &egui::Context) {
+        /// The window's width: rows of a label and a control.
+        const SETTINGS_WIDTH: f32 = 470.0;
         use przmterm_session::preferences::{Look, PasteButton};
         if !self.appearance_window {
             return;
@@ -3015,66 +3020,75 @@ impl PrzmApp {
             .auto_sized()
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_max_width(380.0);
-                theme::section_title(ui, "Appearance");
-                ui.horizontal(|ui| {
-                    ui.label("Interface");
-                    ui.add_space(8.0);
-                    let labels = Look::ALL.map(Look::label);
-                    let chosen = Look::ALL.iter().position(|l| *l == look);
-                    if let Some(i) = theme::segmented(ui, chosen, &labels) {
-                        look = Look::ALL[i];
+                use crate::widgets::{section, segmented_control, settings_row, toggle_switch};
+                ui.set_width(SETTINGS_WIDTH);
+                section(ui, "Appearance", "", |ui| {
+                    settings_row(
+                        ui,
+                        "Interface",
+                        "System follows the computer's dark or light mode",
+                        |ui| segmented_control(ui, &mut look, &Look::ALL.map(|l| (l, l.label()))),
+                    );
+                    ui.add_space(theme::SPACE_4);
+                    ui.weak(
+                        "The terminal's background and text colors are in Global settings → \
+                         Terminal (every session) and in Font, Colors and Cursor (one tab).",
+                    );
+                });
+                section(ui, "Mouse", "", |ui| {
+                    settings_row(
+                        ui,
+                        "Copy on select",
+                        "Copies what is selected at once",
+                        |ui| toggle_switch(ui, &mut mouse.copy_on_select, ""),
+                    );
+                    let mut paste = mouse.paste.then_some(mouse.paste_button);
+                    settings_row(
+                        ui,
+                        "Paste with",
+                        "With Right, the terminal has no right-click menu",
+                        |ui| {
+                            segmented_control(
+                                ui,
+                                &mut paste,
+                                &[
+                                    (None, "Off"),
+                                    (Some(PasteButton::Middle), "Middle"),
+                                    (Some(PasteButton::Right), "Right"),
+                                ],
+                            )
+                        },
+                    );
+                    mouse.paste = paste.is_some();
+                    if let Some(button) = paste {
+                        mouse.paste_button = button;
                     }
+                    settings_row(
+                        ui,
+                        "Hide the pointer",
+                        "While typing, until it moves",
+                        |ui| toggle_switch(ui, &mut mouse.hide_pointer, ""),
+                    );
+                    settings_row(
+                        ui,
+                        "Open web addresses",
+                        if cfg!(target_os = "macos") {
+                            "With ⌘+click"
+                        } else {
+                            "With Ctrl+click"
+                        },
+                        |ui| toggle_switch(ui, &mut mouse.open_urls, ""),
+                    );
+                    settings_row(
+                        ui,
+                        "Triple-click",
+                        "Selects the line with its line break",
+                        |ui| toggle_switch(ui, &mut mouse.triple_click_newline, ""),
+                    );
                 });
-                ui.add_space(6.0);
-                ui.weak(
-                    "System follows the computer's dark or light mode. The terminal's \
-                     background and text colors are in Settings → Terminal (for every \
-                     session) and in Font, Colors and Cursor (for one tab).",
-                );
-                ui.add_space(10.0);
-                theme::section_title(ui, "Mouse");
-                theme::checkbox(ui, &mut mouse.copy_on_select, "Copy on select");
-                ui.horizontal(|ui| {
-                    theme::checkbox(ui, &mut mouse.paste, "Paste on");
-                    ui.add_enabled_ui(mouse.paste, |ui| {
-                        theme::sunken_combos(ui);
-                        let name = |b: PasteButton| match b {
-                            PasteButton::Middle => "middle",
-                            PasteButton::Right => "right",
-                        };
-                        egui::ComboBox::from_id_salt("paste-button")
-                            .width(90.0)
-                            .selected_text(name(mouse.paste_button))
-                            .show_ui(ui, |ui| {
-                                for b in [PasteButton::Middle, PasteButton::Right] {
-                                    ui.selectable_value(&mut mouse.paste_button, b, name(b));
-                                }
-                            });
-                    });
-                    ui.label("button");
-                });
-                theme::checkbox(
-                    ui,
-                    &mut mouse.hide_pointer,
-                    "Hide the mouse pointer while typing",
-                );
-                theme::checkbox(
-                    ui,
-                    &mut mouse.open_urls,
-                    if cfg!(target_os = "macos") {
-                        "Open web addresses with ⌘+click"
-                    } else {
-                        "Open web addresses with Ctrl+click"
-                    },
-                );
-                theme::checkbox(
-                    ui,
-                    &mut mouse.triple_click_newline,
-                    "Triple-click selects the line break too",
-                );
             });
         crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         if look != self.prefs.look || mouse != self.prefs.mouse {
             tracing::info!("settings: look {look:?}, mouse {mouse:?}");
             self.prefs.mouse = mouse;
@@ -3232,7 +3246,7 @@ impl PrzmApp {
                             you.push_str(" You chose to skip this version.");
                         }
                         ui.weak(you);
-                        theme::section_title(ui, "What's new");
+                        crate::widgets::section_header(ui, "What's new", |_| {});
                         egui::Frame::new()
                             .fill(theme::p().bg_input)
                             .stroke(egui::Stroke::new(1.0, theme::p().border_subtle))
@@ -3266,7 +3280,9 @@ impl PrzmApp {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.button("Cancel").clicked() {
+                                            if crate::widgets::secondary_button(ui, "Cancel")
+                                                .clicked()
+                                            {
                                                 wanted = Some(Do::Cancel);
                                             }
                                         },
@@ -3302,7 +3318,9 @@ impl PrzmApp {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if theme::primary_button(ui, "Restart Now").clicked() {
+                                            if crate::widgets::primary_button(ui, "Restart Now")
+                                                .clicked()
+                                            {
                                                 wanted = Some(Do::Restart(start.clone()));
                                             }
                                             if ui.button("Later").clicked() {
@@ -3339,7 +3357,9 @@ impl PrzmApp {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if theme::primary_button(ui, "Try Again").clicked() {
+                                            if crate::widgets::primary_button(ui, "Try Again")
+                                                .clicked()
+                                            {
                                                 wanted = Some(Do::Install(found.clone()));
                                             }
                                         },
@@ -3374,7 +3394,7 @@ impl PrzmApp {
                                             };
                                             let install = ui
                                                 .add_enabled_ui(found.asset.is_some(), |ui| {
-                                                    theme::primary_button(ui, label)
+                                                    crate::widgets::primary_button(ui, label)
                                                 })
                                                 .inner;
                                             let install = if place.is_some() {
@@ -3533,7 +3553,7 @@ impl PrzmApp {
         let problem = ok == Some(false);
         let ok = ok == Some(true);
         let mut answer = None; // Some(true) use it, Some(false) cancel
-        egui::Window::new("Settings folder")
+        let shown = egui::Window::new("Settings folder")
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
             .collapsible(false)
@@ -3546,27 +3566,26 @@ impl PrzmApp {
                      OneDrive) shares them between computers.",
                 );
                 ui.add_space(6.0);
-                // The field up to Browse…, which ends at the dialog's edge.
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let browse = ui.add_enabled(!forced, egui::Button::new("Browse…"));
-                        ui.add_enabled(
-                            !forced,
-                            egui::TextEdit::singleline(typed).desired_width(ui.available_width()),
+                ui.add_enabled_ui(!forced, |ui| {
+                    crate::widgets::settings_row_wide(ui, "Folder", "", |ui| {
+                        let width = ui.available_width();
+                        crate::widgets::path_field(
+                            ui,
+                            typed,
+                            "",
+                            width,
+                            problem.then_some(note),
+                            || {
+                                rfd::FileDialog::new()
+                                    .set_title("Folder for the PrzmTerm settings")
+                                    .pick_folder()
+                                    .map(|dir| dir.display().to_string())
+                            },
                         );
-                        if browse.clicked()
-                            && let Some(dir) = rfd::FileDialog::new()
-                                .set_title("Folder for the PrzmTerm settings")
-                                .pick_folder()
-                        {
-                            *typed = dir.display().to_string();
-                        }
                     });
                 });
-                ui.add_space(2.0);
-                if problem {
-                    ui.colored_label(ui.visuals().warn_fg_color, note);
-                } else {
+                if !problem {
+                    ui.add_space(2.0);
                     ui.weak(note);
                 }
                 ui.add_space(6.0);
@@ -3581,17 +3600,21 @@ impl PrzmApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .add_enabled(ok, egui::Button::new("Use folder"))
+                            .add_enabled_ui(ok, |ui| {
+                                crate::widgets::primary_button(ui, "Use folder")
+                            })
+                            .inner
                             .clicked()
                         {
                             answer = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             answer = Some(false);
                         }
                     });
                 });
             });
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         match answer {
             Some(true) => {
                 self.folder_dialog = None;
@@ -4315,7 +4338,7 @@ impl PrzmApp {
                             if ui.button("Close").clicked() || enter {
                                 answer = Some(true);
                             }
-                            if ui.button("Cancel").clicked() || escape {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                                 answer = Some(false);
                             }
                         });
@@ -4352,10 +4375,10 @@ impl PrzmApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::primary_button(ui, "OK").clicked() || enter {
+                            if crate::widgets::primary_button(ui, "OK").clicked() || enter {
                                 answer = Some(true);
                             }
-                            if ui.button("Cancel").clicked() || escape {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                                 answer = Some(false);
                             }
                         });
@@ -4430,7 +4453,7 @@ impl PrzmApp {
                         if ui.button(go).clicked() {
                             answer = Some(true);
                         }
-                        if ui.button("Cancel").clicked() || escape {
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             answer = Some(false);
                         }
                     });
@@ -4514,7 +4537,7 @@ impl PrzmApp {
                             {
                                 answer = Some(true);
                             }
-                            if ui.button("Cancel").clicked() || escape {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                                 answer = Some(false);
                             }
                         });
@@ -4623,7 +4646,7 @@ impl PrzmApp {
                     }
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::primary_button(ui, "OK").clicked() {
+                            if crate::widgets::primary_button(ui, "OK").clicked() {
                                 answer = Some(true);
                             }
                             if ui
@@ -4672,7 +4695,7 @@ impl PrzmApp {
                     .collapsible(false)
                     .resizable(false)
                     .show(ctx, |ui| {
-                        theme::section_title(ui, "Font");
+                        crate::widgets::section_header(ui, "Font", |_| {});
                         egui::Grid::new("font-dialog-font")
                             .num_columns(2)
                             .min_col_width(60.0)
@@ -4690,7 +4713,7 @@ impl PrzmApp {
                                 size = f32::from(points);
                                 ui.end_row();
                             });
-                        theme::section_title(ui, "Colors");
+                        crate::widgets::section_header(ui, "Colors", |_| {});
                         egui::Grid::new("font-dialog-colors")
                             .num_columns(2)
                             .min_col_width(60.0)
@@ -4710,7 +4733,7 @@ impl PrzmApp {
                                 editor::color_sample(ui, ink.bg, ink.fg);
                                 ui.end_row();
                             });
-                        theme::section_title(ui, "Cursor");
+                        crate::widgets::section_header(ui, "Cursor", |_| {});
                         egui::Grid::new("font-dialog-cursor")
                             .num_columns(2)
                             .min_col_width(60.0)
@@ -4769,7 +4792,7 @@ impl PrzmApp {
                                     {
                                         close = true;
                                     }
-                                    if ui.button("Cancel").clicked() {
+                                    if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                                         close = true;
                                         revert = true;
                                     }
@@ -4850,7 +4873,7 @@ impl PrzmApp {
                             if ui.button("Quit").clicked() {
                                 answer = Some(true);
                             }
-                            if ui.button("Cancel").clicked()
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked()
                                 || ctx.input(|i| i.key_pressed(egui::Key::Escape))
                             {
                                 answer = Some(false);
@@ -4891,7 +4914,7 @@ impl PrzmApp {
                             if ui.button("Turn on").clicked() {
                                 answer = Some(true);
                             }
-                            if ui.button("Cancel").clicked()
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked()
                                 || ctx.input(|i| i.key_pressed(egui::Key::Escape))
                             {
                                 answer = Some(false);
@@ -4968,7 +4991,7 @@ impl PrzmApp {
                             }
                         });
                     ui.add_space(4.0);
-                    close |= theme::primary_button(ui, "OK").clicked();
+                    close |= crate::widgets::primary_button(ui, "OK").clicked();
                 });
             if close {
                 self.import_result = None;
@@ -5029,7 +5052,7 @@ impl PrzmApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::primary_button(ui, "OK").clicked() || enter {
+                            if crate::widgets::primary_button(ui, "OK").clicked() || enter {
                                 let result = if dialog.rename {
                                     przmterm_session::rename_folder(&dialog.dir, &dialog.value)
                                 } else {
@@ -5050,7 +5073,7 @@ impl PrzmApp {
                                     Err(e) => dialog.error = Some(e.to_string()),
                                 }
                             }
-                            if ui.button("Cancel").clicked()
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked()
                                 || ui.input(|i| i.key_pressed(Key::Escape))
                             {
                                 close = true;
@@ -5137,7 +5160,7 @@ impl PrzmApp {
                     }
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Delete").clicked() {
+                            if crate::widgets::danger_button(ui, "Delete").clicked() {
                                 let result = match &deletion {
                                     Deletion::Session(s) => {
                                         if let Some(account) = s.password_account() {
@@ -5170,7 +5193,7 @@ impl PrzmApp {
                                 keep_open = false;
                                 self.reload_sessions();
                             }
-                            if ui.button("Cancel").clicked() {
+                            if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                                 keep_open = false;
                             }
                         });

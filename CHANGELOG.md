@@ -14,6 +14,15 @@ All notable changes to PrzmTerm are recorded here. The format follows
   buttons, and status colours (connected, disconnected, legacy, logging)
   from one set of colours. Text sizes and the height of controls are as
   they were. Every text colour reads at a contrast of 4.5:1 or more.
+- Shared controls across the dialogs: main, secondary and red (delete)
+  buttons, fields with their error under them, monospace fields for
+  hosts, ports, numbers and paths (with *Browse…* beside them), switches,
+  segmented choices, and a (?) beside technical options that explains them
+  (keepalive, legacy algorithms, X11, SCP shell, jump host…). Each shows a
+  blue ring while it has the keyboard, and Tab goes round a dialog's
+  controls instead of the window behind it.
+- *Settings*: the mouse options are switches, and *Paste with* is one
+  choice of *Off*, *Middle* or *Right* (the same `[mouse]` keys).
 - The terminal's built-in font is JetBrains Mono (with the line height
   Hack had, so as many rows fit). Sessions that never chose a font get it;
   Hack is still in the font list as *Hack (built-in)*, and monospace text
