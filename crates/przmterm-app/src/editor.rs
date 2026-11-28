@@ -15,6 +15,9 @@ use przmterm_session::{
 };
 use przmterm_transport::serial::{PortInfo, available_ports};
 
+use crate::theme::FIELD_WIDTH;
+use crate::widgets::{Field, section, settings_row, settings_row_help, text_field};
+
 /// Terminal types offered in the list. Any other value can still be typed in
 /// the session file.
 const TERM_TYPES: [&str; 9] = [
@@ -92,7 +95,7 @@ impl Page {
     fn label(self) -> &'static str {
         match self {
             Page::General => "Connection",
-            Page::Login => "Login",
+            Page::Login => "Authentication",
             Page::Ssh => "SSH",
             Page::Serial => "Serial port",
             Page::Terminal => "Terminal",
@@ -100,6 +103,26 @@ impl Page {
             Page::Automation => "Automation",
             Page::Logging => "Logging",
             Page::Mcp => "AI access",
+        }
+    }
+
+    /// The line under the page's title: what it controls.
+    fn about(self, kind: Kind) -> &'static str {
+        match (self, kind) {
+            (Page::General, Kind::Session) => {
+                "Where the session connects, and how it stays connected."
+            }
+            (Page::General, _) => "How sessions connect and stay connected.",
+            (Page::Login, _) => "Who logs in, and with what.",
+            (Page::Ssh, _) => "Jump host, tunnels and the other SSH options.",
+            (Page::Serial, _) => "The line settings of serial consoles.",
+            (Page::Terminal, _) => "Emulation, history, font, colours and cursor.",
+            (Page::Keywords, _) => "Words and patterns coloured in the output.",
+            (Page::Automation, _) => "A script at each login, and answers typed for you.",
+            (Page::Logging, _) => {
+                "A plain-text copy of what the session shows. Applies to logs started after saving."
+            }
+            (Page::Mcp, _) => "What an AI assistant connected with przm mcp may do.",
         }
     }
 }
@@ -131,8 +154,8 @@ pub struct Editor {
     color: Option<String>,
     /// About the session or folder, shown in the session list.
     description: String,
-    /// The description is being typed in: Enter is a new line there, not
-    /// Save.
+    /// A multi-line field (the description, the blocked commands) has the
+    /// keyboard: Enter is a new line there, not Save.
     in_description: bool,
     /// The folder list's search and the folders made in it (on disk only
     /// once the session is saved).
@@ -186,8 +209,11 @@ pub struct Editor {
     mcp_access: Option<McpAccess>,
     /// One regular expression per line; empty inherits.
     mcp_block: String,
-    /// The section whose explanation is open (its title).
-    help: Option<&'static str>,
+    /// The name and folder as they were, to see what changed.
+    original_name: String,
+    original_trail: Option<Vec<String>>,
+    /// The window's frame (side menu, footer, the discard question).
+    shell: Option<crate::shell::Shell>,
     /// Scroll to the log settings when the window first shows.
     scroll_to_log: bool,
     /// The page shown (side menu).
@@ -287,9 +313,14 @@ fn field_label(key: &str) -> &'static str {
 }
 
 /// Everything a row needs to know about inheritance.
-struct Context<'a> {
+struct Context {
     /// Effective values coming from above.
-    inherited: &'a SessionSettings,
+    inherited: SessionSettings,
+    /// The folders above, nearest first, with their own settings: where an
+    /// inherited value comes from.
+    chain: Vec<(String, SessionSettings)>,
+    /// `defaults.toml`, for the same.
+    defaults: SessionSettings,
     /// Names of the saved SSH sessions, for the jump host list.
     ssh_sessions: Vec<String>,
     /// Keyword sets in `<config>/keywords`.
@@ -297,10 +328,10 @@ struct Context<'a> {
     protocol: Protocol,
     /// Default log folder, `<config>/logs`.
     logs_dir: String,
-    config_dir: &'a Path,
+    config_dir: PathBuf,
 }
 
-impl Context<'_> {
+impl Context {
     fn builtin(&self, key: &str) -> String {
         match key {
             "protocol" => "ssh".into(),
@@ -352,6 +383,26 @@ impl Context<'_> {
         self.inherited
             .field_text(key)
             .unwrap_or_else(|| self.builtin(key))
+    }
+
+    /// Where the inherited value of `key` is set.
+    fn source(&self, key: &str) -> String {
+        self.chain
+            .iter()
+            .find(|(_, own)| own.field_text(key).is_some())
+            .map(|(label, _)| label.clone())
+            .unwrap_or_else(|| {
+                if self.defaults.field_text(key).is_some() {
+                    "Global settings".to_string()
+                } else {
+                    "PrzmTerm's default".to_string()
+                }
+            })
+    }
+
+    /// The inherited value and where it comes from, for ↺.
+    fn note(&self, key: &str) -> String {
+        format!("{}, from {}", self.hint(key), self.source(key))
     }
 }
 
@@ -492,7 +543,7 @@ impl Editor {
 
     fn from_settings(target: Target, title: &str, name: &str, s: &SessionSettings) -> Self {
         Self {
-            target,
+            target: target.clone(),
             title: title.to_string(),
             original: s.clone(),
             name: name.to_string(),
@@ -555,7 +606,12 @@ impl Editor {
                 .as_ref()
                 .map(|b| b.join("\n"))
                 .unwrap_or_default(),
-            help: None,
+            original_name: name.trim().to_string(),
+            original_trail: match &target {
+                Target::Session { trail, .. } => Some(trail.clone()),
+                _ => None,
+            },
+            shell: None,
             scroll_to_log: false,
             page: Page::General,
             confirm: None,
@@ -821,22 +877,44 @@ impl Editor {
         }
     }
 
-    /// Draws the window. `root` is the session tree, for the folder picker
-    /// and the inherited values.
-    pub fn show(&mut self, ctx: &egui::Context, config_dir: &Path, root: &Folder) -> EditorResult {
-        let mut result = EditorResult::Open;
-        let mut open = true;
-        let none = SessionSettings::default();
-        let inherited: SessionSettings = match &self.target {
-            Target::Session { trail, .. } => root.find(trail).map(|f| f.settings.clone()),
-            Target::Folder { trail, .. } => root.find(trail).map(|f| f.inherited.clone()),
-            Target::Global => None,
+    /// What is set above this layer, and what the pages need to show it.
+    fn context(&self, config_dir: &Path, root: &Folder) -> Context {
+        let (inherited, above): (SessionSettings, Vec<String>) = match &self.target {
+            Target::Session { trail, .. } => (
+                root.find(trail)
+                    .map(|f| f.settings.clone())
+                    .unwrap_or_default(),
+                trail.clone(),
+            ),
+            Target::Folder { trail, .. } => (
+                root.find(trail)
+                    .map(|f| f.inherited.clone())
+                    .unwrap_or_default(),
+                trail[..trail.len().saturating_sub(1)].to_vec(),
+            ),
+            Target::Global => (SessionSettings::default(), Vec::new()),
+        };
+        // The folders a value can come from, nearest first.
+        let mut chain = Vec::new();
+        if self.target != Target::Global {
+            for i in (0..=above.len()).rev() {
+                if let Some(f) = root.find(&above[..i]) {
+                    let label = if i == 0 {
+                        "the sessions folder".to_string()
+                    } else {
+                        format!("folder {}", f.name)
+                    };
+                    chain.push((label, f.own.clone()));
+                }
+            }
         }
-        .unwrap_or(none);
+        let defaults = if self.target == Target::Global {
+            SessionSettings::default()
+        } else {
+            root.inherited.clone()
+        };
         let protocol = self.protocol.or(inherited.protocol).unwrap_or_default();
-        let logs_dir = tilde(&config_dir.join(przmterm_session::LOGS_DIR));
-        let cx = Context {
-            inherited: &inherited,
+        Context {
             ssh_sessions: root
                 .all_sessions()
                 .into_iter()
@@ -845,206 +923,478 @@ impl Editor {
                 .collect(),
             keyword_sets: przmterm_session::keyword_sets(config_dir),
             protocol,
-            logs_dir,
-            config_dir,
+            logs_dir: tilde(&config_dir.join(przmterm_session::LOGS_DIR)),
+            config_dir: config_dir.to_path_buf(),
+            inherited,
+            chain,
+            defaults,
+        }
+    }
+
+    /// Something differs from what is saved (a new session always does).
+    fn dirty(&self) -> bool {
+        if matches!(self.target, Target::Session { original: None, .. }) {
+            return true;
+        }
+        let trail = match &self.target {
+            Target::Session { trail, .. } => Some(trail),
+            _ => None,
         };
-        // A popup, or the keyword set's delete question, has Enter and Esc.
-        let popup = egui::Popup::is_any_open(ctx)
-            || self.keyword_ed.as_ref().is_some_and(|k| k.modal_open());
+        let settings_changed = match self.settings() {
+            Ok(s) => {
+                !self.original.changed_fields(&s).is_empty()
+                    || s.color != self.original.color
+                    || s.description != self.original.description
+            }
+            Err(_) => true,
+        };
+        settings_changed
+            || self.name.trim() != self.original_name
+            || trail != self.original_trail.as_ref()
+            || self.keyword_ed.as_ref().is_some_and(|k| k.dirty())
+    }
+
+    /// The values that cannot be saved, by key, with what is wrong.
+    fn errors(&self, cx: &Context) -> Errors {
+        let mut errors = Errors::new();
+        let mut number = |key: &'static str, text: &str, ok: fn(u64) -> bool, message: &str| {
+            if let Some(v) = opt(text)
+                && !v.parse::<u64>().is_ok_and(ok)
+            {
+                errors.insert(key, message.to_string());
+            }
+        };
+        number(
+            "port",
+            &self.port,
+            |n| (1..=65535).contains(&n),
+            "From 1 to 65535",
+        );
+        number(
+            "keepalive",
+            &self.keepalive,
+            |n| n <= u64::from(u32::MAX),
+            "Seconds (0 for none)",
+        );
+        number(
+            "anti_idle_interval",
+            &self.anti_idle_interval,
+            |n| n <= u64::from(u32::MAX),
+            "Seconds (0 for none)",
+        );
+        number(
+            "baud_rate",
+            &self.baud_rate,
+            |n| n > 0 && n <= u64::from(u32::MAX),
+            "A rate such as 9600 or 115200",
+        );
+        number(
+            "terminal.scrollback",
+            &self.scrollback,
+            |n| usize::try_from(n).is_ok(),
+            "A number of lines",
+        );
+        number(
+            "terminal.font_size",
+            &self.font_size,
+            |n| u16::try_from(n).is_ok_and(|n| przmterm_session::FONT_SIZES.contains(&n)),
+            "From 8 to 36 points",
+        );
+        if self.target != Target::Global
+            && let Err(e) = przmterm_session::validate_name(&self.name)
+        {
+            errors.insert("name", readable(&e));
+        }
+        if self.is_session() {
+            let network = matches!(cx.protocol, Protocol::Ssh | Protocol::Telnet);
+            if network && opt(&self.host).is_none() && cx.inherited.host.is_none() {
+                errors.insert("host", "Required: the address to connect to".into());
+            }
+            if cx.protocol == Protocol::Serial
+                && opt(&self.serial_port).is_none()
+                && cx.inherited.serial_port.is_none()
+            {
+                errors.insert("serial_port", "Required for a serial session".into());
+            }
+        }
+        if let Some(path) = opt(&self.identity_file)
+            && !przmterm_session::expand_tilde(&path).is_file()
+        {
+            errors.insert("identity_file", "No such file".into());
+        }
+        if let Some(list) = &self.triggers {
+            let list: Vec<Trigger> = list
+                .iter()
+                .filter(|t| !t.pattern.is_empty())
+                .cloned()
+                .collect();
+            let (_, problems) = przmterm_term::triggers::TriggerEngine::new(&list);
+            if let Some(p) = problems.first() {
+                errors.insert("trigger", p.to_string());
+            }
+        }
+        if let Some(list) = &self.forwards {
+            let wrong = list
+                .iter()
+                .filter(|f| !f.listen.trim().is_empty() || !f.target.trim().is_empty())
+                .enumerate()
+                .find_map(|(i, f)| f.tunnel().err().map(|e| format!("Tunnel {}: {e}", i + 1)));
+            if let Some(wrong) = wrong {
+                errors.insert("forward", wrong);
+            }
+        }
+        for line in self
+            .mcp_block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+        {
+            if let Err(e) = fancy_regex::Regex::new(line) {
+                errors.insert("mcp.block", format!("`{line}`: {e}"));
+                break;
+            }
+        }
+        errors
+    }
+
+    /// The page a key's field is on.
+    fn page_of(&self, key: &str) -> Page {
+        let serial_session = self.is_session()
+            && matches!(
+                key,
+                "baud_rate" | "data_bits" | "parity" | "stop_bits" | "flow_control"
+            );
+        match key {
+            _ if serial_session => Page::General,
+            "baud_rate" | "data_bits" | "parity" | "stop_bits" | "flow_control" => Page::Serial,
+            "username" | "credential" | "identity_file" | "save_password" | "debug" => Page::Login,
+            "jump_host" | "x11_forwarding" | "forward" | "legacy_algorithms" | "scp_shell" => {
+                Page::Ssh
+            }
+            "keywords" => Page::Keywords,
+            "logon_script" | "trigger" => Page::Automation,
+            k if k.starts_with("terminal.") => Page::Terminal,
+            k if k.starts_with("log.") => Page::Logging,
+            k if k.starts_with("mcp.") => Page::Mcp,
+            _ => Page::General,
+        }
+    }
+
+    /// The keys *Restore defaults* clears on `page` (not the session's name,
+    /// folder, host or protocol: what it is).
+    fn page_fields(&self, page: Page, cx: &Context) -> Vec<&'static str> {
+        let serial = [
+            "baud_rate",
+            "data_bits",
+            "parity",
+            "stop_bits",
+            "flow_control",
+        ];
+        match page {
+            Page::General => {
+                let mut keys = vec![
+                    "port",
+                    "keepalive",
+                    "auto_reconnect",
+                    "anti_idle",
+                    "anti_idle_interval",
+                ];
+                if !self.is_session() {
+                    keys.push("protocol");
+                } else if cx.protocol == Protocol::Serial {
+                    keys.extend(serial);
+                }
+                keys
+            }
+            Page::Login => vec![
+                "username",
+                "credential",
+                "identity_file",
+                "save_password",
+                "debug",
+            ],
+            Page::Ssh => vec![
+                "jump_host",
+                "x11_forwarding",
+                "forward",
+                "legacy_algorithms",
+                "scp_shell",
+            ],
+            Page::Serial => serial.to_vec(),
+            Page::Terminal => vec![
+                "terminal.term_type",
+                "terminal.scrollback",
+                "terminal.font",
+                "terminal.font_size",
+                "terminal.cursor",
+                "terminal.cursor_blink",
+                "terminal.cursor_color",
+                "terminal.background",
+                "terminal.foreground",
+                "terminal.backspace",
+            ],
+            Page::Keywords => vec!["keywords"],
+            Page::Automation => vec!["logon_script", "trigger"],
+            Page::Logging => vec!["log.enabled", "log.path", "log.dir"],
+            Page::Mcp => vec!["mcp.access", "mcp.block"],
+        }
+    }
+
+    /// The page shown has values set here.
+    fn can_restore(&self, cx: &Context) -> bool {
+        let keys = self.page_fields(self.page, cx);
+        match self.settings() {
+            Ok(s) => keys.iter().any(|k| s.field_text(k).is_some()),
+            Err(_) => true,
+        }
+    }
+
+    /// Clears the page's values: they are inherited again.
+    fn restore_page(&mut self, cx: &Context) {
+        for key in self.page_fields(self.page, cx) {
+            self.clear_field(key);
+        }
+    }
+
+    fn clear_field(&mut self, key: &str) {
+        match key {
+            "protocol" => self.protocol = None,
+            "port" => self.port.clear(),
+            "keepalive" => self.keepalive.clear(),
+            "auto_reconnect" => self.auto_reconnect = None,
+            "anti_idle" => self.anti_idle.clear(),
+            "anti_idle_interval" => self.anti_idle_interval.clear(),
+            "baud_rate" => self.baud_rate.clear(),
+            "data_bits" => self.data_bits = None,
+            "parity" => self.parity = None,
+            "stop_bits" => self.stop_bits = None,
+            "flow_control" => self.flow_control = None,
+            "username" => self.username.clear(),
+            "credential" => self.credential = None,
+            "identity_file" => self.identity_file.clear(),
+            "save_password" => self.save_password = None,
+            "debug" => self.debug = None,
+            "jump_host" => self.jump_host.clear(),
+            "x11_forwarding" => self.x11_forwarding = None,
+            "forward" => self.forwards = None,
+            "legacy_algorithms" => self.legacy_algorithms = None,
+            "scp_shell" => self.scp_shell.clear(),
+            "terminal.term_type" => self.term_type = None,
+            "terminal.scrollback" => self.scrollback.clear(),
+            "terminal.font" => self.font = None,
+            "terminal.font_size" => self.font_size.clear(),
+            "terminal.cursor" => self.cursor = None,
+            "terminal.cursor_blink" => self.cursor_blink = None,
+            "terminal.cursor_color" => self.cursor_color = None,
+            "terminal.background" => self.background = None,
+            "terminal.foreground" => self.foreground = None,
+            "terminal.backspace" => self.backspace = None,
+            "keywords" => self.keywords = None,
+            "logon_script" => self.logon_script.clear(),
+            "trigger" => self.triggers = None,
+            "log.enabled" => self.log = None,
+            "log.path" => self.log_path.clear(),
+            "log.dir" => self.log_dir.clear(),
+            "mcp.access" => self.mcp_access = None,
+            "mcp.block" => self.mcp_block.clear(),
+            _ => {}
+        }
+    }
+
+    /// The side menu's pages, with whether each has a field to fix.
+    fn nav_items(&self, cx: &Context, errors: &Errors) -> Vec<(Page, bool)> {
+        self.pages(cx)
+            .into_iter()
+            .map(|page| (page, errors.keys().any(|k| self.page_of(k) == page)))
+            .collect()
+    }
+
+    /// Saves what the form holds, after the keyword set being edited; for
+    /// the global defaults with changes, `Ok(None)`: the question of which
+    /// sessions take them comes first ([`Editor::scope_question`]).
+    fn try_save(&mut self, cx: &Context) -> Result<Option<String>, String> {
+        self.check_session(&cx.inherited)?;
+        self.save_or_confirm(&cx.config_dir)
+    }
+
+    /// Which sessions take a change to the global defaults, over the
+    /// window. `Some` once answered: saved, or the error.
+    fn scope_question(
+        &mut self,
+        ctx: &egui::Context,
+        config_dir: &Path,
+    ) -> Option<Result<String, String>> {
+        let confirm = self.confirm.as_mut()?;
         let (enter, escape) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::Enter),
                 i.key_pressed(egui::Key::Escape),
             )
         });
-
-        // Anchored at its top: a page that grows the window pushes its
-        // bottom down, and nothing moves under the pointer.
-        let screen = ctx.content_rect();
-        // The Keywords page is wider: a window of its own size, so the
-        // others go back to theirs.
-        let wide = self.page == Page::Keywords;
-        let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))
-            .id(egui::Id::unique(("session-editor", wide)))
-            .pivot(egui::Align2::CENTER_TOP)
-            .default_pos(egui::pos2(
-                screen.center().x,
-                screen.top() + (screen.height() * 0.12).max(40.0),
-            ))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(660.0)
+        let mut back = escape;
+        let mut go = enter;
+        egui::Modal::new(egui::Id::unique("przm-global-scope"))
+            .frame(crate::theme::question_frame(ctx))
             .show(ctx, |ui| {
-                if let Some(confirm) = &mut self.confirm {
-                    // The confirmation replaces the form.
-                    let mut back = false;
-                    let mut go = false;
-                    ui.label(egui::RichText::new("This change cannot be undone.").strong());
-                    let names: Vec<&str> = confirm.keys.iter().map(|k| field_label(k)).collect();
-                    ui.label(format!("Changed: {}.", names.join(", ")));
-                    ui.add_space(6.0);
-                    ui.label("Apply the new values to:");
-                    ui.add_space(2.0);
-                    for (scope, text, hint) in [
-                        (
-                            Scope::Inheriting,
-                            "Sessions that use the default",
-                            "Sessions and folders with their own value keep it.",
-                        ),
-                        (
-                            Scope::All,
-                            "All sessions, including customized ones",
-                            "Their own values for these fields are removed.",
-                        ),
-                        (
-                            Scope::NewOnly,
-                            "New sessions only",
-                            "Existing sessions keep their current value.",
-                        ),
-                    ] {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            if crate::theme::radio(ui, confirm.scope == scope, text).clicked() {
-                                confirm.scope = scope;
-                            }
-                            ui.horizontal(|ui| {
-                                ui.add_space(22.0);
-                                ui.weak(hint);
-                            });
-                        });
-                        ui.add_space(2.0);
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            go = crate::widgets::primary_button(ui, "Save").clicked() || enter;
-                            back = ui.button("Back").clicked() || escape;
-                        });
-                    });
-                    if go {
-                        let scope = confirm.scope;
-                        match self.save(config_dir, scope) {
-                            Ok(msg) => result = EditorResult::Saved(msg),
-                            Err(e) => {
-                                self.error = Some(e);
-                                self.confirm = None;
-                            }
-                        }
-                    } else if back {
-                        self.confirm = None;
-                    }
-                    return;
-                }
-
-                ui.weak(match self.target {
-                    Target::Global => {
-                        "Defaults for every session. Folders and sessions can set their own."
-                    }
-                    Target::Folder { .. } => "Defaults for the sessions in this folder.",
-                    Target::Session { .. } => "Empty fields use the value shown in grey.",
-                });
-                ui.weak("Enter saves, Esc cancels.");
-                ui.add_space(6.0);
-                // A menu of pages on the left, the page on the right; the
-                // window keeps one size whichever page is shown.
-                let pages = self.pages(&cx);
-                if !pages.contains(&self.page) {
-                    self.page = Page::General;
-                }
-                // The page grows the window; it scrolls only past the screen.
-                let max_height = (ctx.content_rect().height() - 240.0).max(210.0);
-                let row = ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(118.0);
-                        for page in pages {
-                            let item = egui::Button::selectable(self.page == page, page.label())
-                                .right_text("")
-                                .min_size(egui::vec2(118.0, 26.0));
-                            if ui.add(item).clicked() {
-                                self.page = page;
-                            }
-                        }
-                    });
-                    // Room for the divider drawn below (a separator here
-                    // would stretch the window to the screen's height).
-                    ui.add_space(14.0);
-                    // The page, as tall as it needs (at least as tall as the
-                    // menu); a scroll bar only when the screen is too short.
-                    // The keyword rules want more room than a form.
-                    // (As the window was chosen, before a click this frame.)
-                    let page_w = if wide { 720.0 } else { 520.0 };
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(page_w, max_height),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_min_size(egui::vec2(page_w, 210.0));
-                            // The scroll bar takes its own room instead of
-                            // covering the buttons at the right edge.
-                            ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
-                            egui::ScrollArea::vertical()
-                                .id_salt(("editor-page", self.page))
-                                .max_height(max_height)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(self.page.label())
-                                            .font(crate::theme::title_font())
-                                            .color(crate::theme::p().text_primary),
-                                    );
-                                    ui.add_space(6.0);
-                                    self.form(ui, &cx, root)
-                                });
-                        },
-                    );
-                });
-                let x = row.response.rect.left() + 118.0 + 7.0;
-                ui.painter().vline(
-                    x,
-                    row.response.rect.y_range(),
-                    ui.visuals().widgets.noninteractive.bg_stroke,
+                ui.set_width(crate::theme::DIALOG_WIDTH + 60.0);
+                ui.label(
+                    egui::RichText::new("Apply the new values to")
+                        .font(crate::theme::section_font())
+                        .color(crate::theme::p().text_primary),
                 );
-
-                if let Some(err) = &self.error {
-                    ui.add_space(4.0);
-                    ui.colored_label(ui.visuals().error_fg_color, err);
-                }
-                ui.add_space(8.0);
-                if escape && !popup {
-                    result = EditorResult::Cancel;
-                }
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::primary_button(ui, "Save").clicked()
-                            || (enter && !popup && !self.in_description)
-                        {
-                            match self
-                                .check_session(&inherited)
-                                .and_then(|()| self.save_or_confirm(config_dir))
-                            {
-                                Ok(Some(msg)) => result = EditorResult::Saved(msg),
-                                Ok(None) => {}
-                                Err(e) => self.error = Some(e),
-                            }
+                let names: Vec<&str> = confirm.keys.iter().map(|k| field_label(k)).collect();
+                ui.weak(format!("Changed: {}.", names.join(", ")));
+                ui.add_space(crate::theme::SPACE_8);
+                for (scope, text, hint) in [
+                    (
+                        Scope::Inheriting,
+                        "Sessions that use the default",
+                        "Sessions and folders with their own value keep it.",
+                    ),
+                    (
+                        Scope::All,
+                        "All sessions, including customized ones",
+                        "Their own values for these fields are removed.",
+                    ),
+                    (
+                        Scope::NewOnly,
+                        "New sessions only",
+                        "Existing sessions keep their current value.",
+                    ),
+                ] {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if crate::theme::radio(ui, confirm.scope == scope, text).clicked() {
+                            confirm.scope = scope;
                         }
-                        if crate::widgets::secondary_button(ui, "Cancel").clicked() {
-                            result = EditorResult::Cancel;
-                        }
+                        ui.horizontal(|ui| {
+                            ui.add_space(22.0);
+                            ui.weak(hint);
+                        });
                     });
+                    ui.add_space(2.0);
+                }
+                ui.add_space(crate::theme::SPACE_8);
+                ui.label(egui::RichText::new("This cannot be undone.").strong());
+                ui.add_space(crate::theme::SPACE_8);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    go |= crate::widgets::primary_button(ui, "Save").clicked();
+                    back |= crate::widgets::secondary_button(ui, "Back").clicked();
                 });
             });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
-        if !open {
-            result = EditorResult::Cancel;
+        if go {
+            let scope = confirm.scope;
+            self.confirm = None;
+            Some(self.save(config_dir, scope))
+        } else {
+            if back {
+                self.confirm = None;
+            }
+            None
         }
-        result
+    }
+
+    /// The page of the side menu shown.
+    fn page_ui(&mut self, ui: &mut egui::Ui, cx: &Context, root: &Folder, errors: &Errors) {
+        crate::shell::page_title(ui, self.page.label(), self.page.about(self.target_kind()));
+        if let Some(err) = &self.error {
+            ui.colored_label(crate::theme::p().danger_text, err);
+        }
+        self.in_description = false;
+        match self.page {
+            Page::General => self.connection_page(ui, cx, root, errors),
+            Page::Login => self.login_page(ui, cx, errors),
+            Page::Ssh => self.ssh_page(ui, cx, errors),
+            Page::Serial => section(ui, "Line", "", |ui| self.serial_rows(ui, cx, errors)),
+            Page::Terminal => self.terminal_page(ui, cx, errors),
+            Page::Keywords => self.keywords_page(ui, cx),
+            Page::Automation => self.automation_page(ui, cx, errors),
+            Page::Logging => self.logging_page(ui, cx),
+            Page::Mcp => self.mcp_page(ui, cx, errors),
+        }
+    }
+
+    fn target_kind(&self) -> Kind {
+        match self.target {
+            Target::Session { .. } => Kind::Session,
+            Target::Folder { .. } => Kind::Folder,
+            Target::Global => Kind::Global,
+        }
+    }
+
+    /// Draws the window. `root` is the session tree, for the folder picker
+    /// and the inherited values. `in_front` is false while a window it
+    /// opened (the vault) is in front.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        config_dir: &Path,
+        root: &Folder,
+        in_front: bool,
+    ) -> EditorResult {
+        let cx = self.context(config_dir, root);
+        if !self.pages(&cx).contains(&self.page) {
+            self.page = Page::General;
+        }
+        if let Some(done) = self.scope_question(ctx, config_dir) {
+            match done {
+                Ok(message) => return EditorResult::Saved(message),
+                Err(e) => self.error = Some(e),
+            }
+        }
+        let errors = self.errors(&cx);
+        let nav = self.nav_items(&cx, &errors);
+        let footer = crate::shell::Footer {
+            dirty: self.dirty(),
+            errors: errors.len(),
+            can_restore: self.can_restore(&cx),
+            enter_saves: !self.in_description
+                && !self.keyword_ed.as_ref().is_some_and(|k| k.modal_open()),
+        };
+        let current = self.page;
+        let mut picked = None;
+        let mut shell = self.shell.take().unwrap_or_else(|| {
+            crate::shell::Shell::new(egui::Id::unique(&self.title), &self.title)
+        });
+        let in_front = in_front && self.confirm.is_none();
+        let asked = shell.show(
+            ctx,
+            footer,
+            in_front,
+            |ui| {
+                for (page, error) in &nav {
+                    if crate::shell::nav_item(ui, *page == current, page.label(), *error).clicked()
+                    {
+                        picked = Some(*page);
+                    }
+                }
+            },
+            |ui| self.page_ui(ui, &cx, root, &errors),
+        );
+        self.shell = Some(shell);
+        if let Some(page) = picked {
+            self.page = page;
+        }
+        if asked.restore {
+            self.restore_page(&cx);
+        }
+        if asked.cancel {
+            return EditorResult::Cancel;
+        }
+        if asked.save {
+            match self.try_save(&cx) {
+                Ok(Some(message)) => return EditorResult::Saved(message),
+                Ok(None) => {}
+                Err(e) => self.error = Some(e),
+            }
+        }
+        EditorResult::Open
     }
 
     /// The log file name's variables, and the next file's name.
     fn log_help(&self, ui: &mut egui::Ui, cx: &Context) {
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.label(egui::RichText::new(LOG_HELP).monospace().size(12.0));
+            ui.label(egui::RichText::new(LOG_HELP).monospace());
             let template = opt(&self.log_path).unwrap_or_else(|| {
                 cx.inherited
                     .log
@@ -1098,47 +1448,53 @@ impl Editor {
         pages
     }
 
-    /// The page chosen in the side menu.
-    fn form(&mut self, ui: &mut egui::Ui, cx: &Context, root: &Folder) {
+    /// Name, folder, where it connects, and keeping the connection.
+    fn connection_page(&mut self, ui: &mut egui::Ui, cx: &Context, root: &Folder, errors: &Errors) {
         let session = self.is_session();
-        match self.page {
-            Page::General => grid(ui, "editor-general", |ui| {
-                if self.target != Target::Global {
-                    ui.label(if session { "Name" } else { "Folder name" });
-                    ui.vertical(|ui| name_field(ui, &mut self.name, "", 280.0));
-                    ui.end_row();
-                }
+        if self.target != Target::Global {
+            section(ui, if session { "Session" } else { "Folder" }, "", |ui| {
+                settings_row(ui, "Name", "", |ui| {
+                    name_field(ui, &mut self.name, "", FIELD_WIDTH);
+                    error_line(ui, errors.get("name"));
+                });
                 if let Target::Session { trail, .. } = &mut self.target {
-                    ui.label("Folder");
                     let pick = &mut self.folder_pick;
-                    ui.vertical(|ui| folder_picker(ui, root, trail, pick));
-                    ui.end_row();
+                    settings_row(ui, "Folder", "Where it is in the session list", |ui| {
+                        folder_picker(ui, root, trail, pick)
+                    });
                 }
-                if self.target != Target::Global {
-                    label_help(
-                        ui,
-                        "Description",
-                        "What it is, who to call, anything worth knowing: shown when \
-                         the pointer rests on it in the session list",
-                    );
-                    let field = ui.add(
-                        egui::TextEdit::multiline(&mut self.description)
-                            .hint_text("optional")
-                            .desired_rows(2)
-                            .desired_width(280.0),
-                    );
-                    self.in_description = field.has_focus();
-                    ui.end_row();
-                }
+                settings_row(
+                    ui,
+                    "Description",
+                    "What it is, who to call: shown in the session list",
+                    |ui| {
+                        let field = ui.add(
+                            egui::TextEdit::multiline(&mut self.description)
+                                .hint_text("optional")
+                                .desired_rows(2)
+                                .desired_width(FIELD_WIDTH),
+                        );
+                        self.in_description |= field.has_focus();
+                    },
+                );
                 if matches!(self.target, Target::Folder { .. }) {
-                    label_help(ui, "Color", "The folder's colour in the session list");
-                    if let Some(color) = crate::theme::color_swatches(ui, self.color.as_deref()) {
-                        self.color = color;
-                    }
-                    ui.end_row();
+                    settings_row(
+                        ui,
+                        "Color",
+                        "The folder's colour in the session list",
+                        |ui| {
+                            if let Some(color) =
+                                crate::theme::color_swatches(ui, self.color.as_deref())
+                            {
+                                self.color = color;
+                            }
+                        },
+                    );
                 }
-
-                ui.label("Protocol");
+            });
+        }
+        section(ui, "Connection", "", |ui| {
+            settings_row(ui, "Protocol", "", |ui| {
                 ui.horizontal(|ui| {
                     let shown_protocol =
                         shown(self.protocol.map(|p| p.to_string()), cx.hint("protocol"));
@@ -1147,266 +1503,281 @@ impl Editor {
                             ui.selectable_value(&mut self.protocol, Some(p), p.to_string());
                         }
                     });
-                    reset(ui, &mut self.protocol, &cx.hint("protocol"));
+                    reset(ui, &mut self.protocol, &cx.note("protocol"));
                 });
-                ui.end_row();
-
-                if session && cx.protocol == Protocol::Serial {
-                    self.serial_fields(ui, cx);
-                } else {
-                    self.network_fields(ui, cx);
+            });
+            if session && cx.protocol == Protocol::Serial {
+                self.serial_rows(ui, cx, errors);
+            } else {
+                if session {
+                    settings_row(ui, "Host", "Name or address of the equipment", |ui| {
+                        Field::new(&mut self.host)
+                            .hint("10.0.0.1 or router.example.com")
+                            .mono()
+                            .error(err(errors, "host"))
+                            .show(ui);
+                    });
                 }
-            }),
-            Page::Login => grid(ui, "editor-login", |ui| self.login_fields(ui, cx)),
-            Page::Ssh => {
-                grid(ui, "editor-ssh", |ui| self.ssh_fields(ui, cx));
-                section_help(
+                let hint = cx.hint("port");
+                settings_row(ui, "Port", "", |ui| {
+                    Field::new(&mut self.port)
+                        .hint(&hint)
+                        .mono()
+                        .width(PORT_WIDTH)
+                        .error(err(errors, "port"))
+                        .show(ui);
+                });
+            }
+        });
+        section(ui, "Keep alive", "", |ui| {
+            if !(session && cx.protocol == Protocol::Serial) {
+                let hint = cx.hint("keepalive");
+                settings_row_help(
                     ui,
-                    &mut self.help,
-                    "Tunnels",
-                    "Port forwarding, opened after login and closed with the session. \
-                     Local: a port here reaches host:port through the server. Remote: a \
-                     port on the server reaches host:port from here. SOCKS: a proxy here \
-                     that goes out through the server.",
+                    "Keepalive",
+                    "Seconds between keepalives; 0 turns them off",
+                    "SSH keepalive messages or Telnet NOPs, so firewalls and NAT \
+                     do not drop an idle connection",
+                    |ui| {
+                        Field::new(&mut self.keepalive)
+                            .hint(&hint)
+                            .mono()
+                            .width(PORT_WIDTH)
+                            .error(err(errors, "keepalive"))
+                            .show(ui);
+                    },
                 );
-                self.tunnels_ui(ui, cx);
             }
-            Page::Serial => grid(ui, "editor-serial", |ui| self.serial_fields(ui, cx)),
-            Page::Terminal => {
-                grid(ui, "editor-terminal", |ui| self.terminal_fields(ui, cx));
-                section(ui, "Font", "");
-                grid(ui, "editor-font", |ui| self.font_fields(ui, cx));
-                section(ui, "Colors", "");
-                grid(ui, "editor-colors", |ui| self.color_fields(ui, cx));
-                section(ui, "Cursor", "");
-                grid(ui, "editor-cursor", |ui| self.cursor_fields(ui, cx));
-            }
-            Page::Keywords => {
-                ui.weak("Optional: colour words and patterns in the output.");
-                ui.add_space(4.0);
-                grid(ui, "editor-keywords", |ui| self.keyword_fields(ui, cx));
-                section(ui, "Keyword sets", "");
-                let select = self
-                    .keywords
-                    .clone()
-                    .or_else(|| cx.inherited.keywords.clone())
-                    .filter(|k| !k.is_empty());
-                self.keyword_ed
-                    .get_or_insert_with(|| {
-                        crate::keywords::KeywordEditor::new(cx.config_dir, select.as_deref())
-                    })
-                    .ui(ui);
-                self.absorb_keyword_changes();
-            }
-            Page::Automation => {
-                grid(ui, "editor-automation", |ui| self.automation_fields(ui, cx));
-                section_help(
-                    ui,
-                    &mut self.help,
-                    "Anti-idle",
-                    "Sends one character (a space, say) when nothing was typed for that \
-                     many seconds, so the far end does not close the session. No Enter \
-                     is sent. Empty: off.",
-                );
-                grid(ui, "editor-anti-idle", |ui| self.anti_idle_fields(ui, cx));
-                section_help(
-                    ui,
-                    &mut self.help,
-                    "Triggers",
-                    "When a text shows up in the output, type an answer: --More-- → space, \
-                     [confirm] → \\r (Enter), a device's prompt → a command. In the answer \
-                     \\r is Enter, \\t Tab, \\e Esc and \\p a pause of 1 s. Once: only \
-                     the first time per connection. Saved as plain text: keep passwords in \
-                     the keychain, not here.",
-                );
-                self.triggers_ui(ui, cx);
-            }
-            Page::Mcp => {
-                section_help(
-                    ui,
-                    &mut self.help,
-                    "AI access",
-                    "What an AI assistant connected with `przm mcp` may do with this \
-                     session. None: it does not see it. Read: open it and read the \
-                     screen. Full: also send commands and run scripts, except lines that \
-                     match the blocked list (regular expressions, case ignored; empty \
-                     uses the list shown in grey).",
-                );
-                grid(ui, "editor-mcp", |ui| self.mcp_fields(ui, cx));
-            }
-            Page::Logging => {
-                grid(ui, "editor-logging", |ui| self.log_fields(ui, cx));
-                // Right under the file name it explains.
-                if self.show_log_help {
-                    ui.add_space(4.0);
-                    self.log_help(ui, cx);
-                }
-            }
-        }
-    }
-
-    /// Host, port and keepalive, for SSH and Telnet.
-    fn network_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        if self.is_session() {
-            mono(ui, "Host", &mut self.host, "10.0.0.1 or router.example.com");
-        }
-        mono(ui, "Port", &mut self.port, &cx.hint("port"));
-        mono(
-            ui,
-            "Keepalive (s)",
-            &mut self.keepalive,
-            &cx.hint("keepalive"),
-        );
+            settings_row_help(
+                ui,
+                "Auto reconnect",
+                "When the connection drops or cannot be made",
+                "Not after a normal logout or a failed login",
+                |ui| {
+                    bool_pick(
+                        ui,
+                        &mut self.auto_reconnect,
+                        cx.inherited.auto_reconnect.unwrap_or(false),
+                        &cx.note("auto_reconnect"),
+                    )
+                },
+            );
+            settings_row_help(
+                ui,
+                "Anti-idle",
+                "A character sent when nothing was typed for a while",
+                "So the far end does not close an idle session. One character \
+                 (a space, say), no Enter after it. Empty: off.",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.anti_idle)
+                                .char_limit(przmterm_session::ANTI_IDLE_MAX)
+                                .font(egui::TextStyle::Monospace)
+                                .hint_text(cx.hint("anti_idle"))
+                                .desired_width(48.0),
+                        )
+                        .on_hover_text("One character, sent as typed");
+                        ui.label("every");
+                        let hint = cx.hint("anti_idle_interval");
+                        Field::new(&mut self.anti_idle_interval)
+                            .hint(&hint)
+                            .mono()
+                            .width(64.0)
+                            .show(ui);
+                        ui.label("seconds");
+                    });
+                    error_line(ui, errors.get("anti_idle_interval"));
+                },
+            );
+        });
     }
 
     /// How SSH logs in: user, vault entry, key, saved password.
-    fn login_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        // A user name for every session makes no sense globally.
-        if self.target != Target::Global {
-            field(ui, "User name", &mut self.username, &cx.hint("username"));
-        }
-        self.credential_field(ui, cx);
-        ui.label("Key file");
-        crate::widgets::path_field(
-            ui,
-            &mut self.identity_file,
-            &cx.hint("identity_file"),
-            crate::theme::FIELD_WIDTH,
-            None,
-            || pick_key_file().map(|path| tilde(&path)),
-        );
-        ui.end_row();
-        ui.label("Save password");
-        save_pick(
-            ui,
-            &mut self.save_password,
-            cx.inherited.save_password,
-            None,
-        );
-        ui.end_row();
-        label_help(
-            ui,
-            "Debug login",
-            "Show each step of the connection and login, like ssh -v",
-        );
-        bool_pick(
-            ui,
-            &mut self.debug,
-            cx.inherited.debug.unwrap_or(false),
-            None,
-            &cx.hint("debug"),
-        );
-        ui.end_row();
+    fn login_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Login", "", |ui| {
+            // A user name for every session makes no sense globally.
+            if self.target != Target::Global {
+                let hint = cx.hint("username");
+                settings_row(ui, "User name", "", |ui| {
+                    text_field(ui, &mut self.username, &hint);
+                });
+            }
+            self.credential_row(ui, cx);
+            let hint = cx.hint("identity_file");
+            settings_row(
+                ui,
+                "Key file",
+                "An SSH private key, tried before the agent's",
+                |ui| {
+                    crate::widgets::path_field(
+                        ui,
+                        &mut self.identity_file,
+                        &hint,
+                        FIELD_WIDTH,
+                        err(errors, "identity_file"),
+                        || pick_key_file().map(|path| tilde(&path)),
+                    );
+                },
+            );
+            settings_row(
+                ui,
+                "Save password",
+                "In the system keychain, never in a file",
+                |ui| save_pick(ui, &mut self.save_password, cx.inherited.save_password),
+            );
+        });
+        advanced(ui, "login-advanced", self.debug.is_some(), |ui| {
+            settings_row(
+                ui,
+                "Debug login",
+                "Each step of the connection and login, like ssh -v",
+                |ui| {
+                    bool_pick(
+                        ui,
+                        &mut self.debug,
+                        cx.inherited.debug.unwrap_or(false),
+                        &cx.note("debug"),
+                    )
+                },
+            );
+        });
     }
 
-    /// SSH extras: old algorithms, X11, SCP shell, jump host, tunnels.
-    fn ssh_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        label_help(
-            ui,
-            "Legacy algorithms",
-            "Also offer old algorithms for equipment that knows nothing newer: \
-             SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1, DSA host keys. \
-             A modern server never picks them; a connection using them shows a \
-             \"legacy\" badge.",
-        );
-        bool_pick(
-            ui,
-            &mut self.legacy_algorithms,
-            cx.inherited.legacy_algorithms.unwrap_or(false),
-            None,
-            &cx.hint("legacy_algorithms"),
-        );
-        ui.end_row();
-
-        label_help(
-            ui,
-            "X11 forwarding",
-            "Show remote graphical programs on this computer's X server \
-             (XQuartz on macOS, VcXsrv or similar on Windows), like ssh -X",
-        );
-        bool_pick(
-            ui,
-            &mut self.x11_forwarding,
-            cx.inherited.x11_forwarding.unwrap_or(false),
-            None,
-            &cx.hint("x11_forwarding"),
-        );
-        ui.end_row();
-
-        label_help(
-            ui,
-            "SCP shell",
-            "Where the SCP file browser and SCP transfers run their commands. \
-             Default is the login shell; sudo su - or su - work as root (the \
-             password is asked when needed)",
-        );
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.scp_shell)
-                    .hint_text(cx.hint("scp_shell"))
-                    .desired_width(200.0),
-            );
-            let pick_shell = crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
-                .on_hover_text("Common shells");
-            egui::Popup::menu(&pick_shell).show(|ui| {
-                crate::theme::menu(ui);
-                for shell in przmterm_transport::scp::SHELLS {
-                    let current = if shell == "Default" {
-                        self.scp_shell.is_empty()
-                    } else {
-                        self.scp_shell == shell
-                    };
-                    if ui.selectable_label(current, shell).clicked() {
-                        self.scp_shell = if shell == "Default" {
-                            String::new()
-                        } else {
-                            shell.to_string()
-                        };
-                        ui.close();
-                    }
-                }
-            });
-        });
-        ui.end_row();
-
-        label_help(
-            ui,
-            "Jump host",
-            "Connect through this SSH server first (ProxyJump)",
-        );
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.jump_host)
-                    .hint_text(cx.hint("jump_host"))
-                    .desired_width(200.0),
-            );
-            let pick_jump = crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
-                .on_hover_text("Your SSH sessions");
-            egui::Popup::menu(&pick_jump).show(|ui| {
-                crate::theme::menu(ui);
-                egui::ScrollArea::vertical()
-                    .max_height(240.0)
-                    .show(ui, |ui| {
-                        if ui
-                            .selectable_label(self.jump_host.is_empty(), "none")
-                            .clicked()
-                        {
-                            self.jump_host.clear();
-                            ui.close();
-                        }
-                        for name in &cx.ssh_sessions {
-                            if Some(name.as_str()) == opt(&self.name).as_deref() {
-                                continue; // not through itself
-                            }
-                            if ui.selectable_label(self.jump_host == *name, name).clicked() {
-                                self.jump_host = name.clone();
-                                ui.close();
-                            }
-                        }
+    /// SSH extras: jump host, tunnels, X11; old algorithms and the SCP shell.
+    fn ssh_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Jump host and X11", "", |ui| {
+            settings_row_help(
+                ui,
+                "Jump host",
+                "A session name or user@host:port",
+                "Connect through this SSH server first (ProxyJump); its own \
+                 jump host is used too",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        Field::new(&mut self.jump_host)
+                            .hint(&cx.hint("jump_host"))
+                            .mono()
+                            .width(FIELD_WIDTH)
+                            .show(ui);
+                        let pick_jump =
+                            crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
+                                .on_hover_text("Your SSH sessions");
+                        egui::Popup::menu(&pick_jump).show(|ui| {
+                            crate::theme::menu(ui);
+                            egui::ScrollArea::vertical()
+                                .max_height(240.0)
+                                .show(ui, |ui| {
+                                    if ui
+                                        .selectable_label(self.jump_host.is_empty(), "none")
+                                        .clicked()
+                                    {
+                                        self.jump_host.clear();
+                                        ui.close();
+                                    }
+                                    for name in &cx.ssh_sessions {
+                                        if Some(name.as_str()) == opt(&self.name).as_deref() {
+                                            continue; // not through itself
+                                        }
+                                        if ui
+                                            .selectable_label(self.jump_host == *name, name)
+                                            .clicked()
+                                        {
+                                            self.jump_host = name.clone();
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                        });
                     });
-            });
+                },
+            );
+            settings_row_help(
+                ui,
+                "X11 forwarding",
+                "Remote graphical programs on this computer, like ssh -X",
+                "Needs an X server here: XQuartz on macOS, VcXsrv or similar on Windows",
+                |ui| {
+                    bool_pick(
+                        ui,
+                        &mut self.x11_forwarding,
+                        cx.inherited.x11_forwarding.unwrap_or(false),
+                        &cx.note("x11_forwarding"),
+                    )
+                },
+            );
         });
-        ui.end_row();
+        crate::widgets::section_header(ui, "Tunnels", |ui| {
+            crate::widgets::help_icon(
+                ui,
+                "Port forwarding, opened after login and closed with the session. \
+                 Local: a port here reaches host:port through the server. Remote: a \
+                 port on the server reaches host:port from here. SOCKS: a proxy here \
+                 that goes out through the server.",
+            );
+        });
+        self.tunnels_ui(ui, cx);
+        error_line(ui, errors.get("forward"));
+        advanced(
+            ui,
+            "ssh-advanced",
+            self.legacy_algorithms.is_some() || !self.scp_shell.is_empty(),
+            |ui| {
+                settings_row_help(
+                    ui,
+                    "Legacy algorithms",
+                    "For equipment that knows nothing newer",
+                    "Also offer SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1 and \
+                     DSA host keys. A modern server never picks them; a connection using \
+                     them shows a \"legacy\" badge.",
+                    |ui| {
+                        bool_pick(
+                            ui,
+                            &mut self.legacy_algorithms,
+                            cx.inherited.legacy_algorithms.unwrap_or(false),
+                            &cx.note("legacy_algorithms"),
+                        )
+                    },
+                );
+                settings_row_help(
+                    ui,
+                    "SCP shell",
+                    "Where SCP runs its commands",
+                    "Default is the login shell; sudo su - or su - work as root (the \
+                     password is asked when needed)",
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            Field::new(&mut self.scp_shell)
+                                .hint(&cx.hint("scp_shell"))
+                                .mono()
+                                .width(FIELD_WIDTH)
+                                .show(ui);
+                            let pick_shell =
+                                crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
+                                    .on_hover_text("Common shells");
+                            egui::Popup::menu(&pick_shell).show(|ui| {
+                                crate::theme::menu(ui);
+                                for shell in przmterm_transport::scp::SHELLS {
+                                    let current = if shell == "Default" {
+                                        self.scp_shell.is_empty()
+                                    } else {
+                                        self.scp_shell == shell
+                                    };
+                                    if ui.selectable_label(current, shell).clicked() {
+                                        self.scp_shell = if shell == "Default" {
+                                            String::new()
+                                        } else {
+                                            shell.to_string()
+                                        };
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                    },
+                );
+            },
+        );
     }
 
     fn triggers_ui(&mut self, ui: &mut egui::Ui, cx: &Context) {
@@ -1439,7 +1810,7 @@ impl Editor {
                         egui::TextEdit::singleline(&mut t.pattern)
                             .hint_text("--More--")
                             .font(egui::TextStyle::Monospace)
-                            .desired_width(96.0),
+                            .desired_width(140.0),
                     );
                     crate::theme::checkbox(ui, &mut t.regex, "regex")
                         .on_hover_text("The text is a regular expression");
@@ -1448,7 +1819,7 @@ impl Editor {
                         egui::TextEdit::singleline(&mut t.send)
                             .hint_text("\\r or text")
                             .font(egui::TextStyle::Monospace)
-                            .desired_width(80.0),
+                            .desired_width(120.0),
                     )
                     .on_hover_text("\\r Enter, \\t Tab, \\e Esc, \\p pause 1 s");
                     crate::theme::checkbox(ui, &mut t.once, "once")
@@ -1509,9 +1880,8 @@ impl Editor {
             let buttons = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
             for (i, f) in list.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    crate::theme::sunken_combos(ui);
                     egui::ComboBox::from_id_salt(("tunnel-kind", i))
-                        .width(80.0)
+                        .width(90.0)
                         .selected_text(match f.kind {
                             ForwardKind::Local => "local",
                             ForwardKind::Remote => "remote",
@@ -1528,7 +1898,8 @@ impl Editor {
                                 ForwardKind::Remote => "server port",
                                 _ => "local port",
                             })
-                            .desired_width(80.0),
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(90.0),
                     );
                     if f.kind == ForwardKind::Dynamic {
                         ui.weak("SOCKS proxy");
@@ -1539,6 +1910,7 @@ impl Editor {
                         ui.add(
                             egui::TextEdit::singleline(&mut f.target)
                                 .hint_text("host:port")
+                                .font(egui::TextStyle::Monospace)
                                 .desired_width(width),
                         );
                     }
@@ -1572,405 +1944,431 @@ impl Editor {
     }
 
     /// Port and line settings for serial consoles.
-    fn serial_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
+    fn serial_rows(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
         if self.is_session() {
-            ui.label("Serial port");
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.serial_port)
-                        .hint_text(cx.hint("serial_port"))
-                        .desired_width(200.0),
-                );
-                ui.menu_button("Ports ▾", |ui| {
-                    crate::theme::menu(ui);
-                    let ports = self.ports.get_or_insert_with(available_ports);
-                    if ports.is_empty() {
-                        ui.weak("No serial ports found.");
-                    }
-                    for p in ports.iter() {
-                        let text = if p.description.is_empty() {
-                            p.name.clone()
-                        } else {
-                            format!("{}  —  {}", p.name, p.description)
-                        };
-                        if ui
-                            .selectable_label(self.serial_port == p.name, text)
-                            .clicked()
-                        {
-                            self.serial_port = p.name.clone();
-                            ui.close();
+            settings_row(ui, "Serial port", "", |ui| {
+                ui.horizontal(|ui| {
+                    Field::new(&mut self.serial_port)
+                        .hint(&cx.hint("serial_port"))
+                        .mono()
+                        .width(200.0)
+                        .show(ui);
+                    ui.menu_button("Ports ▾", |ui| {
+                        crate::theme::menu(ui);
+                        let ports = self.ports.get_or_insert_with(available_ports);
+                        if ports.is_empty() {
+                            ui.weak("No serial ports found.");
                         }
-                    }
-                    ui.separator();
-                    if ui.button("↻ Refresh").clicked() {
-                        self.ports = None;
-                    }
-                });
-            });
-            ui.end_row();
-        }
-
-        ui.label("Baud rate");
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.baud_rate)
-                    .hint_text(cx.hint("baud_rate"))
-                    .desired_width(200.0),
-            );
-            ui.menu_button("Rates ▾", |ui| {
-                crate::theme::menu(ui);
-                for rate in COMMON_BAUD_RATES {
-                    let rate = rate.to_string();
-                    if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
-                        self.baud_rate = rate;
-                        ui.close();
-                    }
-                }
-            });
-        });
-        ui.end_row();
-
-        ui.label("Data bits");
-        choice_pick(
-            ui,
-            &mut self.data_bits,
-            cx.inherited.data_bits.unwrap_or(DEFAULT_DATA_BITS),
-            &[(5, "5"), (6, "6"), (7, "7"), (8, "8")],
-            &cx.hint("data_bits"),
-        );
-        ui.end_row();
-        ui.label("Parity");
-        choice_pick(
-            ui,
-            &mut self.parity,
-            cx.inherited.parity.unwrap_or_default(),
-            &Parity::ALL.map(|p| (p, p.name())),
-            &cx.hint("parity"),
-        );
-        ui.end_row();
-        ui.label("Stop bits");
-        choice_pick(
-            ui,
-            &mut self.stop_bits,
-            cx.inherited.stop_bits.unwrap_or(DEFAULT_STOP_BITS),
-            &[(1, "1"), (2, "2")],
-            &cx.hint("stop_bits"),
-        );
-        ui.end_row();
-        ui.label("Flow control");
-        choice_pick(
-            ui,
-            &mut self.flow_control,
-            cx.inherited.flow_control.unwrap_or_default(),
-            &FlowControl::ALL.map(|f| (f, f.label())),
-            &cx.hint("flow_control"),
-        );
-        ui.end_row();
-    }
-
-    /// The vault entry picker.
-    fn credential_field(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        label_help(
-            ui,
-            "Vault entry",
-            "Log in with a user name, password and key passphrase from the \
-             password vault (its user name replaces the one above)",
-        );
-        ui.horizontal(|ui| {
-            let shown_name = self.credential.as_ref().map(|c| {
-                if c.is_empty() {
-                    "none".to_string()
-                } else {
-                    c.clone()
-                }
-            });
-            crate::theme::sunken_combos(ui);
-            egui::ComboBox::from_id_salt("credential")
-                .width(crate::theme::combo_width(ui) - 60.0)
-                .selected_text(shown(shown_name, cx.hint("credential")))
-                .show_ui(ui, |ui| {
-                    // "" turns off an entry inherited from above.
-                    ui.selectable_value(&mut self.credential, Some(String::new()), "none");
-                    match &self.vault_names {
-                        Some(names) => {
-                            for name in names {
-                                ui.selectable_value(&mut self.credential, Some(name.clone()), name);
-                            }
-                        }
-                        None => {
-                            // Locked: the names the sessions use, and the
-                            // one set here, so a chosen entry is never
-                            // missing from the list.
-                            let mut names = self.known_vault_names.clone().unwrap_or_default();
-                            if let Some(current) = self.credential.clone().filter(|c| !c.is_empty())
-                                && !names.contains(&current)
+                        for p in ports.iter() {
+                            let text = if p.description.is_empty() {
+                                p.name.clone()
+                            } else {
+                                format!("{}  —  {}", p.name, p.description)
+                            };
+                            if ui
+                                .selectable_label(self.serial_port == p.name, text)
+                                .clicked()
                             {
-                                names.push(current);
-                            }
-                            for name in &names {
-                                ui.selectable_value(&mut self.credential, Some(name.clone()), name);
-                            }
-                            ui.separator();
-                            if ui.button("Unlock to see every entry").clicked() {
-                                self.unlock_request = true;
+                                self.serial_port = p.name.clone();
                                 ui.close();
                             }
                         }
+                        ui.separator();
+                        if ui.button("↻ Refresh").clicked() {
+                            self.ports = None;
+                        }
+                    });
+                });
+                error_line(ui, errors.get("serial_port"));
+            });
+        }
+        settings_row(ui, "Baud rate", "", |ui| {
+            ui.horizontal(|ui| {
+                Field::new(&mut self.baud_rate)
+                    .hint(&cx.hint("baud_rate"))
+                    .mono()
+                    .width(200.0)
+                    .show(ui);
+                ui.menu_button("Rates ▾", |ui| {
+                    crate::theme::menu(ui);
+                    for rate in COMMON_BAUD_RATES {
+                        let rate = rate.to_string();
+                        if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
+                            self.baud_rate = rate;
+                            ui.close();
+                        }
                     }
                 });
-            reset(ui, &mut self.credential, &cx.hint("credential"));
-            let label = if self.vault_names.is_some() {
-                "Vault…"
-            } else {
-                "Unlock…"
-            };
-            if ui
-                .button(label)
-                .on_hover_text("Open the password vault")
-                .clicked()
-            {
-                self.vault_request = true;
-            }
+            });
+            error_line(ui, errors.get("baud_rate"));
         });
-        ui.end_row();
+        settings_row(ui, "Data bits", "", |ui| {
+            choice_pick(
+                ui,
+                &mut self.data_bits,
+                cx.inherited.data_bits.unwrap_or(DEFAULT_DATA_BITS),
+                &[(5, "5"), (6, "6"), (7, "7"), (8, "8")],
+                &cx.note("data_bits"),
+            )
+        });
+        settings_row(ui, "Parity", "", |ui| {
+            choice_pick(
+                ui,
+                &mut self.parity,
+                cx.inherited.parity.unwrap_or_default(),
+                &Parity::ALL.map(|p| (p, p.name())),
+                &cx.note("parity"),
+            )
+        });
+        settings_row(ui, "Stop bits", "", |ui| {
+            choice_pick(
+                ui,
+                &mut self.stop_bits,
+                cx.inherited.stop_bits.unwrap_or(DEFAULT_STOP_BITS),
+                &[(1, "1"), (2, "2")],
+                &cx.note("stop_bits"),
+            )
+        });
+        settings_row(ui, "Flow control", "", |ui| {
+            choice_pick(
+                ui,
+                &mut self.flow_control,
+                cx.inherited.flow_control.unwrap_or_default(),
+                &FlowControl::ALL.map(|f| (f, f.label())),
+                &cx.note("flow_control"),
+            )
+        });
     }
 
-    /// Keywords, triggers, logon script, reconnecting.
-    fn automation_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        label_help(
+    /// The vault entry picker.
+    fn credential_row(&mut self, ui: &mut egui::Ui, cx: &Context) {
+        settings_row_help(
             ui,
-            "Logon script",
-            "A Rhai script run each time the session connects, \
-             e.g. to answer the login prompts",
+            "Vault entry",
+            "User name, password and key passphrase from the vault",
+            "Log in with an entry of the password vault; its user name replaces the \
+             one above",
+            |ui| {
+                ui.horizontal(|ui| {
+                    let shown_name = self.credential.as_ref().map(|c| {
+                        if c.is_empty() {
+                            "none".to_string()
+                        } else {
+                            c.clone()
+                        }
+                    });
+                    egui::ComboBox::from_id_salt("credential")
+                        .width(FIELD_WIDTH - 76.0)
+                        .selected_text(shown(shown_name, cx.hint("credential")))
+                        .show_ui(ui, |ui| {
+                            // "" turns off an entry inherited from above.
+                            ui.selectable_value(&mut self.credential, Some(String::new()), "none");
+                            match &self.vault_names {
+                                Some(names) => {
+                                    for name in names {
+                                        ui.selectable_value(
+                                            &mut self.credential,
+                                            Some(name.clone()),
+                                            name,
+                                        );
+                                    }
+                                }
+                                None => {
+                                    // Locked: the names the sessions use, and
+                                    // the one set here, so a chosen entry is
+                                    // never missing from the list.
+                                    let mut names =
+                                        self.known_vault_names.clone().unwrap_or_default();
+                                    if let Some(current) =
+                                        self.credential.clone().filter(|c| !c.is_empty())
+                                        && !names.contains(&current)
+                                    {
+                                        names.push(current);
+                                    }
+                                    for name in &names {
+                                        ui.selectable_value(
+                                            &mut self.credential,
+                                            Some(name.clone()),
+                                            name,
+                                        );
+                                    }
+                                    ui.separator();
+                                    if ui.button("Unlock to see every entry").clicked() {
+                                        self.unlock_request = true;
+                                        ui.close();
+                                    }
+                                }
+                            }
+                        });
+                    let label = if self.vault_names.is_some() {
+                        "Vault…"
+                    } else {
+                        "Unlock…"
+                    };
+                    if crate::widgets::secondary_button(ui, label)
+                        .on_hover_text("Open the password vault")
+                        .clicked()
+                    {
+                        self.vault_request = true;
+                    }
+                    reset(ui, &mut self.credential, &cx.note("credential"));
+                });
+            },
         );
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.logon_script)
-                    .hint_text(cx.hint("logon_script"))
-                    .desired_width(200.0),
-            );
-            if ui.button("Browse…").clicked()
-                && let Some(name) = crate::buttonbar::pick_script(Some(cx.config_dir))
-            {
-                self.logon_script = name;
-            }
-        });
-        ui.end_row();
+    }
 
-        label_help(
-            ui,
-            "Auto reconnect",
-            "Reconnect on its own when the connection drops or cannot be made \
-             (not after a normal logout or a failed login)",
-        );
-        bool_pick(
-            ui,
-            &mut self.auto_reconnect,
-            cx.inherited.auto_reconnect.unwrap_or(false),
-            None,
-            &cx.hint("auto_reconnect"),
-        );
-        ui.end_row();
+    /// The logon script and the triggers.
+    fn automation_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Logon script", "", |ui| {
+            let hint = cx.hint("logon_script");
+            settings_row_help(
+                ui,
+                "Script",
+                "Run each time the session connects",
+                "A Rhai script in the scripts folder (or a full path), e.g. to answer \
+                 the login prompts",
+                |ui| {
+                    crate::widgets::path_field(
+                        ui,
+                        &mut self.logon_script,
+                        &hint,
+                        FIELD_WIDTH,
+                        None,
+                        || crate::buttonbar::pick_script(Some(cx.config_dir.as_path())),
+                    );
+                },
+            );
+        });
+        crate::widgets::section_header(ui, "Triggers", |ui| {
+            crate::widgets::help_icon(
+                ui,
+                "When a text shows up in the output, type an answer: --More-- → space, \
+                 [confirm] → \\r (Enter), a device's prompt → a command. In the answer \
+                 \\r is Enter, \\t Tab, \\e Esc and \\p a pause of 1 s. Once: only the \
+                 first time per connection. Saved as plain text: keep passwords in the \
+                 keychain, not here.",
+            );
+        });
+        self.triggers_ui(ui, cx);
+        error_line(ui, errors.get("trigger"));
     }
 
     /// AI access: the level, and the commands never sent.
-    fn mcp_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Access");
-        choice_pick(
-            ui,
-            &mut self.mcp_access,
-            cx.inherited.mcp.access.unwrap_or_default(),
-            &[
-                (McpAccess::None, "none"),
-                (McpAccess::Read, "read"),
-                (McpAccess::Full, "full"),
-            ],
-            &cx.hint("mcp.access"),
-        );
-        ui.end_row();
-        ui.label("Blocked");
-        let hint = match &cx.inherited.mcp.block {
-            Some(list) if list.is_empty() => "nothing".to_string(),
-            Some(list) => list.join("\n"),
-            None => przmterm_session::DEFAULT_MCP_BLOCK.join("\n"),
-        };
-        ui.add(
-            egui::TextEdit::multiline(&mut self.mcp_block)
-                .hint_text(hint)
-                .font(egui::TextStyle::Monospace)
-                .desired_rows(6)
-                .desired_width(380.0),
-        );
-        ui.end_row();
-    }
-
-    /// The anti-idle text and how often, on one row.
-    fn anti_idle_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Send");
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.anti_idle)
-                    .char_limit(przmterm_session::ANTI_IDLE_MAX)
-                    .font(egui::TextStyle::Monospace)
-                    .hint_text(cx.hint("anti_idle"))
-                    .desired_width(44.0),
-            )
-            .on_hover_text("One character, sent as typed");
-            ui.label("every");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.anti_idle_interval)
-                    .char_limit(5)
-                    .hint_text(cx.hint("anti_idle_interval"))
-                    .desired_width(48.0),
+    fn mcp_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Access", "", |ui| {
+            settings_row_help(
+                ui,
+                "Access",
+                "What an assistant connected with przm mcp may do",
+                "None: it does not see the session. Read: open it and read the \
+                 screen. Full: also send commands and run scripts, except lines that \
+                 match the blocked list.",
+                |ui| {
+                    choice_pick(
+                        ui,
+                        &mut self.mcp_access,
+                        cx.inherited.mcp.access.unwrap_or_default(),
+                        &[
+                            (McpAccess::None, "none"),
+                            (McpAccess::Read, "read"),
+                            (McpAccess::Full, "full"),
+                        ],
+                        &cx.note("mcp.access"),
+                    )
+                },
             );
-            ui.label("seconds");
         });
-        ui.end_row();
+        section(
+            ui,
+            "Blocked commands",
+            "Regular expressions, one per line, case ignored; empty uses the list in grey",
+            |ui| {
+                let hint = match &cx.inherited.mcp.block {
+                    Some(list) if list.is_empty() => "nothing".to_string(),
+                    Some(list) => list.join("\n"),
+                    None => przmterm_session::DEFAULT_MCP_BLOCK.join("\n"),
+                };
+                let field = ui.add(
+                    egui::TextEdit::multiline(&mut self.mcp_block)
+                        .hint_text(hint)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_rows(6)
+                        .desired_width(f32::INFINITY),
+                );
+                self.in_description |= field.has_focus();
+                error_line(ui, errors.get("mcp.block"));
+            },
+        );
     }
 
-    /// Terminal type and history.
-    fn terminal_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Terminal type");
-        ui.horizontal(|ui| {
-            crate::theme::sunken_combos(ui);
-            egui::ComboBox::from_id_salt("term-type")
-                .width(crate::theme::combo_width(ui))
-                .selected_text(shown(self.term_type.clone(), cx.hint("terminal.term_type")))
-                .show_ui(ui, |ui| {
-                    for t in TERM_TYPES {
-                        ui.selectable_value(&mut self.term_type, Some(t.to_string()), t);
-                    }
-                    if let Some(custom) = self.term_type.clone()
-                        && !TERM_TYPES.contains(&custom.as_str())
-                    {
-                        ui.selectable_value(&mut self.term_type, Some(custom.clone()), custom);
-                    }
+    /// Emulation, history, font, colours and cursor.
+    fn terminal_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Emulation", "", |ui| {
+            settings_row(
+                ui,
+                "Terminal type",
+                "What the far end is told (TERM)",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        let selected = shown(self.term_type.clone(), cx.hint("terminal.term_type"));
+                        crate::widgets::combo(ui, "term-type", selected, |ui| {
+                            for t in TERM_TYPES {
+                                ui.selectable_value(&mut self.term_type, Some(t.to_string()), t);
+                            }
+                            if let Some(custom) = self.term_type.clone()
+                                && !TERM_TYPES.contains(&custom.as_str())
+                            {
+                                ui.selectable_value(
+                                    &mut self.term_type,
+                                    Some(custom.clone()),
+                                    custom,
+                                );
+                            }
+                        });
+                        reset(ui, &mut self.term_type, &cx.note("terminal.term_type"));
+                    });
+                },
+            );
+            settings_row_help(
+                ui,
+                "Backspace sends",
+                "",
+                "^H, as SecureCRT sends, erases in shells and on Huawei and Nokia \
+                 equipment. ^? (what Linux terminals send) is for the rare program \
+                 that erases only with it",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        let effective = self
+                            .backspace
+                            .unwrap_or(cx.inherited.terminal.backspace.unwrap_or_default());
+                        let options = [Backspace::Backspace, Backspace::Delete];
+                        let labels = options.map(|b| b.label());
+                        let chosen = options.iter().position(|b| *b == effective);
+                        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &labels) {
+                            self.backspace = Some(options[i]);
+                        }
+                        reset(ui, &mut self.backspace, &cx.note("terminal.backspace"));
+                    });
+                },
+            );
+            let hint = cx.hint("terminal.scrollback");
+            settings_row(ui, "Scrollback", "Lines of history kept", |ui| {
+                Field::new(&mut self.scrollback)
+                    .hint(&hint)
+                    .mono()
+                    .width(PORT_WIDTH)
+                    .error(err(errors, "terminal.scrollback"))
+                    .show(ui);
+            });
+        });
+        section(ui, "Font", "", |ui| {
+            settings_row(ui, "Family", "Built in, or one installed here", |ui| {
+                ui.horizontal(|ui| {
+                    let shown_name = self.font.as_ref().map(|f| {
+                        if f.is_empty() {
+                            crate::fonts::BUILT_IN.to_string()
+                        } else {
+                            f.clone()
+                        }
+                    });
+                    egui::ComboBox::from_id_salt("terminal-font")
+                        .width(FIELD_WIDTH)
+                        .height(320.0)
+                        .selected_text(shown(shown_name, cx.hint("terminal.font")))
+                        .show_ui(ui, |ui| {
+                            let current = match self.font.as_deref() {
+                                Some("") | None => None,
+                                Some(f) => Some(f),
+                            };
+                            match crate::fonts::font_menu(ui, self.font_families.as_ref(), current)
+                            {
+                                Some(crate::fonts::FontChoice::BuiltIn) => {
+                                    self.font = Some(String::new())
+                                }
+                                Some(crate::fonts::FontChoice::Family(f)) => self.font = Some(f),
+                                None => {}
+                            }
+                        });
+                    reset(ui, &mut self.font, &cx.note("terminal.font"));
                 });
-            reset(ui, &mut self.term_type, &cx.hint("terminal.term_type"));
+            });
+            let hint = cx.hint("terminal.font_size");
+            settings_row(ui, "Size", "Points", |ui| {
+                Field::new(&mut self.font_size)
+                    .hint(&hint)
+                    .mono()
+                    .width(PORT_WIDTH)
+                    .error(err(errors, "terminal.font_size"))
+                    .show(ui);
+            });
         });
-        ui.end_row();
-        mono(
-            ui,
-            "Scrollback lines",
-            &mut self.scrollback,
-            &cx.hint("terminal.scrollback"),
-        );
-        label_help(
-            ui,
-            "Backspace sends",
-            "^H, as SecureCRT sends, erases in shells and on Huawei and Nokia \
-             equipment. ^? (what Linux terminals send) is for the rare program \
-             that erases only with it",
-        );
-        // Two choices, both shown: no way back to "inherited" needed.
-        let effective = self
-            .backspace
-            .unwrap_or(cx.inherited.terminal.backspace.unwrap_or_default());
-        let options = [Backspace::Backspace, Backspace::Delete];
-        let labels = options.map(|b| b.label());
-        let chosen = options.iter().position(|b| *b == effective);
-        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &labels) {
-            self.backspace = Some(options[i]);
-        }
-        ui.end_row();
+        section(ui, "Colors", "", |ui| self.color_rows(ui, cx));
+        section(ui, "Cursor", "", |ui| self.cursor_rows(ui, cx));
     }
 
-    /// The keyword set this session (folder, every session) uses.
-    fn keyword_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        label_help(
-            ui,
-            "Keyword set",
-            "Highlight words and patterns in the output with a keyword set",
-        );
+    /// The keyword set used, and the sets themselves.
+    fn keywords_page(&mut self, ui: &mut egui::Ui, cx: &Context) {
         // A set named here that is gone (deleted before it was taken out of
         // the sessions, or not copied to this computer).
         let missing = self
             .keywords
             .clone()
             .filter(|k| !k.is_empty() && !cx.keyword_sets.contains(k));
-        ui.horizontal(|ui| {
-            let shown_name: Option<egui::WidgetText> = match (&self.keywords, &missing) {
-                (_, Some(gone)) => Some(
-                    egui::RichText::new(format!("{gone} (not found)"))
-                        .color(ui.visuals().warn_fg_color)
-                        .into(),
-                ),
-                (Some(k), None) if k.is_empty() => Some("none".into()),
-                (Some(k), None) => Some(k.clone().into()),
-                (None, None) => None,
-            };
-            crate::theme::sunken_combos(ui);
-            egui::ComboBox::from_id_salt("keywords")
-                .width(crate::theme::combo_width(ui))
-                .selected_text(
-                    shown_name
-                        .unwrap_or_else(|| egui::RichText::new(cx.hint("keywords")).weak().into()),
-                )
-                .show_ui(ui, |ui| {
-                    // "" turns off a set inherited from above.
-                    ui.selectable_value(&mut self.keywords, Some(String::new()), "none");
-                    for name in &cx.keyword_sets {
-                        ui.selectable_value(&mut self.keywords, Some(name.clone()), name);
+        section(ui, "Highlighting", "", |ui| {
+            settings_row(
+                ui,
+                "Keyword set",
+                "Words and patterns coloured in the output",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        let shown_name: Option<egui::WidgetText> = match (&self.keywords, &missing)
+                        {
+                            (_, Some(gone)) => Some(
+                                egui::RichText::new(format!("{gone} (not found)"))
+                                    .color(ui.visuals().warn_fg_color)
+                                    .into(),
+                            ),
+                            (Some(k), None) if k.is_empty() => Some("none".into()),
+                            (Some(k), None) => Some(k.clone().into()),
+                            (None, None) => None,
+                        };
+                        let selected = shown_name.unwrap_or_else(|| {
+                            egui::RichText::new(cx.hint("keywords")).weak().into()
+                        });
+                        crate::widgets::combo(ui, "keywords", selected, |ui| {
+                            // "" turns off a set inherited from above.
+                            ui.selectable_value(&mut self.keywords, Some(String::new()), "none");
+                            for name in &cx.keyword_sets {
+                                ui.selectable_value(&mut self.keywords, Some(name.clone()), name);
+                            }
+                        });
+                        reset(ui, &mut self.keywords, &cx.note("keywords"));
+                    });
+                    if let Some(gone) = &missing {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!("There is no set {gone} any more: choose another, or none."),
+                        );
                     }
-                });
-            reset(ui, &mut self.keywords, &cx.hint("keywords"));
-        });
-        ui.end_row();
-        if let Some(gone) = missing {
-            ui.label("");
-            ui.colored_label(
-                ui.visuals().warn_fg_color,
-                format!("There is no set {gone} any more: choose another, or none."),
+                },
             );
-            ui.end_row();
-        }
-    }
-
-    /// The terminal text's font.
-    fn font_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        label_help(
-            ui,
-            "Family",
-            "The font of the terminal text: built in, or one installed here",
-        );
-        ui.horizontal(|ui| {
-            let shown_name = self.font.as_ref().map(|f| {
-                if f.is_empty() {
-                    crate::fonts::BUILT_IN.to_string()
-                } else {
-                    f.clone()
-                }
-            });
-            crate::theme::sunken_combos(ui);
-            egui::ComboBox::from_id_salt("terminal-font")
-                .width(crate::theme::combo_width(ui))
-                .height(320.0)
-                .selected_text(shown(shown_name, cx.hint("terminal.font")))
-                .show_ui(ui, |ui| {
-                    let current = match self.font.as_deref() {
-                        Some("") | None => None,
-                        Some(f) => Some(f),
-                    };
-                    match crate::fonts::font_menu(ui, self.font_families.as_ref(), current) {
-                        Some(crate::fonts::FontChoice::BuiltIn) => self.font = Some(String::new()),
-                        Some(crate::fonts::FontChoice::Family(f)) => self.font = Some(f),
-                        None => {}
-                    }
-                });
-            reset(ui, &mut self.font, &cx.hint("terminal.font"));
         });
-        ui.end_row();
-        field(
-            ui,
-            "Size",
-            &mut self.font_size,
-            &cx.hint("terminal.font_size"),
-        );
+        crate::widgets::section_header(ui, "Keyword sets", |_| {});
+        let select = self
+            .keywords
+            .clone()
+            .or_else(|| cx.inherited.keywords.clone())
+            .filter(|k| !k.is_empty());
+        self.keyword_ed
+            .get_or_insert_with(|| {
+                crate::keywords::KeywordEditor::new(&cx.config_dir, select.as_deref())
+            })
+            .ui(ui);
+        self.absorb_keyword_changes();
     }
 
-    /// The cursor's shape, colour and blinking.
     /// The terminal's background and text colours, with a sample.
-    fn color_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
+    fn color_rows(&mut self, ui: &mut egui::Ui, cx: &Context) {
         // The colour in effect: set here, else inherited, else default.
         let effective = |own: &Option<String>, inherited: &Option<String>, default: [u8; 3]| {
             own.clone()
@@ -1988,113 +2386,278 @@ impl Editor {
             &cx.inherited.terminal.foreground,
             przmterm_session::DEFAULT_FOREGROUND,
         );
-        ui.label("Background");
-        if crate::colorpick::button(ui, &mut bg).changed() {
-            self.background = Some(przmterm_session::color_text(bg));
-        }
-        ui.end_row();
-        ui.label("Text");
-        if crate::colorpick::button(ui, &mut fg).changed() {
-            self.foreground = Some(przmterm_session::color_text(fg));
-        }
-        ui.end_row();
-        ui.label("");
-        color_sample(ui, bg, fg);
-        ui.end_row();
-    }
-
-    fn cursor_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        ui.label("Shape");
-        ui.horizontal_top(|ui| {
-            let effective = self
-                .cursor
-                .unwrap_or(cx.inherited.terminal.cursor.unwrap_or_default());
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for shape in przmterm_session::CursorShape::ALL {
-                    if crate::theme::radio(ui, effective == shape, crate::cursor_label(shape))
-                        .clicked()
-                    {
-                        self.cursor = Some(shape);
-                    }
+        settings_row(ui, "Background", "", |ui| {
+            ui.horizontal(|ui| {
+                if crate::colorpick::button(ui, &mut bg).changed() {
+                    self.background = Some(przmterm_session::color_text(bg));
                 }
+                reset(ui, &mut self.background, &cx.note("terminal.background"));
             });
         });
-        ui.end_row();
-        ui.label("Color");
-        ui.horizontal(|ui| {
-            // The colour in effect: set here, else inherited, else default.
-            let effective = self
-                .cursor_color
-                .clone()
-                .or_else(|| cx.inherited.terminal.cursor_color.clone())
-                .and_then(|c| przmterm_session::parse_color(&c));
-            let mut color = effective.unwrap_or(default_cursor());
-            if crate::colorpick::button(ui, &mut color).changed() {
-                self.cursor_color = Some(przmterm_session::color_text(color));
-            }
+        settings_row(ui, "Text", "", |ui| {
+            ui.horizontal(|ui| {
+                if crate::colorpick::button(ui, &mut fg).changed() {
+                    self.foreground = Some(przmterm_session::color_text(fg));
+                }
+                reset(ui, &mut self.foreground, &cx.note("terminal.foreground"));
+            });
         });
-        ui.end_row();
-        ui.label("");
-        ui.horizontal(|ui| {
-            let mut blink = self
-                .cursor_blink
-                .unwrap_or(cx.inherited.terminal.cursor_blink.unwrap_or(false));
-            if crate::theme::checkbox(ui, &mut blink, "Blinking cursor").changed() {
-                self.cursor_blink = Some(blink);
-            }
+        settings_row(ui, "Sample", "", |ui| color_sample(ui, bg, fg));
+    }
+
+    /// The cursor's shape, colour and blinking.
+    fn cursor_rows(&mut self, ui: &mut egui::Ui, cx: &Context) {
+        settings_row(ui, "Shape", "", |ui| {
+            ui.horizontal(|ui| {
+                let effective = self
+                    .cursor
+                    .unwrap_or(cx.inherited.terminal.cursor.unwrap_or_default());
+                let shapes = przmterm_session::CursorShape::ALL;
+                let labels = shapes.map(crate::cursor_label);
+                let chosen = shapes.iter().position(|s| *s == effective);
+                if let Some(i) = crate::widgets::segmented_index(ui, chosen, &labels) {
+                    self.cursor = Some(shapes[i]);
+                }
+                reset(ui, &mut self.cursor, &cx.note("terminal.cursor"));
+            });
         });
-        ui.end_row();
+        settings_row(ui, "Color", "", |ui| {
+            ui.horizontal(|ui| {
+                // The colour in effect: set here, else inherited, else default.
+                let effective = self
+                    .cursor_color
+                    .clone()
+                    .or_else(|| cx.inherited.terminal.cursor_color.clone())
+                    .and_then(|c| przmterm_session::parse_color(&c));
+                let mut color = effective.unwrap_or(default_cursor());
+                if crate::colorpick::button(ui, &mut color).changed() {
+                    self.cursor_color = Some(przmterm_session::color_text(color));
+                }
+                reset(
+                    ui,
+                    &mut self.cursor_color,
+                    &cx.note("terminal.cursor_color"),
+                );
+            });
+        });
+        settings_row(ui, "Blinking", "", |ui| {
+            bool_pick(
+                ui,
+                &mut self.cursor_blink,
+                cx.inherited.terminal.cursor_blink.unwrap_or(false),
+                &cx.note("terminal.cursor_blink"),
+            )
+        });
     }
 
     /// Logging to a file.
-    fn log_fields(&mut self, ui: &mut egui::Ui, cx: &Context) {
-        let row = ui.label("Log to file");
-        if std::mem::take(&mut self.scroll_to_log) {
-            row.scroll_to_me(Some(egui::Align::Center));
+    fn logging_page(&mut self, ui: &mut egui::Ui, cx: &Context) {
+        section(ui, "Session log", "", |ui| {
+            let row = settings_row(
+                ui,
+                "Log to file",
+                "A plain-text copy of the output, without colours",
+                |ui| {
+                    bool_pick(
+                        ui,
+                        &mut self.log,
+                        cx.inherited.log.enabled.unwrap_or(false),
+                        &cx.note("log.enabled"),
+                    )
+                },
+            );
+            if std::mem::take(&mut self.scroll_to_log) {
+                row.scroll_to_me(Some(egui::Align::Center));
+            }
+            let hint = cx.hint("log.dir");
+            settings_row(
+                ui,
+                "Folder",
+                "For file names that are not a full path",
+                |ui| {
+                    crate::widgets::path_field(
+                        ui,
+                        &mut self.log_dir,
+                        &hint,
+                        FIELD_WIDTH,
+                        None,
+                        || {
+                            rfd::FileDialog::new()
+                                .set_title("Folder for log files")
+                                .pick_folder()
+                                .map(|dir| tilde(&dir))
+                        },
+                    );
+                },
+            );
+            let hint = cx.hint("log.path");
+            settings_row(ui, "File name", "%S session, %H host, %Y%M%D date", |ui| {
+                ui.horizontal(|ui| {
+                    Field::new(&mut self.log_path)
+                        .hint(&hint)
+                        .mono()
+                        .width(FIELD_WIDTH)
+                        .show(ui);
+                    if ui
+                        .selectable_label(self.show_log_help, " ? ")
+                        .on_hover_text("Variables and examples")
+                        .clicked()
+                    {
+                        self.show_log_help = !self.show_log_help;
+                    }
+                });
+            });
+        });
+        // Right under the file name it explains.
+        if self.show_log_help {
+            self.log_help(ui, cx);
         }
-        ui.horizontal(|ui| {
-            let mut on = self
-                .log
-                .unwrap_or(cx.inherited.log.enabled.unwrap_or(false));
-            if crate::theme::checkbox(ui, &mut on, "").changed() {
-                self.log = Some(on);
-            }
-        });
-        ui.end_row();
-
-        ui.label("Folder");
-        crate::widgets::path_field(
-            ui,
-            &mut self.log_dir,
-            &cx.hint("log.dir"),
-            crate::theme::FIELD_WIDTH,
-            None,
-            || {
-                rfd::FileDialog::new()
-                    .set_title("Folder for log files")
-                    .pick_folder()
-                    .map(|dir| tilde(&dir))
-            },
-        );
-        ui.end_row();
-
-        ui.label("File name");
-        ui.horizontal(|ui| {
-            crate::widgets::Field::new(&mut self.log_path)
-                .hint(&cx.hint("log.path"))
-                .mono()
-                .show(ui);
-            if ui
-                .selectable_label(self.show_log_help, " ? ")
-                .on_hover_text("Variables and examples")
-                .clicked()
-            {
-                self.show_log_help = !self.show_log_help;
-            }
-        });
-        ui.end_row();
     }
+}
+
+/// The session defaults' pages inside the Settings window: what is
+/// inherited, worked out once a frame, and the editor's pages drawn and
+/// saved through it.
+pub struct EditorPages {
+    cx: Context,
+}
+
+impl EditorPages {
+    pub fn new(editor: &mut Editor, config_dir: &Path, root: &Folder) -> Self {
+        let cx = editor.context(config_dir, root);
+        if !editor.pages(&cx).contains(&editor.page) {
+            editor.page = Page::General;
+        }
+        Self { cx }
+    }
+
+    pub fn errors(&self, editor: &Editor) -> Errors {
+        editor.errors(&self.cx)
+    }
+
+    /// The side menu's pages: label, and whether a field on it needs fixing.
+    pub fn nav_items(&self, editor: &Editor, errors: &Errors) -> Vec<(&'static str, bool)> {
+        editor
+            .nav_items(&self.cx, errors)
+            .into_iter()
+            .map(|(page, error)| (page.label(), error))
+            .collect()
+    }
+
+    /// The page shown, as its place in [`EditorPages::nav_items`].
+    pub fn page_index(&self, editor: &Editor) -> usize {
+        editor
+            .pages(&self.cx)
+            .iter()
+            .position(|p| *p == editor.page)
+            .unwrap_or(0)
+    }
+
+    pub fn set_page(&self, editor: &mut Editor, index: usize) {
+        if let Some(page) = editor.pages(&self.cx).get(index) {
+            editor.page = *page;
+        }
+    }
+
+    /// The place of the Terminal page.
+    pub fn terminal_index(&self, editor: &Editor) -> Option<usize> {
+        editor
+            .pages(&self.cx)
+            .iter()
+            .position(|p| *p == Page::Terminal)
+    }
+
+    pub fn can_restore(&self, editor: &Editor) -> bool {
+        editor.can_restore(&self.cx)
+    }
+
+    pub fn restore_page(&self, editor: &mut Editor) {
+        editor.restore_page(&self.cx);
+    }
+
+    pub fn page_ui(&self, editor: &mut Editor, ui: &mut egui::Ui, root: &Folder, errors: &Errors) {
+        editor.page_ui(ui, &self.cx, root, errors);
+    }
+
+    /// See [`Editor::try_save`].
+    pub fn try_save(&self, editor: &mut Editor) -> Result<Option<String>, String> {
+        editor.try_save(&self.cx)
+    }
+}
+
+impl Editor {
+    /// The answer to the question of which sessions take a change to the
+    /// global defaults, once given (see [`Editor::scope_question`]).
+    pub fn scope_answer(
+        &mut self,
+        ctx: &egui::Context,
+        config_dir: &Path,
+    ) -> Option<Result<String, String>> {
+        self.scope_question(ctx, config_dir)
+    }
+
+    /// That question is up.
+    pub fn asking_scope(&self) -> bool {
+        self.confirm.is_some()
+    }
+
+    pub fn set_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
+
+    /// Something differs from what is saved.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty()
+    }
+
+    /// Enter saves: no multi-line field or keyword pop-up has it.
+    pub fn enter_saves(&self) -> bool {
+        !self.in_description && !self.keyword_ed.as_ref().is_some_and(|k| k.modal_open())
+    }
+}
+
+/// What kind of settings an editor has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Session,
+    Folder,
+    Global,
+}
+
+/// The values that cannot be saved, by key, with what is wrong.
+pub type Errors = std::collections::BTreeMap<&'static str, String>;
+
+/// The error of `key`, if any.
+fn err<'a>(errors: &'a Errors, key: &str) -> Option<&'a str> {
+    errors.get(key).map(String::as_str)
+}
+
+/// An error under a control that is not a [`Field`].
+fn error_line(ui: &mut egui::Ui, error: Option<&String>) {
+    if let Some(error) = error {
+        ui.label(
+            egui::RichText::new(error)
+                .font(crate::theme::caption_font())
+                .color(crate::theme::p().danger_text),
+        );
+    }
+}
+
+/// A short field: a port, a number of seconds or points.
+const PORT_WIDTH: f32 = 96.0;
+
+/// Options most never change, folded under *Advanced* (open when one is
+/// set here).
+fn advanced(ui: &mut egui::Ui, id: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(crate::theme::SPACE_12);
+    egui::CollapsingHeader::new(
+        egui::RichText::new("Advanced")
+            .font(crate::theme::section_font())
+            .color(crate::theme::p().text_primary),
+    )
+    .id_salt(id)
+    .default_open(open)
+    .show_unindented(ui, add);
 }
 
 /// A text field for a session or folder name. Characters a file name cannot
@@ -2127,49 +2690,6 @@ pub fn name_field(ui: &mut egui::Ui, value: &mut String, hint: &str, width: f32)
     response
 }
 
-/// A two-column form grid; every grid uses the same label width so that
-/// consecutive grids line up.
-/// A titled group in a page, with an optional line about it.
-/// A section title with a ? that shows `about` under it.
-fn section_help(
-    ui: &mut egui::Ui,
-    open: &mut Option<&'static str>,
-    title: &'static str,
-    about: &str,
-) {
-    let shown = *open == Some(title);
-    let mut toggle = false;
-    crate::widgets::section_header(ui, title, |ui| {
-        toggle = ui
-            .selectable_label(shown, " ? ")
-            .on_hover_text("What is this?")
-            .clicked();
-    });
-    if toggle {
-        *open = if shown { None } else { Some(title) };
-    }
-    if *open == Some(title) {
-        ui.weak(about);
-        ui.add_space(4.0);
-    }
-}
-
-fn section(ui: &mut egui::Ui, title: &str, about: &str) {
-    crate::widgets::section_header(ui, title, |_| {});
-    if !about.is_empty() {
-        ui.weak(about);
-        ui.add_space(4.0);
-    }
-}
-
-fn grid(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Grid::new(id)
-        .num_columns(2)
-        .min_col_width(110.0)
-        .spacing([12.0, 6.0])
-        .show(ui, add);
-}
-
 /// One button per option with the effective value selected, plus ↺ when
 /// the value is set here.
 fn choice_pick<T: Copy + PartialEq>(
@@ -2187,28 +2707,6 @@ fn choice_pick<T: Copy + PartialEq>(
             *value = Some(options[i].0);
         }
         reset(ui, value, hint);
-    });
-}
-
-fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
-    ui.label(label);
-    crate::widgets::text_field(ui, value, hint);
-    ui.end_row();
-}
-
-/// [`field`] in monospace: addresses, ports, numbers.
-fn mono(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
-    ui.label(label);
-    crate::widgets::mono_field(ui, value, hint);
-    ui.end_row();
-}
-
-/// A label with a (?) explaining it, as one grid cell.
-fn label_help(ui: &mut egui::Ui, label: &str, help: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = crate::theme::SPACE_4;
-        ui.label(label);
-        crate::widgets::help_icon(ui, help);
     });
 }
 
@@ -2531,10 +3029,10 @@ fn default_cursor() -> [u8; 3] {
 }
 
 /// A small ↺ button that clears a value set here, back to the inherited one.
-fn reset<T>(ui: &mut egui::Ui, value: &mut Option<T>, inherited: &str) {
+fn reset<T>(ui: &mut egui::Ui, value: &mut Option<T>, note: &str) {
     if value.is_some()
         && crate::icons::button(ui, crate::icons::Icon::Reset, false)
-            .on_hover_text(format!("Back to the inherited value ({inherited})"))
+            .on_hover_text(format!("Use the inherited value: {note}"))
             .clicked()
     {
         *value = None;
@@ -2558,55 +3056,113 @@ pub fn color_sample(ui: &mut egui::Ui, bg: [u8; 3], fg: [u8; 3]) {
         });
 }
 
-/// A checkbox with the effective value, plus ↺ when the value is set
-/// here. `note` says where an inherited value comes from.
+/// A switch with the effective value, plus ↺ when the value is set here.
 fn bool_pick(
     ui: &mut egui::Ui,
     value: &mut Option<bool>,
     inherited: bool,
-    note: Option<String>,
-    hint: &str,
-) {
+    note: &str,
+) -> egui::Response {
     ui.horizontal(|ui| {
         let mut on = value.unwrap_or(inherited);
-        if crate::theme::checkbox(ui, &mut on, "").changed() {
+        let response = crate::widgets::toggle_switch(ui, &mut on, "");
+        if response.changed() {
             *value = Some(on);
         }
-        match (value.is_some(), note) {
-            (true, _) => reset(ui, value, hint),
-            (false, Some(note)) => {
-                ui.weak(note);
-            }
-            (false, None) => {}
-        }
-    });
+        reset(ui, value, note);
+        response
+    })
+    .inner
 }
 
 /// Ask / always / never for saving passwords. “Ask” is the unset state.
-fn save_pick(
-    ui: &mut egui::Ui,
-    value: &mut Option<bool>,
-    inherited: Option<bool>,
-    note: Option<String>,
-) {
-    ui.horizontal(|ui| {
-        let effective = value.or(inherited);
-        let options = [None, Some(true), Some(false)];
-        let chosen = options.iter().position(|o| *o == effective);
-        if let Some(i) = crate::widgets::segmented_index(ui, chosen, &["ask", "always", "never"]) {
-            *value = options[i];
-        }
-        if value.is_none()
-            && let Some(note) = note
-        {
-            ui.weak(note);
-        }
-    });
+fn save_pick(ui: &mut egui::Ui, value: &mut Option<bool>, inherited: Option<bool>) {
+    let effective = value.or(inherited);
+    let options = [None, Some(true), Some(false)];
+    let chosen = options.iter().position(|o| *o == effective);
+    if let Some(i) = crate::widgets::segmented_index(ui, chosen, &["ask", "always", "never"]) {
+        *value = options[i];
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cx() -> Context {
+        Context {
+            inherited: SessionSettings::default(),
+            chain: Vec::new(),
+            defaults: SessionSettings::default(),
+            ssh_sessions: Vec::new(),
+            keyword_sets: Vec::new(),
+            protocol: Protocol::Ssh,
+            logs_dir: String::new(),
+            config_dir: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn changes_are_seen_and_undone() {
+        let saved = SessionSettings {
+            port: Some(22),
+            // Read from an old file, never written back: no change.
+            legacy_force: vec!["x".into()],
+            ..SessionSettings::default()
+        };
+        let mut e = Editor::from_settings(Target::Global, "Global settings", "", &saved);
+        assert!(!e.dirty());
+        e.port = "23".into();
+        assert!(e.dirty());
+        e.port = "22".into();
+        assert!(!e.dirty(), "back as it was");
+        e.port = "abc".into();
+        assert!(e.dirty(), "a value that cannot be read is a change");
+        // A new session can always be saved.
+        assert!(Editor::new_session(&[]).dirty());
+    }
+
+    #[test]
+    fn errors_name_their_field_and_page() {
+        let mut e = Editor::new_session(&[]);
+        e.name = "edge".into();
+        e.port = "70000".into();
+        e.font_size = "99".into();
+        let errors = e.errors(&cx());
+        assert_eq!(
+            errors.get("port").map(String::as_str),
+            Some("From 1 to 65535")
+        );
+        assert!(errors.contains_key("host"), "an SSH session needs a host");
+        assert!(errors.contains_key("terminal.font_size"));
+        assert_eq!(e.page_of("port"), Page::General);
+        assert_eq!(e.page_of("terminal.font_size"), Page::Terminal);
+        let pages = e.nav_items(&cx(), &errors);
+        assert!(pages.contains(&(Page::General, true)));
+        assert!(pages.contains(&(Page::Login, false)));
+        e.host = "10.0.0.1".into();
+        e.port = "22".into();
+        e.font_size = "14".into();
+        assert!(e.errors(&cx()).is_empty());
+    }
+
+    #[test]
+    fn restore_clears_only_the_page_shown() {
+        let mut e = Editor::new_session(&[]);
+        e.host = "10.0.0.1".into();
+        e.port = "2222".into();
+        e.term_type = Some("vt100".into());
+        e.page = Page::Terminal;
+        assert!(e.can_restore(&cx()));
+        e.restore_page(&cx());
+        assert_eq!(e.term_type, None);
+        assert_eq!(e.port, "2222", "another page's value stays");
+        assert!(!e.can_restore(&cx()));
+        e.page = Page::General;
+        e.restore_page(&cx());
+        assert_eq!(e.port, "");
+        assert_eq!(e.host, "10.0.0.1", "what the session is stays");
+    }
 
     #[test]
     fn a_session_that_cannot_connect_is_not_saved() {

@@ -72,7 +72,7 @@ przmterm/
 ```
 
 Each session takes what it does not set from its folder, the folders above,
-and then the **global settings**. Set something once on a folder (a user
+and then the **global settings** (*Settings* › *Session defaults*). Set something once on a folder (a user
 name, a keyword set, a log) and every session in it follows. Every key is in
 the [configuration reference](CONFIG.md).
 
@@ -92,10 +92,39 @@ a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
 folder at the top level, *Expand all*, *Collapse all*, *Reload*, the
-global settings and the settings folder. Folders closed stay closed the next
+session defaults and the settings folder. Folders closed stay closed the next
 time PrzmTerm starts. Deleting a folder can keep what is in
 it: its sessions and subfolders move up a level and keep the folder's
 settings (written into each), so they connect as before.
+
+### The settings windows
+
+**+** › *Settings* (⌘, on macOS) holds PrzmTerm's own settings (*General*:
+updates, the settings folder, backup, the vault, shortcuts and the detailed
+log; *Appearance*; *Mouse*) and, under *Session defaults*, the global
+settings every session inherits. The gear above the sessions opens it at
+the session defaults. A session's or folder's settings (right-click ›
+*Session settings* or *Folder settings*) have the same pages:
+
+| Page | What is on it |
+| --- | --- |
+| Connection | Name, folder, description, protocol, host, port; *Keep alive*: keepalive, auto reconnect, anti-idle |
+| Authentication | User name, vault entry, key file, saving the password; *Advanced*: debug login |
+| SSH | Jump host, X11, tunnels; *Advanced*: legacy algorithms, SCP shell |
+| Serial port | Baud rate and the line (folders and defaults; a serial session has them on *Connection*) |
+| Terminal | Terminal type, Backspace, scrollback, font, colours, cursor |
+| Keywords | The keyword set, and the sets themselves |
+| Automation | Logon script, triggers |
+| Logging | Log to file, folder, file name |
+| AI access | What an assistant may do, blocked commands |
+
+What is changed stays a draft until *Save* (or Enter); the footer says when
+there are unsaved changes, and *Cancel*, Esc or × ask before throwing them
+away. A value that cannot be saved (a port of 70000, a key file that does
+not exist) is marked in red under its field, with a red dot on its page in
+the side menu, and *Save* waits until it is fixed. An empty field takes the
+value shown in grey; ↺ (*Use the inherited value*) says where it comes from,
+and *Restore defaults* clears the whole page shown.
 
 The *Folder* list in a session's settings shows every folder as a tree, with
 a search (Enter takes the first folder found). *New folder in …* at its
@@ -157,7 +186,7 @@ on the same screen. Enter reconnects at once; Ctrl+C stops the retries. A
 normal logout or a rejected login never triggers it.
 
 Some devices close a session when nobody types, whatever the keepalives.
-**Anti-idle** (*Automation* page of the editor) sends a text after that many
+**Anti-idle** (*Connection* page of the settings, under *Keep alive*) sends a text after that many
 seconds without typing: one character, sent as it is with no Enter after it
 (`anti_idle = ' '`), with `anti_idle_interval = 60` (the default;
 0 turns it off). It keeps going while the window is minimized or hidden,
@@ -266,8 +295,8 @@ display's cookie from `xauth`; the server only ever sees a random stand-in.
 | Zoom the pane's font in / out | Ctrl+wheel, Ctrl+= / Ctrl+- | ⌘+wheel or pinch, ⌘= / ⌘- |
 | Reset the zoom | Ctrl+0, or ⟲ in the status bar | ⌘0, or ⟲ |
 | Find in the session | Ctrl+Shift+F, or the magnifier in the status bar | ⌘F |
-| Global settings (of the sessions) | the gear above the sessions | same |
-| PrzmTerm's settings (look, mouse) | **+** › *Settings* | ⌘, |
+| Session defaults (the global settings) | the gear above the sessions | same |
+| Settings (PrzmTerm's and the session defaults) | **+** › *Settings* | ⌘, |
 
 Zooming changes the font of the pane under the pointer (the keys: the
 active pane), a point at a time, and is not saved. While a pane is zoomed,
@@ -288,8 +317,8 @@ same from a Unix shell). It is also in the tab's right-click menu, for
 all of the tab's panes (and when the right button pastes, the terminal has
 no menu), and can have a shortcut in *Keyboard shortcuts*.
 
-**+** › *Settings* (*PrzmTerm* › *Settings* on macOS) has the *Mouse*
-options, for the whole app, all off until chosen:
+*Settings* › *Mouse* has the mouse options, for the whole app, all off
+until chosen:
 
 - *Copy on select*: what is selected is copied at once.
 - *Paste with*: *Off*, the *Middle* or the *Right* button. With the right
@@ -315,8 +344,9 @@ colours, the cursor (block, underline or bar), its colour and whether it blinks;
 *Save* keeps them for the session. They are also in the session settings
 (*Terminal* page), so a folder or the defaults can set them for many sessions.
 
-*Settings* also switches the interface between dark and light, or follows the system's mode. The terminal
-keeps its own colours whichever is chosen.
+*Settings* › *Appearance* switches the interface between dark and light, or
+follows the system's mode, as soon as it is chosen (*Cancel* takes it back).
+The terminal keeps its own colours whichever is chosen.
 
 On macOS the PrzmTerm menu in the menu bar has *About PrzmTerm*, *Settings*
 (PrzmTerm's own) and the other app windows (shortcuts, vault, settings
@@ -765,7 +795,7 @@ completes what is in it).
 
 ### Several computers
 
-**+** › *Settings folder* moves the settings to any folder, such as one synced by iCloud
+**+** › *Settings folder* (also in *Settings* › *General*) moves the settings to any folder, such as one synced by iCloud
 Drive, Dropbox or OneDrive, so several computers share the sessions. An empty
 folder gets a copy of the current settings (the old ones stay where they
 were); a folder that already holds PrzmTerm settings is used as it is, which is

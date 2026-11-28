@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Sense, Stroke, vec2};
 
-use crate::theme::{FIELD_WIDTH, SPACE_4, SPACE_8, SPACE_16, caption_font, p, section_font};
+use crate::theme::{CONTROL_COLUMN, SPACE_4, SPACE_8, SPACE_16, caption_font, p, section_font};
 
 /// A section of a page: its title (and `after` on the same row, such as a
 /// button), then a thin line across the page.
@@ -45,7 +45,7 @@ pub fn section<R>(
 }
 
 /// A row of a settings page: `label` and an optional `description` on the
-/// left, the control `add` draws in a column of [`FIELD_WIDTH`] on the
+/// left, the control `add` draws in a column of [`CONTROL_COLUMN`] on the
 /// right, so the controls of consecutive rows line up.
 pub fn settings_row<R>(
     ui: &mut egui::Ui,
@@ -53,33 +53,65 @@ pub fn settings_row<R>(
     description_text: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.horizontal_top(|ui| {
-        let gap = ui.spacing().item_spacing.x;
-        let left = (ui.available_width() - FIELD_WIDTH - gap).max(LABEL_MIN);
-        ui.allocate_ui_with_layout(
-            vec2(left, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(left);
-                ui.spacing_mut().item_spacing.y = 1.0;
-                // The label sits on the control's middle line.
-                ui.add_space(
-                    (ui.spacing().interact_size.y - ui.text_style_height(&egui::TextStyle::Body))
-                        / 2.0,
-                );
-                ui.label(label);
-                if !description_text.is_empty() {
-                    description(ui, description_text);
-                }
-            },
-        );
-        ui.vertical(|ui| {
-            ui.set_width(FIELD_WIDTH);
-            add(ui)
+    row(ui, label, description_text, None, add)
+}
+
+/// [`settings_row`] with a (?) after the label explaining a technical
+/// option.
+pub fn settings_row_help<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    description_text: &str,
+    help: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    row(ui, label, description_text, Some(help), add)
+}
+
+fn row<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    description_text: &str,
+    help: Option<&str>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let inner = ui
+        .horizontal_top(|ui| {
+            let gap = ui.spacing().item_spacing.x;
+            let left = (ui.available_width() - CONTROL_COLUMN - gap).max(LABEL_MIN);
+            ui.allocate_ui_with_layout(
+                vec2(left, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(left);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    // The label sits on the control's middle line.
+                    ui.add_space(
+                        (ui.spacing().interact_size.y
+                            - ui.text_style_height(&egui::TextStyle::Body))
+                            / 2.0,
+                    );
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_4;
+                        ui.label(label);
+                        if let Some(help) = help {
+                            help_icon(ui, help);
+                        }
+                    });
+                    if !description_text.is_empty() {
+                        description(ui, description_text);
+                    }
+                },
+            );
+            ui.vertical(|ui| {
+                ui.set_width(CONTROL_COLUMN);
+                add(ui)
+            })
+            .inner
         })
-        .inner
-    })
-    .inner
+        .inner;
+    ui.add_space(SPACE_4);
+    inner
 }
 
 /// A row for a wide control (a host, a path, a list): the label and

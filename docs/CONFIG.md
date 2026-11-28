@@ -103,7 +103,7 @@ anything a script writes.
 Session settings come in three layers, and each one overrides the one
 before:
 
-1. `defaults.toml`: the global settings (*Global settings* in the app).
+1. `defaults.toml`: the global settings (*Settings* › *Session defaults* in the app).
 2. Each `folder.toml` from `sessions/` down to the session's folder.
 3. The session's own file.
 
@@ -443,13 +443,13 @@ triple_click_newline = false
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `check_for_updates` | `true` or `false` | `true` | Look for a newer release on GitHub when PrzmTerm starts. |
-| `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings*). `system` follows the computer's mode. |
+| `check_for_updates` | `true` or `false` | `true` | Look for a newer release on GitHub when PrzmTerm starts (*Settings* › *General*). |
+| `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
-| `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Diagnostics* › *Detailed log*). |
+| `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
 | `closed_folders` | list of folder paths | `[]` | Folders of the session list left closed, by their path from the sessions folder (`"Data Center/Network"`); kept as they are opened and closed. |
 
-`[mouse]`, what the mouse does in the terminal (*Settings*). All off
+`[mouse]`, what the mouse does in the terminal (*Settings* › *Mouse*). All off
 unless chosen:
 
 | Key | Type | Default | Meaning |

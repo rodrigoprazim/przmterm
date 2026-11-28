@@ -112,7 +112,8 @@ impl KeywordEditor {
         }
     }
 
-    fn dirty(&self) -> bool {
+    /// The set being edited has changes not saved yet.
+    pub fn dirty(&self) -> bool {
         if self.creating {
             // A new set matters once it has a rule.
             return self
