@@ -7,8 +7,30 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Menus: *File*, *Edit*, *View*, *Session*, *Tools* and *Help*, with each
+  command's keyboard shortcut beside it, in the window's top bar on Windows
+  and Linux (on the row of Quick connect) and in the menu bar on macOS.
+  *Edit* also copies, pastes and selects all in the terminal.
+- **● REC** on a tab whose session is logged, with the file in its tooltip.
+- Tabs show *reconnecting* (arrows, amber) while an automatic reconnect is
+  waiting.
+
 ### Changed
 
+- Logging is on by default: every connection is logged unless *Log to
+  file* is turned off (`[log] enabled = false`).
+- The status bar starts with where the pane is connected: its state,
+  `user@host:port` in monospace and the protocol; then the size, the zoom
+  and the legacy badge. The version is no longer there (it is in About; a
+  newer release still shows). The log button says **REC** and the file's
+  name while logging, *Not logging* otherwise.
+- The tab's menu in groups (the connection, the tab, scripts and files,
+  panes and windows, closing), with shortcuts beside the entries.
+- The **+** above the sessions keeps New session, New folder and the
+  SecureCRT imports; the app's other windows are in the menus.
+- The keyword rules' colour column says *Background* in full.
 - One *Settings* window for PrzmTerm's own settings (*General*,
   *Appearance*, *Mouse*) and the session defaults (the global settings);
   the gear above the sessions opens it at the session defaults. Update

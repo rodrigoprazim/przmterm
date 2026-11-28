@@ -22,6 +22,7 @@ mod keymap;
 mod keywords;
 mod launcher;
 mod marks;
+mod menubar;
 mod openpgp;
 mod pane;
 mod problems;
@@ -227,6 +228,8 @@ enum Status {
     Done,
     /// The connection ended: an unplugged plug, red.
     Disconnected,
+    /// Ended, and reconnecting on its own: arrows going round, amber.
+    Reconnecting,
     /// A highlight set to alert turned up in a tab not looked at: a
     /// marker, in the highlight's colour.
     Alert([u8; 3]),
@@ -239,7 +242,9 @@ impl Status {
     /// The status of a pane, `None` for one without a connection.
     fn of(pane: &Pane) -> Option<Status> {
         pane.origin.as_ref()?;
-        Some(if pane.transport.is_closed() {
+        Some(if pane.transport.is_closed() && pane.retry().is_some() {
+            Status::Reconnecting
+        } else if pane.transport.is_closed() {
             Status::Disconnected
         } else if let Some(color) = pane.alert {
             Status::Alert(color)
@@ -256,10 +261,11 @@ impl Status {
     fn of_tab(tab: &Tab) -> Option<Status> {
         let rank = |s: &Status| match s {
             Status::Disconnected => 0,
-            Status::Alert(_) => 1,
-            Status::Done => 2,
-            Status::Busy => 3,
-            Status::Connected => 4,
+            Status::Reconnecting => 1,
+            Status::Alert(_) => 2,
+            Status::Done => 3,
+            Status::Busy => 4,
+            Status::Connected => 5,
         };
         tab.panes.iter().filter_map(Status::of).min_by_key(rank)
     }
@@ -270,6 +276,7 @@ impl Status {
             Status::Busy => icons::Icon::Busy,
             Status::Done => icons::Icon::Done,
             Status::Disconnected => icons::Icon::Disconnected,
+            Status::Reconnecting => icons::Icon::Reload,
             Status::Alert(_) => icons::Icon::Highlight,
         }
     }
@@ -280,6 +287,7 @@ impl Status {
             Status::Busy => "Connected, new output coming in",
             Status::Done => "Connected, new output (it stopped)",
             Status::Disconnected => "Disconnected",
+            Status::Reconnecting => "Disconnected, reconnecting",
             Status::Alert(_) => "Connected, a highlighted text turned up",
         }
     }
@@ -287,6 +295,7 @@ impl Status {
     fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
         let color = match self {
             Status::Alert(c) => view::rgb(c),
+            Status::Reconnecting => theme::p().warning,
             _ => status_color(self != Status::Disconnected),
         };
         icons::draw(painter, self.icon(), rect, color);
@@ -346,7 +355,7 @@ fn tab_widget(
     ui: &mut egui::Ui,
     title: &str,
     active: bool,
-    locked: bool,
+    (locked, recording): (bool, bool),
     status: Option<Status>,
     group: Option<egui::Color32>,
     ink: view::Ink,
@@ -364,7 +373,16 @@ fn tab_widget(
     let (pad, close_w, height) = (12.0, 22.0, 32.0);
     let lock_w = if locked { 18.0 } else { 0.0 };
     let dot_w = if status.is_some() { 18.0 } else { 0.0 };
-    let width = pad + lock_w + dot_w + galley.size().x + 6.0 + close_w + 6.0;
+    // ● REC after the title while the tab's session is logged.
+    let rec = recording.then(|| {
+        ui.painter().layout_no_wrap(
+            "● REC".to_string(),
+            egui::FontId::new(theme::TEXT_SMALL, theme::semibold()),
+            theme::p().danger,
+        )
+    });
+    let rec_w = rec.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+    let width = pad + lock_w + dot_w + galley.size().x + rec_w + 6.0 + close_w + 6.0;
     // Dragged, a tab moves to another place in the bar.
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
@@ -415,11 +433,16 @@ fn tab_widget(
             status.draw(painter, icon);
             x += dot_w;
         }
+        let title_w = galley.size().x;
         painter.galley(
             egui::pos2(x, rect.center().y - galley.size().y / 2.0),
             galley,
             text_color,
         );
+        if let Some(rec) = rec {
+            let at = egui::pos2(x + title_w + 8.0, rect.center().y - rec.size().y / 2.0);
+            painter.galley(at, rec, theme::p().danger);
+        }
         if active || hovered {
             if close.hovered() {
                 painter.rect_filled(close_rect, 4, theme::p().bg_pressed);
@@ -489,6 +512,34 @@ fn pane_target(pane: &Pane) -> Option<String> {
         }
         przmterm_session::Target::Serial(line) => Some(format!("Serial {line}")),
         przmterm_session::Target::Local => None,
+    }
+}
+
+/// The protocol and where a pane is connected, for the status bar:
+/// `admin@10.0.0.1:22`, `/dev/ttyUSB0 9600 8N1`; a pane with no session
+/// shows its label.
+fn status_target(pane: &Pane) -> (Option<&'static str>, String) {
+    let Some(session) = pane.origin.as_ref() else {
+        return (None, pane.label.clone());
+    };
+    match &session.target {
+        przmterm_session::Target::Network {
+            host,
+            port,
+            username,
+        } => {
+            let user = username
+                .as_ref()
+                .map(|u| format!("{u}@"))
+                .unwrap_or_default();
+            let protocol = match session.protocol {
+                przmterm_core::Protocol::Telnet => "Telnet",
+                _ => "SSH",
+            };
+            (Some(protocol), format!("{user}{host}:{port}"))
+        }
+        przmterm_session::Target::Serial(line) => (Some("Serial"), line.to_string()),
+        przmterm_session::Target::Local => (Some("Shell"), pane.label.clone()),
     }
 }
 
@@ -748,6 +799,10 @@ enum Action {
     /// Opens the session editor, where the log file is set.
     LogSettings,
     SendBreak,
+    /// Edit › Copy, Paste, Select All in the active pane.
+    Copy,
+    Paste,
+    SelectAll,
     /// A tab's terminal back to its defaults (*Reset terminal*): one pane,
     /// or all of the tab's (from the tab's menu).
     ResetTerminal(usize, Option<usize>),
@@ -1845,6 +1900,202 @@ impl PrzmApp {
     }
 
     /// The tabs of the current window, in order.
+    /// The New folder dialog, for a folder at the top level.
+    fn new_folder(&mut self) {
+        self.name_dialog = Some(NameDialog {
+            title: "New folder",
+            dir: self.sessions.root.dir.clone(),
+            rename: false,
+            value: String::new(),
+            error: None,
+            color: None,
+        });
+    }
+
+    /// A menu entry's text: some say what they would do now.
+    fn menu_label(&self, id: &str, label: &'static str) -> String {
+        let pane = self.tab().pane();
+        match id {
+            "toggle_log" if pane.log.is_some() => "Stop Logging".into(),
+            "toggle_sessions" if self.sessions_hidden => "Show Session List".into(),
+            "toggle_sessions" => "Hide Session List".into(),
+            "toggle_buttons" if self.buttons.visible => "Hide Button Bar".into(),
+            "toggle_buttons" => "Show Button Bar".into(),
+            "act-broadcast" if self.broadcast => "Stop Sending to All Sessions".into(),
+            "act-session-settings"
+                if pane
+                    .origin
+                    .as_ref()
+                    .is_some_and(|s| s.path.as_os_str().is_empty()) =>
+            {
+                "Save Session".into()
+            }
+            _ => label.into(),
+        }
+    }
+
+    /// Whether a menu entry can be used now.
+    fn menu_enabled(&self, id: &str) -> bool {
+        let tab = self.tab();
+        let pane = tab.pane();
+        let session = pane.origin.is_some();
+        let live = session && !pane.transport.is_closed();
+        let ssh_live = live
+            && pane
+                .origin
+                .as_ref()
+                .is_some_and(|s| s.protocol == przmterm_core::Protocol::Ssh);
+        let has_log = pane.log_path.as_ref().is_some_and(|p| p.is_file());
+        match id {
+            "act-new-session"
+            | "act-new-folder"
+            | "act-import"
+            | "act-import-folder"
+            | "act-restore"
+            | "act-backup"
+            | "act-show-settings-folder" => self.config_dir.is_some(),
+            "reconnect" => tab
+                .panes
+                .iter()
+                .any(|p| p.origin.is_some() && p.transport.is_closed()),
+            "disconnect" => tab.connected() > 0,
+            "clone_session" | "act-session-settings" => session,
+            "act-open-log" | "act-reveal-log" => has_log,
+            "act-log-settings" => pane.origin.as_ref().is_some_and(|s| s.path.is_file()),
+            "open_sftp" | "open_scp" => ssh_live,
+            "send_files" | "receive_files" => live && pane.transfer().is_none(),
+            "send_break" => pane.view.offer_break && !pane.transport.is_closed(),
+            "act-separate-pane" | "separate_panes" | "act-broadcast" => tab.panes.len() > 1,
+            "stop_script" => pane.script_name().is_some(),
+            "zoom_reset" => pane.view.zoom_base.is_some(),
+            _ => true,
+        }
+    }
+
+    /// Does what a menu entry (`menubar::MENUS`, or the macOS menu bar) is
+    /// for.
+    fn menu_pick(&mut self, ctx: &egui::Context, id: &str, actions: &mut Vec<Action>) {
+        if let Some(command) = appmenu::AppCommand::from_id(id) {
+            self.app_command(ctx, command);
+            return;
+        }
+        let t = self.active_tab;
+        let action = match id {
+            "act-new-session" => {
+                self.editor = Some(Editor::new_session(&[]));
+                None
+            }
+            "act-new-folder" => {
+                self.new_folder();
+                None
+            }
+            "act-import" => {
+                self.pick_securecrt(false);
+                None
+            }
+            "act-import-folder" => {
+                self.pick_securecrt(true);
+                None
+            }
+            "act-restore" => {
+                self.open_bundle();
+                None
+            }
+            "act-backup" => {
+                self.back_up();
+                None
+            }
+            "act-show-settings-folder" => {
+                if let Some(dir) = &self.config_dir
+                    && let Err(e) = desktop::reveal(dir)
+                {
+                    self.notice = Some(format!("Cannot show it: {e}"));
+                }
+                None
+            }
+            "act-copy" => Some(Action::Copy),
+            "act-paste" => Some(Action::Paste),
+            "act-select-all" => Some(Action::SelectAll),
+            "act-separate-pane" => Some(Action::SeparatePane),
+            "act-session-settings" => Some(Action::SessionOptions(t)),
+            "act-log-to" => Some(Action::LogTo),
+            "act-save-history" => Some(Action::SaveHistory),
+            "act-open-log" => Some(Action::OpenLog),
+            "act-reveal-log" => Some(Action::RevealLog),
+            "act-log-settings" => Some(Action::LogSettings),
+            "act-broadcast" => Some(Action::ToggleBroadcast),
+            "act-font" => Some(Action::FontTab(t)),
+            other => self.command_action(other),
+        };
+        actions.extend(action);
+    }
+
+    /// The menu bar in the window (Windows and Linux; macOS has its own).
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    fn menu_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let mut picked = None;
+        // A menu bar takes the whole row: given only the room its titles
+        // need, Quick connect and the rest follow on the same row.
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let pad = ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x;
+        let width: f32 = menubar::MENUS
+            .iter()
+            .map(|(title, _)| {
+                ui.fonts_mut(|f| {
+                    f.layout_no_wrap(title.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
+                        .size()
+                        .x
+                }) + pad
+            })
+            .sum();
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, ui.spacing().interact_size.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
+                    for (title, entries) in menubar::MENUS {
+                        ui.menu_button(*title, |ui| {
+                            theme::menu(ui);
+                            self.menu_entries(ui, entries, &mut picked);
+                        });
+                    }
+                });
+            },
+        );
+        if let Some(id) = picked {
+            self.menu_pick(&ui.ctx().clone(), id, actions);
+        }
+    }
+
+    fn menu_entries(
+        &self,
+        ui: &mut egui::Ui,
+        entries: &'static [menubar::Entry],
+        picked: &mut Option<&'static str>,
+    ) {
+        for entry in entries {
+            match entry {
+                menubar::Entry::Separator => {
+                    ui.separator();
+                }
+                menubar::Entry::Item(id, label) => {
+                    let keys = self.shortcuts.label_for(id).unwrap_or_default();
+                    let button = egui::Button::new(self.menu_label(id, label)).shortcut_text(keys);
+                    if ui.add_enabled(self.menu_enabled(id), button).clicked() {
+                        *picked = Some(id);
+                        ui.close();
+                    }
+                }
+                menubar::Entry::Sub(title, inner) => {
+                    ui.menu_button(*title, |ui| {
+                        theme::menu(ui);
+                        self.menu_entries(ui, inner, picked);
+                    });
+                }
+            }
+        }
+    }
+
     fn window_tabs(&self) -> Vec<usize> {
         (0..self.tabs.len())
             .filter(|&i| self.tabs[i].window == self.cur_window)
@@ -2346,6 +2597,23 @@ impl PrzmApp {
                 }
                 self.run_queues(ctx);
             }
+            Action::Copy => {
+                let pane = self.tab().pane();
+                if !pane.view.copy_selection(ctx, &pane.term) {
+                    self.notice = Some("Nothing selected to copy.".into());
+                }
+            }
+            Action::Paste => {
+                let pane = self.tab_mut().pane_mut();
+                let bytes = pane.view.paste_clipboard(&pane.term);
+                if !bytes.is_empty() && !pane.transport.is_closed() {
+                    pane.send(&bytes);
+                }
+            }
+            Action::SelectAll => {
+                let pane = self.tab_mut().pane_mut();
+                pane.view.select_all(&pane.term);
+            }
             Action::SendBreak => {
                 let pane = self.tab_mut().pane_mut();
                 if pane.view.offer_break && !pane.transport.is_closed() {
@@ -2599,6 +2867,50 @@ impl PrzmApp {
 
     /// Window-level shortcuts (the keymap), taken before the terminal sees
     /// the keys.
+    /// What the keyboard command `id` (see `keymap::COMMANDS`) does now,
+    /// for its shortcut and the menus.
+    fn command_action(&self, id: &str) -> Option<Action> {
+        let t = self.active_tab;
+        // Next and previous go round the tabs of this window.
+        let mine = self.window_tabs();
+        let at = mine.iter().position(|&i| i == t).unwrap_or(0);
+        let step = |by: usize| mine[(at + by) % mine.len()];
+        let n = mine.len().max(1);
+        Some(match id {
+            "new_tab" => Action::NewTab,
+            "new_shell_tab" => Action::NewShellTab,
+            "close_pane" => Action::RequestClosePane,
+            "close_tab" => Action::RequestClose(vec![t]),
+            "next_tab" => Action::SelectTab(step(1)),
+            "previous_tab" => Action::SelectTab(step(n - 1)),
+            "split_grid" => Action::Split(Layout::Grid),
+            "split_columns" => Action::Split(Layout::Columns),
+            "split_rows" => Action::Split(Layout::Rows),
+            "separate_panes" => Action::SeparateAll(t),
+            "clone_session" => Action::CloneTab(t),
+            "reconnect" => Action::ReconnectTab(t),
+            "disconnect" => Action::DisconnectTab(t),
+            "send_break" => Action::SendBreak,
+            "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
+            "toggle_sessions" => Action::ToggleSessions,
+            "zoom_in" => Action::Zoom(1.0),
+            "zoom_out" => Action::Zoom(-1.0),
+            "zoom_reset" => Action::ZoomReset,
+            "find" => Action::Find(String::new()),
+            "highlights" => Action::Highlight(self.tabs[t].active, String::new()),
+            "toggle_buttons" => Action::ToggleButtons,
+            "toggle_log" => Action::ToggleLog,
+            "run_script" => Action::RunScript(t),
+            "stop_script" => Action::StopScript(t),
+            "script_guide" => Action::ScriptGuide,
+            "open_sftp" => Action::OpenSftp(t),
+            "open_scp" => Action::OpenScp(t),
+            "send_files" => Action::TransferDialog(t, true),
+            "receive_files" => Action::TransferDialog(t, false),
+            _ => return None,
+        })
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         // Recording a new shortcut, or typing in a dialog: keys are not
         // shortcuts then.
@@ -2606,48 +2918,10 @@ impl PrzmApp {
             return None;
         }
         let binding = self.shortcuts.take(ctx)?;
-        let t = self.active_tab;
-        // Next and previous go round the tabs of this window.
-        let mine = self.window_tabs();
-        let at = mine.iter().position(|&i| i == t).unwrap_or(0);
-        let step = |by: usize| mine[(at + by) % mine.len()];
-        let n = mine.len().max(1);
         use przmterm_session::keymap::Does;
         let binding_guard = binding.only_when.trim().to_string();
         Some(match binding.does().ok()? {
-            Does::Command(id) => match id {
-                "new_tab" => Action::NewTab,
-                "new_shell_tab" => Action::NewShellTab,
-                "close_pane" => Action::RequestClosePane,
-                "close_tab" => Action::RequestClose(vec![t]),
-                "next_tab" => Action::SelectTab(step(1)),
-                "previous_tab" => Action::SelectTab(step(n - 1)),
-                "split_grid" => Action::Split(Layout::Grid),
-                "split_columns" => Action::Split(Layout::Columns),
-                "split_rows" => Action::Split(Layout::Rows),
-                "separate_panes" => Action::SeparateAll(t),
-                "clone_session" => Action::CloneTab(t),
-                "reconnect" => Action::ReconnectTab(t),
-                "disconnect" => Action::DisconnectTab(t),
-                "send_break" => Action::SendBreak,
-                "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
-                "toggle_sessions" => Action::ToggleSessions,
-                "zoom_in" => Action::Zoom(1.0),
-                "zoom_out" => Action::Zoom(-1.0),
-                "zoom_reset" => Action::ZoomReset,
-                "find" => Action::Find(String::new()),
-                "highlights" => Action::Highlight(self.tabs[t].active, String::new()),
-                "toggle_buttons" => Action::ToggleButtons,
-                "toggle_log" => Action::ToggleLog,
-                "run_script" => Action::RunScript(t),
-                "stop_script" => Action::StopScript(t),
-                "script_guide" => Action::ScriptGuide,
-                "open_sftp" => Action::OpenSftp(t),
-                "open_scp" => Action::OpenScp(t),
-                "send_files" => Action::TransferDialog(t, true),
-                "receive_files" => Action::TransferDialog(t, false),
-                _ => return None,
-            },
+            Does::Command(id) => self.command_action(id)?,
             Does::Send(text) => Action::Macro(buttonbar::Press {
                 chunks: przmterm_session::buttons::parse_send(text),
                 script: None,
@@ -2679,34 +2953,31 @@ impl PrzmApp {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned());
         let logging = pane.log.is_some();
-        // Shaped like the other status bar buttons: filled green while
-        // logging, red while not, with an icon that keeps the state readable
-        // without colour (a file being written, or a plain one).
-        let green = theme::p().success_fill;
-        let red = theme::p().danger_fill;
-        let (text, fill, icon, icon_color) = if logging {
-            (
-                format!("Log  {}", short_name(name.as_deref().unwrap_or(""))),
-                green,
+        // Shaped like the other status bar buttons: REC on red with the
+        // file while logging, a plain button saying so while not, each with
+        // an icon that keeps the state readable without colour (a file being
+        // written, or a plain one).
+        let pal = theme::p();
+        let rec = pal.danger_text;
+        let response = if logging {
+            icons::icon_text_button(
+                ui,
                 icons::Icon::Logging,
-                theme::p().on_primary,
+                pal.on_primary,
+                &format!("REC  {}", short_name(name.as_deref().unwrap_or(""))),
+                Some(pal.danger_fill),
+                Some(pal.on_primary),
             )
         } else {
-            (
-                "Log".to_string(),
-                red,
+            icons::icon_text_button(
+                ui,
                 icons::Icon::NotLogging,
-                theme::p().on_primary.gamma_multiply(0.67),
+                pal.warning,
+                "Not logging",
+                None,
+                None,
             )
-        };
-        let response = icons::icon_text_button(
-            ui,
-            icon,
-            icon_color,
-            &text,
-            Some(fill),
-            Some(theme::p().on_primary),
-        )
+        }
         .on_hover_text(match (&name, logging) {
             (Some(name), true) => format!(
                 "Logging to {name}{}.\nClick to stop{}; right-click for more.",
@@ -2729,7 +3000,7 @@ impl PrzmApp {
             crate::theme::menu(ui);
             match (&name, logging) {
                 (Some(name), true) => {
-                    ui.label(egui::RichText::new(format!("● {name}")).color(green))
+                    ui.label(egui::RichText::new(format!("● REC {name}")).color(rec))
                 }
                 (Some(name), false) => ui.weak(format!("Last log: {name}")),
                 (None, _) => ui.weak("Not logging"),
@@ -3738,11 +4009,24 @@ impl PrzmApp {
                     .group
                     .and_then(|g| self.groups.iter().find(|x| x.id == g))
                     .map(|g| g.color);
+                // Logged: ● REC on the tab, the file in its tooltip.
+                let logs: Vec<String> = tab
+                    .panes
+                    .iter()
+                    .filter(|p| p.log.is_some())
+                    .filter_map(|p| p.log_path.as_ref())
+                    .map(|p| p.display().to_string())
+                    .collect();
+                let hover = if logs.is_empty() {
+                    hover
+                } else {
+                    format!("{hover}\nLogging to {}", logs.join(", "))
+                };
                 let (tab_button, close) = tab_widget(
                     ui,
                     &title,
                     i == self.active_tab,
-                    tab.lock.is_some(),
+                    (tab.lock.is_some(), !logs.is_empty()),
                     status,
                     color,
                     tab.pane().view.ink(),
@@ -3772,8 +4056,8 @@ impl PrzmApp {
                         &self.tabs,
                         &self.groups,
                         i,
-                        self.active_tab,
-                        self.broadcast,
+                        (self.active_tab, self.broadcast),
+                        &|id| self.shortcuts.label_for(id).unwrap_or_default(),
                         actions,
                     );
                 });
@@ -5258,8 +5542,8 @@ fn tab_menu(
     tabs: &[Tab],
     groups: &[Group],
     i: usize,
-    active: usize,
-    broadcast: bool,
+    (active, broadcast): (usize, bool),
+    keys: &dyn Fn(&str) -> String,
     actions: &mut Vec<Action>,
 ) {
     let tab = &tabs[i];
@@ -5268,118 +5552,41 @@ fn tab_menu(
         .panes
         .iter()
         .any(|p| p.origin.is_some() && p.transport.is_closed());
-    let mut item = |ui: &mut egui::Ui, enabled: bool, text: &str, action: Action| {
-        if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
+    // An entry, with the keys of its keyboard command when it has one.
+    let mut item = |ui: &mut egui::Ui, enabled: bool, text: &str, key: &str, action: Action| {
+        let button = egui::Button::new(text).shortcut_text(if key.is_empty() {
+            String::new()
+        } else {
+            keys(key)
+        });
+        if ui.add_enabled(enabled, button).clicked() {
             actions.push(action);
             ui.close();
         }
     };
-    item(ui, true, "Rename", Action::RenameTab(i));
+
+    // The connection.
     item(
         ui,
-        tab.name.is_some(),
-        "Reset Name",
-        Action::ResetTabName(i),
+        any_closed,
+        "Reconnect",
+        "reconnect",
+        Action::ReconnectTab(i),
     );
-    item(ui, any_closed, "Reconnect", Action::ReconnectTab(i));
     item(
         ui,
         tab.connected() > 0,
         "Disconnect",
+        "disconnect",
         Action::DisconnectTab(i),
     );
-    // Also here: with the right button pasting, the terminal has no menu.
-    item(ui, true, "Reset Terminal", Action::ResetTerminal(i, None));
-    ui.separator();
-    item(ui, true, "Close", Action::RequestClose(vec![i]));
-    // The other tabs are those of the same window.
-    let window = tab.window;
-    let same: Vec<usize> = (0..tabs.len())
-        .filter(|&n| tabs[n].window == window)
-        .collect();
-    let disconnected: Vec<usize> = same
-        .iter()
-        .copied()
-        .filter(|&n| {
-            let t = &tabs[n];
-            t.panes.iter().any(|p| p.origin.is_some()) && t.connected() == 0
-        })
-        .collect();
     item(
         ui,
-        !disconnected.is_empty(),
-        "Close Disconnected Tabs",
-        Action::RequestClose(disconnected),
+        has_session,
+        "Clone Session",
+        "clone_session",
+        Action::CloneTab(i),
     );
-    let others: Vec<usize> = same.iter().copied().filter(|&n| n != i).collect();
-    item(
-        ui,
-        !others.is_empty(),
-        "Close Other Tabs",
-        Action::RequestClose(others),
-    );
-    let right: Vec<usize> = same.iter().copied().filter(|&n| n > i).collect();
-    item(
-        ui,
-        !right.is_empty(),
-        "Close Tabs to the Right",
-        Action::RequestClose(right),
-    );
-    item(
-        ui,
-        true,
-        "Close All Tabs",
-        Action::RequestClose(same.clone()),
-    );
-    ui.separator();
-    // Groups: those of this window.
-    ui.menu_button("Group", |ui| {
-        crate::theme::menu(ui);
-        item(ui, true, "New Group", Action::NewGroup(vec![i]));
-        for g in groups {
-            let here = same.iter().any(|&n| tabs[n].group == Some(g.id));
-            if here && tab.group != Some(g.id) {
-                item(
-                    ui,
-                    true,
-                    &format!("Add to {}", g.name),
-                    Action::SetGroup(i, Some(g.id)),
-                );
-            }
-        }
-        item(
-            ui,
-            tab.group.is_some(),
-            "Remove from Group",
-            Action::SetGroup(i, None),
-        );
-    });
-    ui.menu_button("Window", |ui| {
-        crate::theme::menu(ui);
-        item(
-            ui,
-            same.len() > 1 || window != 0,
-            "Move to New Window",
-            Action::NewWindow(i, false),
-        );
-        item(ui, true, "Clone to New Window", Action::NewWindow(i, true));
-        item(
-            ui,
-            window != 0,
-            "Move to Main Window",
-            Action::ToMainWindow(i),
-        );
-    });
-    item(ui, tab.lock.is_none(), "Lock", Action::LockTab(i));
-    ui.separator();
-    item(ui, has_session, "Clone Session", Action::CloneTab(i));
-    item(
-        ui,
-        tab.panes.len() > 1,
-        "Separate Panes into Tabs",
-        Action::SeparateAll(i),
-    );
-    ui.separator();
     let quick = tab
         .pane()
         .origin
@@ -5393,21 +5600,50 @@ fn tab_menu(
         } else {
             "Session Settings"
         },
+        "",
         Action::SessionOptions(i),
     );
-    item(ui, true, "Font, Colors and Cursor", Action::FontTab(i));
     ui.separator();
+
+    // The tab itself.
+    item(ui, true, "Rename", "", Action::RenameTab(i));
+    item(
+        ui,
+        tab.name.is_some(),
+        "Reset Name",
+        "",
+        Action::ResetTabName(i),
+    );
+    item(ui, tab.lock.is_none(), "Lock", "", Action::LockTab(i));
+    item(ui, true, "Font, Colors and Cursor", "", Action::FontTab(i));
+    // Also here: with the right button pasting, the terminal has no menu.
+    item(
+        ui,
+        true,
+        "Reset Terminal",
+        "reset_terminal",
+        Action::ResetTerminal(i, None),
+    );
+    ui.separator();
+
+    // Scripts and files.
     match tab.pane().script_name() {
         Some(name) => item(
             ui,
             true,
             &format!("Stop Script {name}"),
+            "stop_script",
             Action::StopScript(i),
         ),
-        None => item(ui, true, "Run Script", Action::RunScript(i)),
+        None => item(ui, true, "Run Script", "run_script", Action::RunScript(i)),
     }
-    item(ui, true, "Script Guide", Action::ScriptGuide);
-    ui.separator();
+    item(
+        ui,
+        true,
+        "Script Guide",
+        "script_guide",
+        Action::ScriptGuide,
+    );
     let ssh_live = tab
         .pane()
         .origin
@@ -5424,9 +5660,34 @@ fn tab_menu(
         Some(false) => actions.push(Action::OpenSftp(i)),
         None => {}
     }
-
     ui.separator();
+
+    // Panes, groups and windows. The other tabs are those of the same
+    // window.
+    let window = tab.window;
+    let same: Vec<usize> = (0..tabs.len())
+        .filter(|&n| tabs[n].window == window)
+        .collect();
+    let mut item = |ui: &mut egui::Ui, enabled: bool, text: &str, key: &str, action: Action| {
+        let button = egui::Button::new(text).shortcut_text(if key.is_empty() {
+            String::new()
+        } else {
+            keys(key)
+        });
+        if ui.add_enabled(enabled, button).clicked() {
+            actions.push(action);
+            ui.close();
+        }
+    };
+    item(
+        ui,
+        tab.panes.len() > 1,
+        "Separate Panes into Tabs",
+        "separate_panes",
+        Action::SeparateAll(i),
+    );
     // Typing into every pane of this tab: only for split tabs.
+    let mut send_to_tab = false;
     let split = tab.panes.len() > 1;
     let on = broadcast && i == active;
     if ui
@@ -5437,11 +5698,109 @@ fn tab_menu(
         .on_disabled_hover_text("Split the tab first (the split icons at the top right)")
         .clicked()
     {
+        send_to_tab = true;
+        ui.close();
+    }
+    ui.menu_button("Group", |ui| {
+        crate::theme::menu(ui);
+        item(ui, true, "New Group", "", Action::NewGroup(vec![i]));
+        for g in groups {
+            let here = same.iter().any(|&n| tabs[n].group == Some(g.id));
+            if here && tab.group != Some(g.id) {
+                item(
+                    ui,
+                    true,
+                    &format!("Add to {}", g.name),
+                    "",
+                    Action::SetGroup(i, Some(g.id)),
+                );
+            }
+        }
+        item(
+            ui,
+            tab.group.is_some(),
+            "Remove from Group",
+            "",
+            Action::SetGroup(i, None),
+        );
+    });
+    ui.menu_button("Window", |ui| {
+        crate::theme::menu(ui);
+        item(
+            ui,
+            same.len() > 1 || window != 0,
+            "Move to New Window",
+            "",
+            Action::NewWindow(i, false),
+        );
+        item(
+            ui,
+            true,
+            "Clone to New Window",
+            "",
+            Action::NewWindow(i, true),
+        );
+        item(
+            ui,
+            window != 0,
+            "Move to Main Window",
+            "",
+            Action::ToMainWindow(i),
+        );
+    });
+    ui.separator();
+
+    // Closing.
+    let disconnected: Vec<usize> = same
+        .iter()
+        .copied()
+        .filter(|&n| {
+            let t = &tabs[n];
+            t.panes.iter().any(|p| p.origin.is_some()) && t.connected() == 0
+        })
+        .collect();
+    let others: Vec<usize> = same.iter().copied().filter(|&n| n != i).collect();
+    let right: Vec<usize> = same.iter().copied().filter(|&n| n > i).collect();
+    item(
+        ui,
+        true,
+        "Close",
+        "close_tab",
+        Action::RequestClose(vec![i]),
+    );
+    item(
+        ui,
+        !others.is_empty(),
+        "Close Other Tabs",
+        "",
+        Action::RequestClose(others),
+    );
+    item(
+        ui,
+        !right.is_empty(),
+        "Close Tabs to the Right",
+        "",
+        Action::RequestClose(right),
+    );
+    item(
+        ui,
+        !disconnected.is_empty(),
+        "Close Disconnected Tabs",
+        "",
+        Action::RequestClose(disconnected),
+    );
+    item(
+        ui,
+        true,
+        "Close All Tabs",
+        "",
+        Action::RequestClose(same.clone()),
+    );
+    if send_to_tab {
         if i != active {
             actions.push(Action::SelectTab(i));
         }
         actions.push(Action::ToggleBroadcast);
-        ui.close();
     }
 }
 
@@ -5905,10 +6264,10 @@ impl eframe::App for PrzmApp {
         }
         theme::sync(&ctx);
         self.title_bar.follow(&ctx, frame);
-        for command in appmenu::take() {
-            self.app_command(&ctx, command);
-        }
         let mut actions: Vec<Action> = Vec::new();
+        for id in appmenu::take() {
+            self.menu_pick(&ctx, &id, &mut actions);
+        }
         // Closing the window (or ⌘Q) with sessions open asks first.
         if ctx.input(|i| i.viewport().close_requested())
             && !self.quitting
@@ -5944,6 +6303,11 @@ impl eframe::App for PrzmApp {
 
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                // The menus, on the same row (macOS has them in its menu bar).
+                if !cfg!(target_os = "macos") {
+                    self.menu_bar(ui, &mut actions);
+                    ui.separator();
+                }
                 ui.label("Quick connect");
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut self.quick_connect)
@@ -6102,7 +6466,46 @@ impl eframe::App for PrzmApp {
             ui.horizontal(|ui| {
                 let pane = self.tab().pane();
                 let s = pane.term.screen();
-                ui.label(format!("PrzmTerm {}", przmterm_core::VERSION));
+                // Where the pane is connected, first: its state, the target
+                // in monospace, the protocol.
+                if let Some(status) = Status::of(pane) {
+                    let (icon, response) =
+                        ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                    status.draw(ui.painter(), icon);
+                    response.on_hover_text(status.hint());
+                }
+                let (protocol, target) = status_target(pane);
+                ui.label(egui::RichText::new(short_name(&target)).monospace())
+                    .on_hover_text(format!("{target}\n{}", pane.label));
+                if let Some(protocol) = protocol {
+                    ui.label(
+                        egui::RichText::new(format!(" {protocol} "))
+                            .small()
+                            .color(theme::p().text_secondary)
+                            .background_color(theme::p().bg_input),
+                    );
+                }
+                if pane.transport.is_closed() && pane.origin.is_some() {
+                    ui.weak("(closed)");
+                }
+                ui.separator();
+                ui.label(format!("{}×{}", s.cols(), s.rows()))
+                    .on_hover_text("Columns × rows");
+                if let Some(base) = pane.view.zoom_base {
+                    let keys = self
+                        .shortcuts
+                        .label_for("zoom_reset")
+                        .map(|k| format!(" ({k})"))
+                        .unwrap_or_default();
+                    ui.separator();
+                    ui.label(format!("Zoom {} pt", pane.view.font_size));
+                    if icons::button(ui, icons::Icon::Reset, false)
+                        .on_hover_text(format!("Reset the zoom: back to {base} pt{keys}"))
+                        .clicked()
+                    {
+                        reset_zoom = true;
+                    }
+                }
                 // An update on its way says how far it got.
                 let progress = self.download.as_ref().and_then(|d| match d.stage() {
                     update::Stage::Fetching { done, total } => Some(format!(
@@ -6119,6 +6522,9 @@ impl eframe::App for PrzmApp {
                     }
                     _ => None,
                 });
+                if progress.is_some() || newer.is_some() {
+                    ui.separator();
+                }
                 if let Some(text) = progress {
                     if ui
                         .link(text)
@@ -6134,28 +6540,6 @@ impl eframe::App for PrzmApp {
                         .clicked()
                 {
                     open_update = true;
-                }
-                ui.separator();
-                ui.label(format!("{}×{}", s.cols(), s.rows()));
-                if let Some(base) = pane.view.zoom_base {
-                    let keys = self
-                        .shortcuts
-                        .label_for("zoom_reset")
-                        .map(|k| format!(" ({k})"))
-                        .unwrap_or_default();
-                    ui.separator();
-                    ui.label(format!("Zoom {} pt", pane.view.font_size));
-                    if icons::button(ui, icons::Icon::Reset, false)
-                        .on_hover_text(format!("Reset the zoom: back to {base} pt{keys}"))
-                        .clicked()
-                    {
-                        reset_zoom = true;
-                    }
-                }
-                ui.separator();
-                ui.label(&pane.label);
-                if pane.transport.is_closed() {
-                    ui.weak("(closed)");
                 }
                 let weak = pane.transport.weak_algorithms();
                 if !weak.is_empty() {
@@ -6319,7 +6703,6 @@ impl eframe::App for PrzmApp {
             .resizable(true)
             .default_size(220.0)
             .show_collapsible(ui, &mut sessions_open, |ui| {
-                let mut menu_command = None;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if icons::button(ui, icons::Icon::ChevronLeft, false)
@@ -6363,7 +6746,7 @@ impl eframe::App for PrzmApp {
                     }
                     if self.config_dir.is_some() {
                         let plus = icons::button(ui, icons::Icon::Plus, false)
-                            .on_hover_text("New session or folder, backup, vault, shortcuts…");
+                            .on_hover_text("New session or folder, or import from SecureCRT");
                         egui::Popup::menu(&plus).show(|ui| {
                             crate::theme::menu(ui);
                             if ui.button("New session").clicked() {
@@ -6371,75 +6754,7 @@ impl eframe::App for PrzmApp {
                                 ui.close();
                             }
                             if ui.button("New folder").clicked() {
-                                self.name_dialog = Some(NameDialog {
-                                    title: "New folder",
-                                    dir: self.sessions.root.dir.clone(),
-                                    rename: false,
-                                    value: String::new(),
-                                    error: None,
-                                    color: None,
-                                });
-                                ui.close();
-                            }
-                            ui.separator();
-                            if ui
-                                .button("Back up settings")
-                                .on_hover_text(
-                                    "Everything (sessions, folders, keywords, buttons, \
-                                     known hosts) in one file; passwords stay in the keychain",
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                                self.back_up();
-                            }
-                            if ui
-                                .button("Restore or import")
-                                .on_hover_text("A backup, or sessions someone exported")
-                                .clicked()
-                            {
-                                ui.close();
-                                self.open_bundle();
-                            }
-                            if ui
-                                .button("Settings folder")
-                                .on_hover_text(
-                                    "Where PrzmTerm keeps its settings: a synced folder \
-                                     shares them between computers",
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                                menu_command = Some(appmenu::AppCommand::SettingsFolder);
-                            }
-                            ui.separator();
-                            if ui
-                                .button("Password vault")
-                                .on_hover_text(
-                                    "User names, passwords and key passphrases in one \
-                                     encrypted file",
-                                )
-                                .clicked()
-                            {
-                                menu_command = Some(appmenu::AppCommand::Vault);
-                                ui.close();
-                            }
-                            if ui
-                                .button("Keyboard shortcuts")
-                                .on_hover_text(
-                                    "Choose the keys for commands, text, scripts and buttons",
-                                )
-                                .clicked()
-                            {
-                                menu_command = Some(appmenu::AppCommand::Shortcuts);
-                                ui.close();
-                            }
-                            if ui
-                                .button("Script guide")
-                                .on_hover_text("How to write scripts, with examples")
-                                .clicked()
-                            {
-                                menu_command = Some(appmenu::AppCommand::ScriptGuide);
+                                self.new_folder();
                                 ui.close();
                             }
                             ui.separator();
@@ -6465,33 +6780,9 @@ impl eframe::App for PrzmApp {
                                 ui.close();
                                 self.pick_securecrt(true);
                             }
-                            ui.separator();
-                            if ui
-                                .button("Settings")
-                                .on_hover_text("PrzmTerm's settings and the defaults of every session")
-                                .clicked()
-                            {
-                                menu_command = Some(appmenu::AppCommand::Appearance);
-                                ui.close();
-                            }
-                            if ui.button("Check for Updates").clicked() {
-                                menu_command = Some(appmenu::AppCommand::CheckUpdates);
-                                ui.close();
-                            }
-                            if ui.button("Diagnostics").clicked() {
-                                menu_command = Some(appmenu::AppCommand::Diagnostics);
-                                ui.close();
-                            }
-                            if ui.button("About PrzmTerm").clicked() {
-                                menu_command = Some(appmenu::AppCommand::About);
-                                ui.close();
-                            }
                         });
                     }
                 });
-                if let Some(command) = menu_command {
-                    self.app_command(ui.ctx(), command);
-                }
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut self.session_filter)
                         .hint_text("🔍 Name, host or IP")

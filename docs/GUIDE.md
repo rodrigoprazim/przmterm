@@ -25,8 +25,9 @@ How to use PrzmTerm, task by task. Two references go with it: the
 
 ## First steps
 
-The window has the **session list** on the left, the **tabs** on the right
-and the **status bar** at the bottom. **Quick connect** at the top takes
+The window has the **menus** and **Quick connect** at the top, the
+**session list** on the left, the **tabs** on the right and the **status
+bar** at the bottom. **Quick connect** takes
 `user@host:port` (also `telnet://host` and `serial://PORT@BAUD`), and a double
 click on a saved session opens it.
 
@@ -43,16 +44,26 @@ A session's or folder's *Description* (in its settings) shows when the
 pointer rests on it in the session list, and the search above the list finds
 it too.
 
-The **+** above the session list holds the app's windows: password vault,
-keyword sets, keyboard shortcuts, script guide, appearance, settings folder,
-backups and imports. On macOS they are also in the PrzmTerm menu, and
-*Help* has the script guide.
+The menus (in the window's top bar on Windows and Linux, in the menu bar on
+macOS) hold every command, with its keyboard shortcut beside it:
+
+| Menu | What is in it |
+| --- | --- |
+| File | New session, folder and tabs; import from SecureCRT; restore and back up; close |
+| Edit | Copy, paste, select all; find and highlights |
+| View | Session list, button bar, zoom, splitting, next and previous tab |
+| Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
+| Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
+| Help | Script guide, diagnostics, updates, the project's page, About |
+
+The **+** above the session list makes a session or a folder, or imports from
+SecureCRT.
 
 ## Sessions and folders
 
 A session is a file, and a folder of sessions is a directory, in the
 **settings folder**: `$PRZMTERM_HOME` when it is set, the folder chosen in
-**+** › *Settings folder* (see [Several computers](#several-computers)), or
+*Settings* › *General* › *Settings folder* (see [Several computers](#several-computers)), or
 by default:
 
 | OS | Directory |
@@ -87,7 +98,8 @@ terminal type) are used when it reconnects; the message after saving
 names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
-*Sessions*, or right-click a session for Edit, Duplicate and Delete. Right-click
+*Sessions* (or *File* › *New Session*), or right-click a session for
+*Session settings*, *Duplicate* and *Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
@@ -99,7 +111,7 @@ settings (written into each), so they connect as before.
 
 ### The settings windows
 
-**+** › *Settings* (⌘, on macOS) holds PrzmTerm's own settings (*General*:
+*Tools* › *Settings* (⌘, on macOS) holds PrzmTerm's own settings (*General*:
 updates, the settings folder, backup, the vault, shortcuts and the detailed
 log; *Appearance*; *Mouse*) and, under *Session defaults*, the global
 settings every session inherits. The gear above the sessions opens it at
@@ -202,7 +214,7 @@ changes, PrzmTerm refuses to connect and shows the old and new fingerprints.
 
 ## Passwords: keychain and vault
 
-**+** next to *Sessions* › *Password vault* creates an encrypted vault of
+*Tools* › *Password Vault* creates an encrypted vault of
 user names, passwords and key passphrases, opened with a master password
 (it cannot be recovered, so keep it safe). Give a session or a whole folder
 an entry under *Vault entry* in its settings: its user name replaces the
@@ -297,7 +309,7 @@ display's cookie from `xauth`; the server only ever sees a random stand-in.
 | Reset the zoom | Ctrl+0, or ⟲ in the status bar | ⌘0, or ⟲ |
 | Find in the session | Ctrl+Shift+F, or the magnifier in the status bar | ⌘F |
 | Session defaults (the global settings) | the gear above the sessions | same |
-| Settings (PrzmTerm's and the session defaults) | **+** › *Settings* | ⌘, |
+| Settings (PrzmTerm's and the session defaults) | *Tools* › *Settings* | ⌘, |
 
 Zooming changes the font of the pane under the pointer (the keys: the
 active pane), a point at a time, and is not saved. While a pane is zoomed,
@@ -349,11 +361,9 @@ colours, the cursor (block, underline or bar), its colour and whether it blinks;
 follows the system's mode, as soon as it is chosen (*Cancel* takes it back).
 The terminal keeps its own colours whichever is chosen.
 
-On macOS the PrzmTerm menu in the menu bar has *About PrzmTerm*, *Settings*
-(PrzmTerm's own) and the other app windows (shortcuts, vault, settings
-folder), without icons,
-and *Help* has the script guide and the project's page. Elsewhere they are in
-the **+** menu above the sessions.
+On macOS the PrzmTerm menu in the menu bar also has *About PrzmTerm*,
+*Settings* and the other app windows (shortcuts, vault, settings folder),
+beside the same File, Edit, View, Session, Tools and Help menus as elsewhere.
 
 ## Tabs, splits and windows
 
@@ -448,7 +458,7 @@ description = "Saves the running configuration"
 
 ### Keyboard shortcuts
 
-These are the built-in shortcuts. **+** › *Keyboard shortcuts* changes them
+These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* changes them
 and adds others: a key can send text (`show ip interface brief\r`), run an app
 command, run a script or press a button. They are kept in
 `<config>/keymap.toml`:
@@ -547,10 +557,12 @@ the keyboard. Esc closes the bar.
 
 ## Logging
 
-**Log** in the status bar starts and stops logging the current pane to a
-file; *Start / stop the log* is also a shortcut command. With **Log to file**
-on in a session's (or a folder's, or the global) *Logging* page, every
-connection of those sessions is logged from the start.
+Every connection is logged from the start unless **Log to file** is turned
+off in a session's (or a folder's, or the global) *Logging* page. A logged
+tab shows **● REC**, with the file in its tooltip, and the status bar shows
+**REC** and the file's name (or *Not logging*); click it to stop or start
+logging the current pane (*Session* › *Start Logging*, or the *Start / stop
+the log* shortcut command).
 
 The file name can hold the session's name, the host, the date and the time
 (`%S-%Y%M%D-%h%m%s.log` by default). A relative name goes in the *Folder*
@@ -558,7 +570,7 @@ The file name can hold the session's name, the host, the date and the time
 colours or escape sequences. The codes are listed in the
 [configuration reference](CONFIG.md#log).
 
-Right-click **Log** for more:
+Right-click **REC** (or *Not logging*) for more:
 
 - *Log to File* logs the current pane to a file you name, anywhere,
   from now on. It is for this pane only and is forgotten when it closes;
@@ -636,7 +648,7 @@ let version = session.read_until("#", 30);   // the output before "#"
 log("version: " + version.len() + " characters");
 ```
 
-**+** › *Script guide* teaches scripting in the app, with a snippet per
+*Help* › *Script Guide* teaches scripting in the app, with a snippet per
 topic and ready examples ([`examples/scripts/`](../examples/scripts/)) that
 can be edited, checked and saved as your own. Every function, how waiting
 works, errors and the examples are in the
@@ -743,7 +755,7 @@ What a script run this way may do is in the
 
 ## Backup, sharing and sync
 
-**+** next to *Sessions* › *Back up settings* writes one `.przm` file with
+*File* › *Back Up Settings* (or *Settings* › *General*) writes one `.przm` file with
 everything: global settings, folders, sessions, keyword sets, buttons, known
 hosts and the password vault (still encrypted). *Restore or import* takes it
 back, on this or another machine; files with the same name are replaced, and
@@ -796,7 +808,7 @@ completes what is in it).
 
 ### Several computers
 
-**+** › *Settings folder* (also in *Settings* › *General*) moves the settings to any folder, such as one synced by iCloud
+*Settings* › *General* › *Settings folder* moves the settings to any folder, such as one synced by iCloud
 Drive, Dropbox or OneDrive, so several computers share the sessions. An empty
 folder gets a copy of the current settings (the old ones stay where they
 were); a folder that already holds PrzmTerm settings is used as it is, which is
@@ -809,7 +821,7 @@ newer version knows is left out by an older one, which says so (see
 
 ## Moving from SecureCRT
 
-**+** next to *Sessions* › *Import from SecureCRT* takes SecureCRT's XML
+*File* › *Import from SecureCRT* (also in **+** next to *Sessions*) takes SecureCRT's XML
 export (*File › Export Settings*) or session `.ini` files; *Import a SecureCRT
 Sessions folder…* takes the whole `Config/Sessions` folder (macOS:
 `~/Library/Application Support/VanDyke/SecureCRT/Config/Sessions`), or the
@@ -840,7 +852,7 @@ Buttons for menu functions, scripts or programs are listed as skipped.
 
 ## When something goes wrong
 
-**+** › *Diagnostics* (*PrzmTerm* › *Diagnostics* on macOS) shows the
+*Help* › *Diagnostics* shows the
 version, the system, the graphics card and driver in use, how the terminal
 is drawn and where the log file is. *Copy details* copies it all, to paste
 in an issue or a message.

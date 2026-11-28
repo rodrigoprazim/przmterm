@@ -445,6 +445,41 @@ fn read_clipboard() -> Option<String> {
 }
 
 impl TerminalView {
+    /// Copies what is selected (Edit › Copy). Whether there was anything.
+    pub fn copy_selection(&self, ctx: &egui::Context, term: &Terminal) -> bool {
+        match self.selected_text(term.screen()) {
+            Some(text) => {
+                ctx.copy_text(text);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The clipboard's text, to type (Edit › Paste); text with line breaks
+    /// waits to be confirmed, as when pasted with the keys.
+    pub fn paste_clipboard(&mut self, term: &Terminal) -> Vec<u8> {
+        let mut input = Vec::new();
+        if let Some(text) = read_clipboard() {
+            self.paste(text, term.screen().bracketed_paste(), &mut input);
+        }
+        input
+    }
+
+    /// Selects the history and the screen (Edit › Select All).
+    pub fn select_all(&mut self, term: &Terminal) {
+        let screen = term.screen();
+        let base = screen.history_base();
+        self.selection = Some(Selection {
+            anchor: Point { line: base, col: 0 },
+            head: Point {
+                line: base + screen.total_lines() as u64 - 1,
+                col: screen.cols() - 1,
+            },
+            mode: SelectMode::Cell,
+        });
+    }
+
     /// After *Reset terminal*: no selection, nothing half-typed, the view
     /// at the bottom.
     pub fn after_reset(&mut self) {
@@ -1125,16 +1160,7 @@ impl TerminalView {
             }
             ui.separator();
             if ui.button("Select all").clicked() {
-                let screen = term.screen();
-                let base = screen.history_base();
-                self.selection = Some(Selection {
-                    anchor: Point { line: base, col: 0 },
-                    head: Point {
-                        line: base + screen.total_lines() as u64 - 1,
-                        col: screen.cols() - 1,
-                    },
-                    mode: SelectMode::Cell,
-                });
+                self.select_all(term);
                 ui.close();
             }
             ui.separator();

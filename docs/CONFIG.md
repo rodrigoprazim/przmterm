@@ -223,7 +223,7 @@ Used when `protocol = "serial"`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | `true` or `false` | `false` | Log everything shown to a file. |
+| `enabled` | `true` or `false` | `true` | Log everything shown to a file. `false` turns it off. |
 | `path` | text | `"%S-%Y%M%D-%h%m%s.log"` | The file name, with the codes below. A relative name goes in `dir`. |
 | `dir` | path | `<config>/logs` | Folder for relative file names. `~` is expanded. |
 

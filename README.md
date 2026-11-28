@@ -59,7 +59,7 @@ longer want your sessions (see
   `.tar.gz` and run `przmterm`. For serial ports, add yourself to the
   `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
 
-*Check for Updates* (the PrzmTerm menu on macOS, the **+** menu elsewhere)
+*Help* › *Check for Updates*
 looks for a newer release on GitHub; PrzmTerm also looks when it starts and
 shows a newer version in the status bar. The window shows what is new.
 *Install and Restart* downloads the release, checks it against the signed
