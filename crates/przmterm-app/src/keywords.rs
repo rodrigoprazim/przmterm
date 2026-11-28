@@ -489,7 +489,7 @@ impl KeywordEditor {
                     ..egui::style::ScrollStyle::solid()
                 };
                 rule_header(ui);
-                ui.add(egui::Separator::default().spacing(6.0));
+                ui.add(egui::Separator::default().spacing(2.0));
                 // As tall as the rules, up to six of them.
                 let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
                 let height = (row * count.max(1) as f32).min(row * 6.0);
@@ -671,15 +671,25 @@ fn cell_of<R>(
 fn rule_header(ui: &mut egui::Ui) {
     // The rows below leave room for their scroll bar.
     let text = text_width(ui) - ui.spacing().scroll.allocated_width();
-    // Only as tall as the words: a title row, not a row of fields.
-    let h = ui.text_style_height(&egui::TextStyle::Body);
+    // Only as tall as the words, in small type: a title row, not a row
+    // of fields.
+    let font = crate::theme::caption_font();
+    let h = ui.fonts_mut(|f| f.row_height(&font));
+    let title = |ui: &mut egui::Ui, text: &str| {
+        ui.label(
+            egui::RichText::new(text)
+                .font(font.clone())
+                .color(crate::theme::p().text_secondary),
+        )
+    };
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
         cell_of(ui, MOVE_W, h, |_| ());
-        cell_of(ui, KIND_W, h, |ui| ui.weak("Type"));
-        cell_of(ui, text, h, |ui| ui.weak("Word or expression"));
-        cell_of(ui, COLOR_W, h, |ui| ui.weak("Colour"));
+        cell_of(ui, KIND_W, h, |ui| title(ui, "Type"));
+        cell_of(ui, text, h, |ui| title(ui, "Word or expression"));
+        cell_of(ui, COLOR_W, h, |ui| title(ui, "Colour"));
         cell_of(ui, BACK_W, h, |ui| {
-            ui.weak("Back").on_hover_text("Background colour")
+            title(ui, "Back").on_hover_text("Background colour")
         });
         cell_of(ui, BOLD_W, h, |_| ());
         cell_of(ui, REMOVE_W, h, |_| ());

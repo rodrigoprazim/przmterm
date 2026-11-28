@@ -42,6 +42,9 @@ pub struct Shell {
     id: egui::Id,
     title: String,
     confirm_discard: bool,
+    /// It was in front last frame too: a key that closed the window in
+    /// front (Esc) is not taken again here.
+    was_in_front: bool,
 }
 
 impl Shell {
@@ -50,6 +53,7 @@ impl Shell {
             id: id.with("przm-shell"),
             title: title.into(),
             confirm_discard: false,
+            was_in_front: true,
         }
     }
 
@@ -69,7 +73,9 @@ impl Shell {
         // Read before the fields draw: a text field with the keyboard eats
         // Esc and Enter.
         let popup = egui::Popup::is_any_open(ctx);
-        let (enter, escape) = if in_front && !popup {
+        let keys = in_front && self.was_in_front;
+        self.was_in_front = in_front;
+        let (enter, escape) = if keys && !popup {
             ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Enter),
@@ -92,6 +98,9 @@ impl Shell {
             .max_size(screen.size() - vec2(SPACE_24, SPACE_24))
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(screen.center())
+            // While a window it opened is in front, a click here does not
+            // bring this one over it.
+            .interactable(in_front)
             .show(ctx, |ui| {
                 let footer_height = CONTROL_HEIGHT + 2.0 * SPACE_12;
                 let whole = ui.available_size();
@@ -111,6 +120,7 @@ impl Shell {
                                 .max_rect(nav_rect.shrink(SPACE_8))
                                 .layout(egui::Layout::top_down(egui::Align::Min)),
                         );
+                        nav_ui.style_mut().spacing.scroll = scroll_style();
                         egui::ScrollArea::vertical()
                             .id_salt(self.id.with("nav"))
                             .auto_shrink([false, false])
@@ -123,7 +133,7 @@ impl Shell {
                             vec2(ui.available_width(), body),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
-                                ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+                                ui.style_mut().spacing.scroll = scroll_style();
                                 egui::ScrollArea::vertical()
                                     .id_salt(self.id.with("page"))
                                     .auto_shrink([false, false])
@@ -201,10 +211,6 @@ impl Shell {
                 });
             });
         crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
-        if let Some(shown) = &shown {
-            // Above its backdrop, and the keyboard's only place.
-            ctx.move_to_top(shown.response.layer_id);
-        }
         if in_front && !self.confirm_discard {
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
         }
@@ -259,9 +265,11 @@ fn backdrop(ctx: &egui::Context, id: egui::Id, screen: egui::Rect) {
     egui::Area::new(id.with("backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
-        .interactable(true)
+        // Never raised by a click (it would cover the window); the window's
+        // modal layer keeps the clicks from what is behind.
+        .interactable(false)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::hover());
             ui.painter()
                 .rect_filled(rect, 0, egui::Color32::from_black_alpha(p().backdrop));
         });
@@ -289,17 +297,22 @@ pub fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, error: bool) -> 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if selected {
+            // Like a CSS border-left: the tint square on the left, where a
+            // bar the item's full height marks it.
             let [r, g, b, _] = pal.primary.to_array();
+            let right = egui::CornerRadius {
+                nw: 0,
+                sw: 0,
+                ne: RADIUS_CONTROL,
+                se: RADIUS_CONTROL,
+            };
             painter.rect_filled(
                 rect,
-                RADIUS_CONTROL,
+                right,
                 egui::Color32::from_rgba_unmultiplied(r, g, b, SELECTED_TINT),
             );
-            let bar = egui::Rect::from_min_size(
-                rect.left_top() + vec2(0.0, SPACE_4),
-                vec2(2.0, rect.height() - 2.0 * SPACE_4),
-            );
-            painter.rect_filled(bar, 1, pal.primary);
+            let bar = egui::Rect::from_min_size(rect.left_top(), vec2(SELECTED_BAR, rect.height()));
+            painter.rect_filled(bar, 0, pal.primary);
         } else if response.hovered() {
             painter.rect_filled(rect, RADIUS_CONTROL, pal.bg_hover);
         }
@@ -333,8 +346,22 @@ pub fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, error: bool) -> 
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// How much of the accent tints the chosen page (about 12%).
+/// How much of the accent tints the chosen page (about 12%), and the
+/// width of the bar on its left.
 const SELECTED_TINT: u8 = 31;
+const SELECTED_BAR: f32 = 3.0;
+
+/// Scroll bars that show while resting (a page can be longer than the
+/// window), in the text's colour so they read on any background.
+fn scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        foreground_color: true,
+        dormant_handle_opacity: 0.3,
+        active_handle_opacity: 0.5,
+        interact_handle_opacity: 0.7,
+        ..egui::style::ScrollStyle::solid()
+    }
+}
 
 /// A page's title and the line about what it controls.
 pub fn page_title(ui: &mut egui::Ui, title: &str, about: &str) {

@@ -237,12 +237,13 @@ Telnet's BREAK command, e.g. for ROMMON password recovery.
 
 ### Old equipment
 
-Switches and routers that only know old SSH algorithms connect with
-**Legacy algorithms** on (`legacy_algorithms = true`): SHA-1 key exchange,
-CBC and 3DES ciphers, HMAC-SHA1 and DSA host keys are then offered after the
-modern ones. Such a connection shows a **legacy** badge in the status bar and
-⚠ on its tab. Without the option, the error names the algorithms the server
-offers.
+Switches and routers that only know old SSH algorithms connect as they are:
+**Legacy algorithms** is on unless turned off (`legacy_algorithms = false`),
+so SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1 and DSA host keys are
+offered after the modern ones, which a modern server always picks. A
+connection that ends up on old ones shows a **legacy** badge in the status
+bar and ⚠ on its tab. With the option off, the error names the algorithms
+the server offers.
 
 ## Tunnels, jump hosts and X11
 

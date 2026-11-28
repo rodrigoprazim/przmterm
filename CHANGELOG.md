@@ -30,6 +30,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   option has a line saying what it does; switches replace check boxes.
   ↺ (*Use the inherited value*) says where the inherited value comes from
   (a folder, the global settings or PrzmTerm's default).
+- *Legacy algorithms* is on by default: old SSH key exchanges, ciphers and
+  MACs are offered after the modern ones, so old switches and routers
+  connect without changing anything (a modern server still picks a modern
+  one; a connection that does not shows the *legacy* badge).
+  `legacy_algorithms = false` offers only modern ones.
 - The session and tab menus say *Session settings* (it was *Edit* and
   *Session Options*); the list's menu has *Session defaults*.
 - A new look for the interface, dark and light: zinc greys, a deeper blue

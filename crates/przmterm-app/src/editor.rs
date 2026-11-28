@@ -344,7 +344,7 @@ impl Context {
             "keepalive" => format!("{} (0 = off)", przmterm_session::DEFAULT_KEEPALIVE),
             "auto_reconnect" => "no".into(),
             "jump_host" => "none (direct), or a session name or user@host".into(),
-            "legacy_algorithms" => "no".into(),
+            "legacy_algorithms" => "yes".into(),
             "x11_forwarding" => "no".into(),
             "keywords" => "none".into(),
             "logon_script" => "none".into(),
@@ -1734,7 +1734,7 @@ impl Editor {
                         bool_pick(
                             ui,
                             &mut self.legacy_algorithms,
-                            cx.inherited.legacy_algorithms.unwrap_or(false),
+                            cx.inherited.legacy_algorithms.unwrap_or(true),
                             &cx.note("legacy_algorithms"),
                         )
                     },
@@ -2315,43 +2315,36 @@ impl Editor {
             .clone()
             .filter(|k| !k.is_empty() && !cx.keyword_sets.contains(k));
         section(ui, "Highlighting", "", |ui| {
-            settings_row(
-                ui,
-                "Keyword set",
-                "Words and patterns coloured in the output",
-                |ui| {
-                    ui.horizontal(|ui| {
-                        let shown_name: Option<egui::WidgetText> = match (&self.keywords, &missing)
-                        {
-                            (_, Some(gone)) => Some(
-                                egui::RichText::new(format!("{gone} (not found)"))
-                                    .color(ui.visuals().warn_fg_color)
-                                    .into(),
-                            ),
-                            (Some(k), None) if k.is_empty() => Some("none".into()),
-                            (Some(k), None) => Some(k.clone().into()),
-                            (None, None) => None,
-                        };
-                        let selected = shown_name.unwrap_or_else(|| {
-                            egui::RichText::new(cx.hint("keywords")).weak().into()
-                        });
-                        crate::widgets::combo(ui, "keywords", selected, |ui| {
-                            // "" turns off a set inherited from above.
-                            ui.selectable_value(&mut self.keywords, Some(String::new()), "none");
-                            for name in &cx.keyword_sets {
-                                ui.selectable_value(&mut self.keywords, Some(name.clone()), name);
-                            }
-                        });
-                        reset(ui, &mut self.keywords, &cx.note("keywords"));
+            settings_row(ui, "Keyword set", "", |ui| {
+                ui.horizontal(|ui| {
+                    let shown_name: Option<egui::WidgetText> = match (&self.keywords, &missing) {
+                        (_, Some(gone)) => Some(
+                            egui::RichText::new(format!("{gone} (not found)"))
+                                .color(ui.visuals().warn_fg_color)
+                                .into(),
+                        ),
+                        (Some(k), None) if k.is_empty() => Some("none".into()),
+                        (Some(k), None) => Some(k.clone().into()),
+                        (None, None) => None,
+                    };
+                    let selected = shown_name
+                        .unwrap_or_else(|| egui::RichText::new(cx.hint("keywords")).weak().into());
+                    crate::widgets::combo(ui, "keywords", selected, |ui| {
+                        // "" turns off a set inherited from above.
+                        ui.selectable_value(&mut self.keywords, Some(String::new()), "none");
+                        for name in &cx.keyword_sets {
+                            ui.selectable_value(&mut self.keywords, Some(name.clone()), name);
+                        }
                     });
-                    if let Some(gone) = &missing {
-                        ui.colored_label(
-                            ui.visuals().warn_fg_color,
-                            format!("There is no set {gone} any more: choose another, or none."),
-                        );
-                    }
-                },
-            );
+                    reset(ui, &mut self.keywords, &cx.note("keywords"));
+                });
+                if let Some(gone) = &missing {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!("There is no set {gone} any more: choose another, or none."),
+                    );
+                }
+            });
         });
         crate::widgets::section_header(ui, "Keyword sets", |_| {});
         let select = self

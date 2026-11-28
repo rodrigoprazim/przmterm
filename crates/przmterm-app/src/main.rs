@@ -3037,7 +3037,8 @@ impl PrzmApp {
             || self.keymap_editor.is_some()
             || self.folder_dialog.is_some()
             || self.diagnostics_window
-            || self.bundle_dialog.is_some());
+            || self.bundle_dialog.is_some()
+            || self.import_result.is_some());
         let result = window.show(ctx, &dir, &self.sessions.root, in_front);
         let changes = window.editor.take_keyword_changes();
         let requests = window.take_requests();
