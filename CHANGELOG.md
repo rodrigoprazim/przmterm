@@ -9,6 +9,18 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Timestamps in session logs: *Timestamp each line* (in a session's, a
+  folder's or the global *Logging* page) starts every line with the time it
+  arrived, `[2026-11-30 17:49:03] router# show clock`. The format is picked
+  from a list (date and time, with milliseconds, time only, ISO 8601) or
+  written in strftime codes, checked as it is typed; *Time zone* gives
+  local time or UTC, for the stamps and the date and time in the file name.
+  A line arriving in parts has the time of its first part; empty lines are
+  stamped too. `[log]` `timestamp`, `timestamp_format` and `utc` in the
+  settings files; files without them log as before.
+- The log's *File name* is a list (session with date and time, the same
+  with separators, one file a day, the host with date and time) and
+  *Custom*, each shown as the name it gives; a preview shows a stamped line.
 - Menus: *File*, *Edit*, *View*, *Session*, *Tools* and *Help*, with each
   command's keyboard shortcut beside it, in the window's top bar on Windows
   and Linux (on the row of Quick connect) and in the menu bar on macOS.
@@ -34,8 +46,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Session logs are written on a thread of their own: a slow or network
+  disk no longer holds up the window. Each is flushed whenever nothing more
+  is waiting, and its end line written when it stops.
 - Quick connect's field takes the width the top row leaves (wider in a wide
-  window): the *Quick connect* label is gone (the empty field says it) and
+  window): the *Quick connect* label is gone (the empty field says it, and
+  a ⚡ before it, which puts the keyboard in the field when clicked; on
+  macOS it starts the row, nearer the edge) and
   its (?) is between the field and the history arrow; an example picked
   from the (?)
   puts the cursor at its end, ready to edit; an error shows under the
@@ -108,6 +125,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   Hack had, so as many rows fit). Sessions that never chose a font get it;
   Hack is still in the font list as *Hack (built-in)*, and monospace text
   in the interface is JetBrains Mono too.
+
+### Fixed
+
+- A text field no longer loses the keyboard when what is typed in it
+  becomes wrong (a port out of range, an unknown code): typing goes on in
+  the field.
 
 ## [1.0.0-rc.11] - 2026-11-26
 

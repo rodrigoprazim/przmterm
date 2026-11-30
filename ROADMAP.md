@@ -236,8 +236,9 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   - [x] One Settings window (PrzmTerm and session defaults), unsaved
     changes kept until Save, errors beside their field
   - [x] Menu bar on Windows and Linux, tab menu in groups with shortcuts,
-    REC on logging tabs, status bar reordered
-  - [ ] Timestamp on each line of session logs
+    the log icon on logging tabs, status bar reordered
+  - [x] Timestamp on each line of session logs, in a format of your
+    choice, local time or UTC; logs written on a thread of their own
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

@@ -34,12 +34,19 @@ pub fn shell_look() -> Option<crate::view::Look> {
     SHELL_LOOK.read().ok().and_then(|l| l.clone())
 }
 
-/// A plain-text log of everything a pane receives.
+/// A plain-text log of everything a pane receives. The text is made and
+/// written on a thread of its own, so a slow disk never holds up the
+/// window: the pane only hands over what arrived and when.
 pub struct SessionLog {
-    file: BufWriter<File>,
-    text: TextLog,
+    to_writer: Option<std::sync::mpsc::Sender<(std::time::SystemTime, Vec<u8>)>>,
+    /// Says when the writer has written the end of the log and let the file go.
+    done: std::sync::mpsc::Receiver<()>,
     pub path: PathBuf,
 }
+
+/// How long closing a log waits for its writer to finish (a hung network
+/// share must not freeze the window).
+const LOG_CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Log files currently open, so two panes never write to the same file.
 fn open_logs() -> &'static std::sync::Mutex<std::collections::HashSet<PathBuf>> {
@@ -67,58 +74,117 @@ fn claim_log_path(path: PathBuf) -> PathBuf {
 }
 
 impl SessionLog {
-    fn start(path: PathBuf, title: &str) -> std::io::Result<Self> {
+    /// Opens (or adds to) the log at `path`, or the next free name if
+    /// another pane has it. `stamp` starts each line with its time; `utc`
+    /// gives the start and end lines in UTC.
+    fn start(
+        path: PathBuf,
+        title: &str,
+        stamp: Option<przmterm_term::log::Stamp>,
+        utc: bool,
+    ) -> std::io::Result<Self> {
         let path = claim_log_path(path);
-        let opened = Self::open(path.clone(), title);
+        let opened = Self::open(path.clone(), title, stamp, utc);
         if opened.is_err() {
-            open_logs()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&path);
+            release_log_path(&path);
         }
         opened
     }
 
-    fn open(path: PathBuf, title: &str) -> std::io::Result<Self> {
+    fn open(
+        path: PathBuf,
+        title: &str,
+        stamp: Option<przmterm_term::log::Stamp>,
+        utc: bool,
+    ) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        let mut log = Self {
-            file: BufWriter::new(file),
-            text: TextLog::new(),
-            path,
-        };
-        let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let mut file = BufWriter::new(file);
+        // Opened and begun here, so a log that cannot be written says so.
         writeln!(
-            log.file,
-            "===== PrzmTerm log: {title} — started {now} ====="
+            file,
+            "===== PrzmTerm log: {title} — started {} =====",
+            log_time(utc)
         )?;
-        log.file.flush()?;
-        Ok(log)
+        file.flush()?;
+        let (to_writer, from_pane) = std::sync::mpsc::channel();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let text = TextLog::stamped(stamp);
+        let writer_path = path.clone();
+        std::thread::Builder::new()
+            .name("przmterm-log".into())
+            .spawn(move || {
+                write_log(file, text, &from_pane, utc);
+                release_log_path(&writer_path);
+                let _ = done_tx.send(());
+            })?;
+        Ok(Self {
+            to_writer: Some(to_writer),
+            done,
+            path,
+        })
     }
 
+    /// Hands what arrived to the writer, with the time it arrived.
     fn write(&mut self, bytes: &[u8]) {
-        let text = self.text.feed(bytes);
-        if !text.is_empty() {
-            let _ = self.file.write_all(text.as_bytes());
-            let _ = self.file.flush();
+        if let Some(to_writer) = &self.to_writer {
+            let _ = to_writer.send((std::time::SystemTime::now(), bytes.to_vec()));
         }
     }
 }
 
 impl Drop for SessionLog {
     fn drop(&mut self) {
-        let rest = self.text.finish();
-        let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-        let _ = self.file.write_all(rest.as_bytes());
-        let _ = writeln!(self.file, "===== log closed {now} =====");
-        let _ = self.file.flush();
-        open_logs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.path);
+        // The writer ends the log once it has written what it was given.
+        self.to_writer = None;
+        let _ = self.done.recv_timeout(LOG_CLOSE_WAIT);
     }
+}
+
+/// The writer thread: the text of what arrives, flushed whenever nothing
+/// more is waiting; the unfinished line and the end line once the pane
+/// lets go.
+fn write_log(
+    mut file: BufWriter<File>,
+    mut text: TextLog,
+    from_pane: &std::sync::mpsc::Receiver<(std::time::SystemTime, Vec<u8>)>,
+    utc: bool,
+) {
+    while let Ok((at, bytes)) = from_pane.recv() {
+        let mut lines = text.feed_at(&bytes, at);
+        // Everything already waiting goes in the same write.
+        while let Ok((at, bytes)) = from_pane.try_recv() {
+            lines.push_str(&text.feed_at(&bytes, at));
+        }
+        if !lines.is_empty() {
+            let _ = file.write_all(lines.as_bytes());
+            let _ = file.flush();
+        }
+    }
+    let rest = text.finish();
+    let _ = file.write_all(rest.as_bytes());
+    let _ = writeln!(file, "===== log closed {} =====", log_time(utc));
+    let _ = file.flush();
+}
+
+/// Now, for a log's start and end lines.
+fn log_time(utc: bool) -> String {
+    if utc {
+        chrono::Utc::now()
+            .format("%Y-%m-%d %H:%M:%S UTC")
+            .to_string()
+    } else {
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    }
+}
+
+fn release_log_path(path: &std::path::Path) {
+    open_logs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(path);
 }
 
 /// One terminal and the connection behind it.
@@ -958,9 +1024,24 @@ impl Pane {
             .unwrap_or_else(|| Session::quick_connect("przmterm").expect("valid quick-connect"));
         let path = match &self.log_to {
             Some(path) => path.clone(),
+            None if session.log_utc => {
+                session.log_file(env.config_dir.as_deref(), &chrono::Utc::now())
+            }
             None => session.log_file(env.config_dir.as_deref(), &chrono::Local::now()),
         };
-        match SessionLog::start(path.clone(), &session.name) {
+        let stamp = session.log_timestamp.then(|| {
+            przmterm_term::log::Stamp::new(&session.log_timestamp_format, session.log_utc)
+                .unwrap_or_else(|e| {
+                    // Written by hand in a settings file: the default instead.
+                    tracing::warn!("log timestamp format: {e}");
+                    przmterm_term::log::Stamp::new(
+                        przmterm_session::DEFAULT_LOG_TIMESTAMP,
+                        session.log_utc,
+                    )
+                    .expect("the default format is valid")
+                })
+        });
+        match SessionLog::start(path.clone(), &session.name, stamp, session.log_utc) {
             Ok(log) => {
                 tracing::debug!("session log of {} to {}", session.name, log.path.display());
                 self.log_path = Some(log.path.clone());
@@ -1483,13 +1564,36 @@ mod tests {
     fn concurrent_logs_get_distinct_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sw-20261101.log");
-        let a = SessionLog::start(path.clone(), "sw").unwrap();
-        let b = SessionLog::start(path.clone(), "sw").unwrap();
+        let a = SessionLog::start(path.clone(), "sw", None, false).unwrap();
+        let b = SessionLog::start(path.clone(), "sw", None, false).unwrap();
         assert_eq!(a.path, path);
         assert_eq!(b.path, dir.path().join("sw-20261101-2.log"));
         drop(a);
-        let c = SessionLog::start(path.clone(), "sw").unwrap();
+        let c = SessionLog::start(path.clone(), "sw", None, false).unwrap();
         assert_eq!(c.path, path, "freed when the first log closes");
         drop((b, c));
+    }
+
+    #[test]
+    fn the_writer_thread_writes_stamped_lines_and_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("r1.log");
+        let stamp = przmterm_term::log::Stamp::new("<%Y>", true).unwrap();
+        let mut log = SessionLog::start(path.clone(), "r1", Some(stamp), true).unwrap();
+        log.write(b"show ver");
+        log.write(b"sion\r\nVersion 1\r\nrouter# ");
+        drop(log);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5, "{text}");
+        assert!(
+            lines[0].starts_with("===== PrzmTerm log: r1 — started ")
+                && lines[0].ends_with(" UTC =====")
+        );
+        let year = chrono::Utc::now().format("%Y").to_string();
+        assert_eq!(lines[1], format!("<{year}> show version"));
+        assert_eq!(lines[2], format!("<{year}> Version 1"));
+        assert_eq!(lines[3], format!("<{year}> router#"));
+        assert!(lines[4].starts_with("===== log closed "));
     }
 }

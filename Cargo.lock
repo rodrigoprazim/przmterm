@@ -4377,6 +4377,7 @@ dependencies = [
 name = "przmterm-term"
 version = "1.0.0-rc.11"
 dependencies = [
+ "chrono",
  "fancy-regex",
  "przmterm-core",
  "tracing",

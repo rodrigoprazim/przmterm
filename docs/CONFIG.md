@@ -226,6 +226,9 @@ Used when `protocol = "serial"`.
 | `enabled` | `true` or `false` | `true` | Log everything shown to a file. `false` turns it off. |
 | `path` | text | `"%S-%Y%M%D-%h%m%s.log"` | The file name, with the codes below. A relative name goes in `dir`. |
 | `dir` | path | `<config>/logs` | Folder for relative file names. `~` is expanded. |
+| `timestamp` | `true` or `false` | `false` | Start each line with the time it arrived (empty lines too; not the log's start and end lines). |
+| `timestamp_format` | text | `"[%Y-%m-%d %H:%M:%S]"` | The time at the start of a line, in strftime codes (`%Y` `%m` `%d` date, `%H` `%M` `%S` time, `%.3f` milliseconds, `%:z` offset). A space separates it from the text. |
+| `utc` | `true` or `false` | `false` | The timestamps, the start and end lines and the date and time in the file name in UTC instead of local time. |
 
 | Code | Becomes |
 | --- | --- |
@@ -236,7 +239,19 @@ Used when `protocol = "serial"`.
 | `%%` | a `%` |
 
 Characters that cannot be in file names are replaced with `_` in the
-session name and the host.
+session name and the host. The file name's codes are PrzmTerm's own; the
+timestamp's are strftime's (`%M` is the month in one, the minute in the
+other).
+
+```toml
+[log]
+timestamp = true
+timestamp_format = "[%H:%M:%S%.3f]"
+utc = true
+```
+
+A line arrived over several reads has the time of its first part. The
+changes apply to logs started after they are saved.
 
 ### `[mcp]`: AI assistants
 

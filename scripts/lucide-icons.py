@@ -55,6 +55,7 @@ ICONS = [
     "case-sensitive",
     "regex",
     "layout-grid",
+    "zap",
 ]
 
 

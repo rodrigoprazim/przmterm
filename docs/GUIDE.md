@@ -28,8 +28,9 @@ How to use PrzmTerm, task by task. Two references go with it: the
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
 bar** at the bottom. **Quick connect** takes `user@host:port` (also
-`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field
-takes the width the row leaves, and what is wrong with a target shows under
+`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
+after a ⚡ (a click on it puts the keyboard in the field), takes the width
+the row leaves, and what is wrong with a target shows under
 it. A click on the (?) after the field lists examples (one clicked goes in the field, with
 the cursor at its end to edit it), and the arrow beside
 the field lists what was
@@ -572,11 +573,25 @@ its tooltip, and the status bar's log button shows the file's name on teal
 logging the current pane (*Session* › *Start Logging*, or the *Start / stop
 the log* shortcut command).
 
-The file name can hold the session's name, the host, the date and the time
-(`%S-%Y%M%D-%h%m%s.log` by default). A relative name goes in the *Folder*
-(`<config>/logs` by default). The log holds the text as shown, without
-colours or escape sequences. The codes are listed in the
+The *File name* list offers the session's name with the date and time
+(the default, `session-20261130-174903.log`), the same with separators,
+one file per session per day, or the host instead of the session's name;
+*Custom* takes your own, with the session's name, the host, the date and
+the time (the (?) beside it lists the codes). A relative name goes in the
+*Folder* (`<config>/logs` by default). The log holds the text as shown,
+without colours or escape sequences. The codes are listed in the
 [configuration reference](CONFIG.md#log).
+
+**Timestamp each line** starts every line with the time it arrived:
+`[2026-11-30 17:49:03] router# show clock`. The *Format* list has the
+date and time, the same with milliseconds, the time alone and ISO 8601;
+*Custom* takes strftime codes (`[%H:%M:%S]`), with the codes behind its
+(?) and an error under it for one it does not know. A line that arrives
+in several parts has the time of its first part, empty lines are stamped
+too, and the log's start and end lines are not. *Time zone* picks local
+time or UTC, for the stamps and for the date and time in the file name.
+A preview shows a line as it will be written. Logging changes apply to
+logs started after saving.
 
 Right-click the log button for more:
 

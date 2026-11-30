@@ -93,6 +93,8 @@ pub enum Icon {
     Regex,
     /// Every pane of a split tab.
     AllPanes,
+    /// Quick connect.
+    QuickConnect,
 }
 
 impl Icon {
@@ -138,6 +140,7 @@ impl Icon {
             Icon::MatchCase => 0xE3D9,
             Icon::Regex => 0xE1FC,
             Icon::AllPanes => 0xE0FF,
+            Icon::QuickConnect => 0xE1B4,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -153,7 +156,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 39] = [
+    const ALL: [Icon; 40] = [
         Icon::ChevronLeft,
         Icon::ChevronRight,
         Icon::Reload,
@@ -193,6 +196,7 @@ impl Icon {
         Icon::MatchCase,
         Icon::Regex,
         Icon::AllPanes,
+        Icon::QuickConnect,
     ];
 }
 

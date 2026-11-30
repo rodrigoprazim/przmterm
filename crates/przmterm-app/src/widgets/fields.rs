@@ -78,22 +78,21 @@ impl<'a> Field<'a> {
             })
             .inner
         };
-        match error {
-            None => field(ui),
-            Some(message) => {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let response = field(ui);
-                    ui.label(
-                        egui::RichText::new(message)
-                            .font(caption_font())
-                            .color(p().danger_text),
-                    );
-                    response
-                })
-                .inner
+        // The same layout with or without an error: the field keeps its id,
+        // so the keyboard stays in it when what is typed turns wrong.
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let response = field(ui);
+            if let Some(message) = error {
+                ui.label(
+                    egui::RichText::new(message)
+                        .font(caption_font())
+                        .color(p().danger_text),
+                );
             }
-        }
+            response
+        })
+        .inner
     }
 }
 
