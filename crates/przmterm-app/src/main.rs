@@ -6554,7 +6554,17 @@ fn tree_row(
             x += ICON;
         }
         match kind {
-            RowKind::Folder(_) => icons::draw(painter, icons::Icon::Folder, icon_rect(x), color),
+            // A folder with no colour of its own: its icon yellow, its name
+            // as any other.
+            RowKind::Folder(None) => icons::draw(
+                painter,
+                icons::Icon::Folder,
+                icon_rect(x),
+                theme::p().folder,
+            ),
+            RowKind::Folder(Some(_)) => {
+                icons::draw(painter, icons::Icon::Folder, icon_rect(x), color)
+            }
             RowKind::Session { protocol, open } => {
                 let icon_color = if open {
                     status_color(true)
