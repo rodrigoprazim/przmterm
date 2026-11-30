@@ -518,6 +518,31 @@ const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 /// The narrowest Quick connect's field gets in a narrow window.
 const QUICK_CONNECT_MIN: f32 = 160.0;
 
+/// Quick connect's field.
+const QUICK_CONNECT_ID: &str = "quick-connect";
+
+/// The menus are drawn in the window's top row (macOS has them in its
+/// menu bar).
+const MENUS_IN_WINDOW: bool = !cfg!(target_os = "macos");
+
+/// The ⚡ before Quick connect's field: says what the field is; clicked
+/// (it returns true), the keyboard goes to the field.
+fn quick_connect_icon(ui: &mut egui::Ui) -> bool {
+    let size = egui::vec2(icons::BUTTON.y, ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let pal = theme::p();
+    let color = if response.hovered() {
+        pal.text_primary
+    } else {
+        pal.text_secondary
+    };
+    icons::draw(ui.painter(), icons::Icon::QuickConnect, rect, color);
+    response
+        .on_hover_text("Quick connect")
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
 /// What Quick connect takes, listed by its (?): a click on one puts it in
 /// the field.
 const QUICK_CONNECT_EXAMPLES: [&str; 8] = [
@@ -2054,7 +2079,8 @@ impl PrzmApp {
     /// Quick connect: its field, the (?) of examples and the arrow of what
     /// was opened with it (in that order), and its error, in a
     /// right-to-left row: the field takes the width left of the row.
-    fn quick_connect_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    /// `focus`: its icon was clicked, so the keyboard goes to the field.
+    fn quick_connect_field(&mut self, ui: &mut egui::Ui, focus: bool, actions: &mut Vec<Action>) {
         // What was opened here before, newest first.
         let history = icons::button(ui, icons::Icon::ChevronDown, false)
             .on_hover_text("Opened with Quick connect before");
@@ -2085,7 +2111,7 @@ impl PrzmApp {
         ui.spacing_mut().item_spacing.x = theme::SPACE_4;
         let examples = crate::widgets::help_icon(ui, "Examples")
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let mut focus = false;
+        let mut focus = focus;
         egui::Popup::menu(&examples).show(|ui| {
             theme::compact_menu(ui);
             for text in QUICK_CONNECT_EXAMPLES {
@@ -2097,8 +2123,8 @@ impl PrzmApp {
             }
         });
         ui.spacing_mut().item_spacing.x = theme::SPACE_8;
-        let width = (ui.available_width() - theme::SPACE_4).max(QUICK_CONNECT_MIN);
-        let id = egui::Id::unique("quick-connect");
+        let width = ui.available_width().max(QUICK_CONNECT_MIN);
+        let id = egui::Id::unique(QUICK_CONNECT_ID);
         let edit = ui.add(
             egui::TextEdit::singleline(&mut self.quick_connect)
                 .id(id)
@@ -6437,11 +6463,21 @@ impl eframe::App for PrzmApp {
 
         actions.extend(self.shortcuts(&ctx));
 
-        egui::Panel::top("toolbar").show(ui, |ui| {
+        // On macOS the row starts with Quick connect's icon, nearer the edge.
+        let mut toolbar = egui::Frame::side_top_panel(ui.style());
+        if !MENUS_IN_WINDOW {
+            toolbar.inner_margin.left = theme::SPACE_4 as i8;
+        }
+        egui::Panel::top("toolbar").frame(toolbar).show(ui, |ui| {
             ui.horizontal(|ui| {
                 // The menus, on the same row (macOS has them in its menu bar).
-                if !cfg!(target_os = "macos") {
+                if MENUS_IN_WINDOW {
                     self.menu_bar(ui, &mut actions);
+                    ui.separator();
+                }
+                let focus_quick_connect = quick_connect_icon(ui);
+                if !MENUS_IN_WINDOW {
+                    // Set apart from the field as the menus are elsewhere.
                     ui.separator();
                 }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_8;
@@ -6564,7 +6600,7 @@ impl eframe::App for PrzmApp {
                     });
                     // Last, so the field takes what is left of the row.
                     ui.separator();
-                    self.quick_connect_field(ui, &mut actions);
+                    self.quick_connect_field(ui, focus_quick_connect, &mut actions);
                 });
             });
         });

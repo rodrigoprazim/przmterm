@@ -28,8 +28,9 @@ How to use PrzmTerm, task by task. Two references go with it: the
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
 bar** at the bottom. **Quick connect** takes `user@host:port` (also
-`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field
-takes the width the row leaves, and what is wrong with a target shows under
+`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
+after a ⚡ (a click on it puts the keyboard in the field), takes the width
+the row leaves, and what is wrong with a target shows under
 it. A click on the (?) after the field lists examples (one clicked goes in the field, with
 the cursor at its end to edit it), and the arrow beside
 the field lists what was
