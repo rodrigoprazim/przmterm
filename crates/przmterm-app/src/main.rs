@@ -518,17 +518,18 @@ fn pane_target(pane: &Pane) -> Option<String> {
 /// The room around the words of the window's menus.
 const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 
-/// What Quick connect takes, in its (?).
-const QUICK_CONNECT_HELP: &str = "Type and press Enter:\n\
-    10.0.0.1 — SSH, with the global settings' user name\n\
-    admin@10.0.0.1 — SSH as admin\n\
-    admin@router.example.com:2222 — another port\n\
-    admin@[2001:db8::1]:22 — IPv6\n\
-    telnet://10.0.0.1 — Telnet (port 23)\n\
-    serial://COM3@9600 — a serial port (Windows)\n\
-    serial:///dev/ttyUSB0@115200 — a serial port (Linux, macOS)\n\
-    -v admin@10.0.0.1 — with each login step shown\n\
-    The arrow beside the field lists what was opened here before.";
+/// What Quick connect takes, listed by its (?): a click on one puts it in
+/// the field.
+const QUICK_CONNECT_EXAMPLES: [&str; 8] = [
+    "10.0.0.1",
+    "admin@10.0.0.1",
+    "admin@router.example.com:2222",
+    "admin@[2001:db8::1]:22",
+    "telnet://10.0.0.1",
+    "serial://COM3@9600",
+    "serial:///dev/ttyUSB0@115200",
+    "-v admin@10.0.0.1",
+];
 
 /// The protocol and where a pane is connected, for the status bar:
 /// `admin@10.0.0.1:22`, `/dev/ttyUSB0 9600 8N1`; a pane with no session
@@ -6336,7 +6337,22 @@ impl eframe::App for PrzmApp {
                 }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_4;
                 ui.label("Quick connect");
-                crate::widgets::help_icon(ui, QUICK_CONNECT_HELP);
+                // (?) opens the examples; one clicked goes in the field.
+                let examples = crate::widgets::help_icon(ui, "Examples")
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let mut example = None;
+                egui::Popup::menu(&examples).show(|ui| {
+                    theme::compact_menu(ui);
+                    for text in QUICK_CONNECT_EXAMPLES {
+                        if ui.button(egui::RichText::new(text).monospace()).clicked() {
+                            example = Some(text);
+                            ui.close();
+                        }
+                    }
+                });
+                if let Some(text) = example {
+                    self.quick_connect = text.to_string();
+                }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut self.quick_connect)

@@ -304,6 +304,7 @@ only_when = '(?i)password:|senha:'
 label = "Backup"
 script = "cisco-backup.rhai"
 tooltip = false
+color = "#46a758"
 ```
 
 | Key | Type | Default | Meaning |
@@ -315,6 +316,7 @@ tooltip = false
 | `group.button.only_when` | text | none | A regular expression for the end of the line at the cursor, right before the cursor: the prompt being answered. The button sends (or runs its script) only when it matches there, such as `(?i)password:` or `]#` for `[root@host ~]#` (`]` alone does not: the line ends with `#`). Trailing spaces are ignored. Otherwise nothing is sent and the status bar says why. |
 | `group.button.description` | text | none | Shown when the pointer rests on the button. |
 | `group.button.tooltip` | `true` or `false` | `true` | Show the description (or what the button sends) under the pointer. |
+| `group.button.color` | `#rrggbb` | none | The button's fill; its text turns black or white, whichever reads. None: the bar's own look. |
 
 Files written before 1.0 say `[[tab]]` and `[[tab.button]]` for a group and
 its buttons. They are read the same, and saved with the new names.

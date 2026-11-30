@@ -28,8 +28,9 @@ How to use PrzmTerm, task by task. Two references go with it: the
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
 bar** at the bottom. **Quick connect** takes `user@host:port` (also
-`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its (?)
-lists the forms it takes, and the arrow beside the field lists what was
+`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; a click on
+its (?) lists examples (one clicked goes in the field), and the arrow beside
+the field lists what was
 opened there before (the last 20), to open again with a click. A double
 click on a saved session opens it.
 
@@ -421,8 +422,10 @@ The password is only kept in memory (as an Argon2 hash).
 per device type, say) that send commands. The list at the left of the bar
 picks the group; **⋯** next to it renames,
 adds or deletes groups, or shows or hides all the group's tooltips. **+** on
-the bar adds a button; right-click a button to edit, move or delete it (or
-turn its tooltip off). A button sends to the current session. In
+the bar adds a button; right-click a button to edit, move or delete it, give
+it a colour (*Color*, also in its editor, with any other colour from the
+picker), or turn its tooltip off. A coloured button's text is black or white,
+whichever reads. A button sends to the current session. In
 the text, `\r` is Enter, `\t` Tab, `\e` Esc, `\n` a line feed and `\p` a
 one-second pause. **Vault ▾** next to the text adds `{vault:NAME}`, which
 types the password of that [vault](#passwords-keychain-and-vault) entry

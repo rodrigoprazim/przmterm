@@ -18,8 +18,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
   waiting.
 - Quick connect remembers what was opened with it: the arrow beside the
   field lists the last 20 (newest first) to open again, or clears them
-  (kept in `preferences.toml`, `quick_connect_history`). Its (?) lists the
-  forms it takes. It connects on Enter; the *Connect* button is gone.
+  (kept in `preferences.toml`, `quick_connect_history`). A click on its (?)
+  lists examples, and one clicked goes in the field. It connects on Enter;
+  the *Connect* button is gone.
+- Buttons of the button bar can have a colour: right-click › *Color*, or
+  *Color* in the button's editor (eight colours or any other from the
+  picker; `color = "#rrggbb"` in `buttons.toml`). Their text turns black or
+  white, whichever reads.
 
 ### Changed
 
