@@ -34,7 +34,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Changed
 
 - Quick connect's field takes the width the top row leaves (wider in a wide
-  window), with more room after its (?); an example picked from the (?)
+  window): the *Quick connect* label is gone (the empty field says it) and
+  its (?) is between the field and the history arrow; an example picked
+  from the (?)
   puts the cursor at its end, ready to edit; an error shows under the
   field, outlined in red, until the target is changed.
 - *Close This Pane* is in *View*, with the splitting (it closes one pane of

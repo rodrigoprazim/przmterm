@@ -2054,11 +2054,10 @@ impl PrzmApp {
     /// The menu bar in the window (Windows and Linux; macOS has its own).
     /// Its entries' padding is [`MENU_PADDING`].
     #[cfg_attr(target_os = "macos", allow(dead_code))]
-    /// Quick connect's field, the arrow of what was opened with it and its
-    /// error, in a right-to-left row: the field takes the width left of
-    /// the row. `focus`: an example was just put in it, so the cursor goes
-    /// to its end to edit it.
-    fn quick_connect_field(&mut self, ui: &mut egui::Ui, focus: bool, actions: &mut Vec<Action>) {
+    /// Quick connect: its field, the (?) of examples and the arrow of what
+    /// was opened with it (in that order), and its error, in a
+    /// right-to-left row: the field takes the width left of the row.
+    fn quick_connect_field(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         // What was opened here before, newest first.
         let history = icons::button(ui, icons::Icon::ChevronDown, false)
             .on_hover_text("Opened with Quick connect before");
@@ -2084,13 +2083,29 @@ impl PrzmApp {
                 }
             }
         });
-        // The gap before it (after the (?)) is the row's spacing plus this.
-        let width = (ui.available_width() - theme::SPACE_8).max(QUICK_CONNECT_MIN);
+        // (?) opens the examples; one clicked goes in the field, with the
+        // cursor at its end to edit it.
+        ui.spacing_mut().item_spacing.x = theme::SPACE_4;
+        let examples = crate::widgets::help_icon(ui, "Examples")
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let mut focus = false;
+        egui::Popup::menu(&examples).show(|ui| {
+            theme::compact_menu(ui);
+            for text in QUICK_CONNECT_EXAMPLES {
+                if ui.button(egui::RichText::new(text).monospace()).clicked() {
+                    self.quick_connect = text.to_string();
+                    focus = true;
+                    ui.close();
+                }
+            }
+        });
+        ui.spacing_mut().item_spacing.x = theme::SPACE_8;
+        let width = (ui.available_width() - theme::SPACE_4).max(QUICK_CONNECT_MIN);
         let id = egui::Id::unique("quick-connect");
         let edit = ui.add(
             egui::TextEdit::singleline(&mut self.quick_connect)
                 .id(id)
-                .hint_text("Host or user@host:port, then Enter")
+                .hint_text("Quick connect: host or user@host:port, then Enter")
                 .font(egui::TextStyle::Monospace)
                 .desired_width(width),
         );
@@ -6435,24 +6450,6 @@ impl eframe::App for PrzmApp {
                     self.menu_bar(ui, &mut actions);
                     ui.separator();
                 }
-                ui.spacing_mut().item_spacing.x = theme::SPACE_4;
-                ui.label("Quick connect");
-                // (?) opens the examples; one clicked goes in the field.
-                let examples = crate::widgets::help_icon(ui, "Examples")
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let mut example = None;
-                egui::Popup::menu(&examples).show(|ui| {
-                    theme::compact_menu(ui);
-                    for text in QUICK_CONNECT_EXAMPLES {
-                        if ui.button(egui::RichText::new(text).monospace()).clicked() {
-                            example = Some(text);
-                            ui.close();
-                        }
-                    }
-                });
-                if let Some(text) = example {
-                    self.quick_connect = text.to_string();
-                }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
@@ -6573,7 +6570,7 @@ impl eframe::App for PrzmApp {
                     });
                     // Last, so the field takes what is left of the row.
                     ui.separator();
-                    self.quick_connect_field(ui, example.is_some(), &mut actions);
+                    self.quick_connect_field(ui, &mut actions);
                 });
             });
         });
