@@ -28,8 +28,10 @@ How to use PrzmTerm, task by task. Two references go with it: the
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
 bar** at the bottom. **Quick connect** takes `user@host:port` (also
-`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; a click on
-its (?) lists examples (one clicked goes in the field), and the arrow beside
+`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field
+takes the width the row leaves, and what is wrong with a target shows under
+it. A click on its (?) lists examples (one clicked goes in the field, with
+the cursor at its end to edit it), and the arrow beside
 the field lists what was
 opened there before (the last 20), to open again with a click. A double
 click on a saved session opens it.
@@ -52,9 +54,9 @@ macOS) hold every command, with its keyboard shortcut beside it:
 
 | Menu | What is in it |
 | --- | --- |
-| File | New session, folder and tabs; import from SecureCRT; restore and back up; close |
+| File | New session, folder and tabs; import from SecureCRT; restore and back up; close the tab |
 | Edit | Copy, paste, select all; find and highlights |
-| View | Session list, button bar, zoom, splitting, next and previous tab |
+| View | Session list, button bar, zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
 | Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |

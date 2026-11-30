@@ -518,6 +518,9 @@ fn pane_target(pane: &Pane) -> Option<String> {
 /// The room around the words of the window's menus.
 const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 
+/// The narrowest Quick connect's field gets in a narrow window.
+const QUICK_CONNECT_MIN: f32 = 160.0;
+
 /// What Quick connect takes, listed by its (?): a click on one puts it in
 /// the field.
 const QUICK_CONNECT_EXAMPLES: [&str; 8] = [
@@ -2051,6 +2054,103 @@ impl PrzmApp {
     /// The menu bar in the window (Windows and Linux; macOS has its own).
     /// Its entries' padding is [`MENU_PADDING`].
     #[cfg_attr(target_os = "macos", allow(dead_code))]
+    /// Quick connect's field, the arrow of what was opened with it and its
+    /// error, in a right-to-left row: the field takes the width left of
+    /// the row. `focus`: an example was just put in it, so the cursor goes
+    /// to its end to edit it.
+    fn quick_connect_field(&mut self, ui: &mut egui::Ui, focus: bool, actions: &mut Vec<Action>) {
+        // What was opened here before, newest first.
+        let history = icons::button(ui, icons::Icon::ChevronDown, false)
+            .on_hover_text("Opened with Quick connect before");
+        let mut go = false;
+        let mut clear = false;
+        egui::Popup::menu(&history).show(|ui| {
+            theme::menu(ui);
+            if self.prefs.quick_connect_history.is_empty() {
+                ui.weak("Nothing opened with Quick connect yet.");
+            }
+            for target in &self.prefs.quick_connect_history {
+                if ui.button(egui::RichText::new(target).monospace()).clicked() {
+                    self.quick_connect = target.clone();
+                    go = true;
+                    ui.close();
+                }
+            }
+            if !self.prefs.quick_connect_history.is_empty() {
+                ui.separator();
+                if ui.button("Clear History").clicked() {
+                    clear = true;
+                    ui.close();
+                }
+            }
+        });
+        // The gap before it (after the (?)) is the row's spacing plus this.
+        let width = (ui.available_width() - theme::SPACE_8).max(QUICK_CONNECT_MIN);
+        let id = egui::Id::unique("quick-connect");
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut self.quick_connect)
+                .id(id)
+                .hint_text("Host or user@host:port, then Enter")
+                .font(egui::TextStyle::Monospace)
+                .desired_width(width),
+        );
+        if focus {
+            edit.request_focus();
+            let end = self.quick_connect.chars().count();
+            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(end),
+                )));
+            state.store(ui.ctx(), id);
+            ui.ctx().request_repaint();
+        }
+        if edit.changed() {
+            self.quick_error = None;
+        }
+        // What is wrong with it: a red outline and the reason under the
+        // field, until it is changed (the row has no room for a sentence).
+        if let Some(err) = &self.quick_error {
+            let pal = theme::p();
+            ui.painter().rect_stroke(
+                edit.rect,
+                theme::RADIUS_CONTROL,
+                egui::Stroke::new(1.0, pal.danger),
+                egui::StrokeKind::Inside,
+            );
+            egui::Area::new(egui::Id::unique("quick-connect-error"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(edit.rect.left_bottom() + egui::vec2(0.0, theme::SPACE_4))
+                .interactable(false)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_max_width(edit.rect.width().max(280.0));
+                        ui.colored_label(pal.danger_text, err);
+                    });
+                });
+        }
+        go |= edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if clear {
+            self.prefs.quick_connect_history.clear();
+            self.save_prefs();
+        }
+        if go {
+            match Session::quick_connect_with(&self.quick_connect, &self.sessions.root.inherited) {
+                Ok(session) => {
+                    self.quick_error = None;
+                    self.prefs.remember_quick_connect(&self.quick_connect);
+                    self.save_prefs();
+                    actions.push(Action::Open(Box::new(session)));
+                }
+                Err(e) => {
+                    self.quick_error = Some(e);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+    }
+
     fn menu_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let mut picked = None;
         // A menu bar takes the whole row: given only the room its titles
@@ -6354,58 +6454,6 @@ impl eframe::App for PrzmApp {
                     self.quick_connect = text.to_string();
                 }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_8;
-                let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.quick_connect)
-                        .hint_text("user@host:port, then Enter")
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(240.0),
-                );
-                let mut go = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                // What was opened here before, newest first.
-                let history = icons::button(ui, icons::Icon::ChevronDown, false)
-                    .on_hover_text("Opened with Quick connect before");
-                let mut clear = false;
-                egui::Popup::menu(&history).show(|ui| {
-                    theme::menu(ui);
-                    if self.prefs.quick_connect_history.is_empty() {
-                        ui.weak("Nothing opened with Quick connect yet.");
-                    }
-                    for target in &self.prefs.quick_connect_history {
-                        if ui.button(egui::RichText::new(target).monospace()).clicked() {
-                            self.quick_connect = target.clone();
-                            go = true;
-                            ui.close();
-                        }
-                    }
-                    if !self.prefs.quick_connect_history.is_empty() {
-                        ui.separator();
-                        if ui.button("Clear History").clicked() {
-                            clear = true;
-                            ui.close();
-                        }
-                    }
-                });
-                if clear {
-                    self.prefs.quick_connect_history.clear();
-                    self.save_prefs();
-                }
-                if go {
-                    match Session::quick_connect_with(
-                        &self.quick_connect,
-                        &self.sessions.root.inherited,
-                    ) {
-                        Ok(session) => {
-                            self.quick_error = None;
-                            self.prefs.remember_quick_connect(&self.quick_connect);
-                            self.save_prefs();
-                            actions.push(Action::Open(Box::new(session)));
-                        }
-                        Err(e) => self.quick_error = Some(e),
-                    }
-                }
-                if let Some(err) = &self.quick_error {
-                    ui.colored_label(ui.visuals().error_fg_color, err);
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
                     // In a split tab: give the panes their tabs back.
@@ -6523,6 +6571,9 @@ impl eframe::App for PrzmApp {
                             }
                         }
                     });
+                    // Last, so the field takes what is left of the row.
+                    ui.separator();
+                    self.quick_connect_field(ui, example.is_some(), &mut actions);
                 });
             });
         });

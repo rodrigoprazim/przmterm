@@ -28,7 +28,6 @@ pub const MENUS: &[(&str, &[Entry])] = &[
             Item("act-restore", "Restore or Import"),
             Item("act-backup", "Back Up Settings"),
             Separator,
-            Item("close_pane", "Close Pane"),
             Item("close_tab", "Close Tab"),
             Separator,
             // On macOS Quit is in the PrzmTerm menu.
@@ -60,6 +59,8 @@ pub const MENUS: &[(&str, &[Entry])] = &[
             Item("split_columns", "Split Right"),
             Item("split_rows", "Split Down"),
             Item("act-separate-pane", "Move This Pane to a New Tab"),
+            // Only in a split tab: one pane is closed, the tab stays.
+            Item("close_pane", "Close This Pane"),
             Item("separate_panes", "Separate Panes into Tabs"),
             Separator,
             Item("next_tab", "Next Tab"),
