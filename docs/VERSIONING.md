@@ -98,9 +98,11 @@ gpg --armor --export "PrzmTerm releases" > docs/release-key.asc   # commit it
 ## Test builds
 
 *Actions › Release › Run workflow* (or `gh workflow run release.yml --ref
-main`) builds the release files of a branch, named after the version and the
-commit (`przmterm-1.0.0-dev+5220be3-macos-universal.dmg`), without a tag or
-a release: download them from the run's *Artifacts*. Windows signing applies
+main`) builds the release files of a branch, named after the version, the run's
+number and the commit (`przmterm-1.0.0-rc.11+test.85.0f122fd-macos-universal.dmg`,
+which *Help › About* shows too), without a tag or a release: download them
+from the run's *Artifacts*. The run number makes each test `.deb` newer
+than the one before for dpkg, so installing it replaces the installed one. Windows signing applies
 as in a release; the checksums are not signed.
 
 ## Patch releases

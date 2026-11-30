@@ -369,7 +369,7 @@ impl Context {
             "terminal.background" => "default".into(),
             "terminal.foreground" => "default".into(),
             "terminal.backspace" => "Backspace (^H)".into(),
-            "log.enabled" => "no".into(),
+            "log.enabled" => "yes".into(),
             "log.path" => przmterm_session::DEFAULT_LOG_TEMPLATE.into(),
             "log.dir" => self.logs_dir.clone(),
             "mcp.access" => "none".into(),
@@ -2454,7 +2454,7 @@ impl Editor {
                     bool_pick(
                         ui,
                         &mut self.log,
-                        cx.inherited.log.enabled.unwrap_or(false),
+                        cx.inherited.log.enabled.unwrap_or(true),
                         &cx.note("log.enabled"),
                     )
                 },

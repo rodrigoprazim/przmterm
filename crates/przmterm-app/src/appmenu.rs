@@ -60,16 +60,17 @@ impl AppCommand {
         }
     }
 
-    fn from_id(id: &str) -> Option<Self> {
+    pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.id() == id)
     }
 }
 
-/// Commands chosen in the menu bar, waiting for the next frame.
-static CHOSEN: Mutex<Vec<AppCommand>> = Mutex::new(Vec::new());
+/// Menu entries chosen in the menu bar (their ids: an [`AppCommand`]'s or
+/// one of [`crate::menubar::MENUS`]), waiting for the next frame.
+static CHOSEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// What was chosen in the menu bar since the last call.
-pub fn take() -> Vec<AppCommand> {
+pub fn take() -> Vec<String> {
     CHOSEN
         .lock()
         .map(|mut c| std::mem::take(&mut *c))
@@ -78,12 +79,10 @@ pub fn take() -> Vec<AppCommand> {
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn choose(id: &str, ctx: &egui::Context) {
-    if let Some(command) = AppCommand::from_id(id) {
-        if let Ok(mut chosen) = CHOSEN.lock() {
-            chosen.push(command);
-        }
-        ctx.request_repaint();
+    if let Ok(mut chosen) = CHOSEN.lock() {
+        chosen.push(id.to_string());
     }
+    ctx.request_repaint();
 }
 
 /// The menu bar; it stays while this is kept.
@@ -131,16 +130,33 @@ pub fn install(ctx: &egui::Context) -> Option<MenuBar> {
         ],
     )
     .ok()?;
-    let help = Submenu::with_items(
-        "Help",
-        true,
-        &[
-            &item(AppCommand::ScriptGuide, "Script Guide", None),
-            &item(AppCommand::Website, "PrzmTerm on GitHub", None),
-        ],
-    )
-    .ok()?;
-    let menu = Menu::with_items(&[&app, &help]).ok()?;
+    let menu = Menu::with_items(&[&app]).ok()?;
+    // The same menus as in the window elsewhere (File, Edit, View…).
+    fn fill(menu: &Submenu, entries: &[crate::menubar::Entry]) -> Option<()> {
+        use crate::menubar::Entry;
+        for entry in entries {
+            match entry {
+                // Quit is in the PrzmTerm menu.
+                Entry::Item("quit", _) => {}
+                Entry::Item(id, label) => {
+                    menu.append(&MenuItem::with_id(*id, *label, true, None))
+                        .ok()?;
+                }
+                Entry::Separator => menu.append(&PredefinedMenuItem::separator()).ok()?,
+                Entry::Sub(title, inner) => {
+                    let sub = Submenu::new(*title, true);
+                    fill(&sub, inner)?;
+                    menu.append(&sub).ok()?;
+                }
+            }
+        }
+        Some(())
+    }
+    for (title, entries) in crate::menubar::MENUS {
+        let submenu = Submenu::new(*title, true);
+        fill(&submenu, entries)?;
+        menu.append(&submenu).ok()?;
+    }
     menu.init_for_nsapp();
     let ctx = ctx.clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -162,7 +178,9 @@ pub fn about(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
             ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
         }
         ui.heading("PrzmTerm");
-        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+        // A test build of the release workflow says which one it is.
+        let version = option_env!("PRZMTERM_BUILD").unwrap_or(env!("CARGO_PKG_VERSION"));
+        ui.label(format!("Version {version}"));
         ui.add_space(6.0);
         ui.label("A fast, lightweight terminal for SSH, Telnet and serial, built in Rust.");
         ui.add_space(6.0);
@@ -186,9 +204,8 @@ mod tests {
         assert_eq!(AppCommand::from_id("nothing"), None);
         let ctx = egui::Context::default();
         choose("vault", &ctx);
-        choose("nothing", &ctx);
-        choose("about", &ctx);
-        assert_eq!(take(), [AppCommand::Vault, AppCommand::About]);
+        choose("split_grid", &ctx);
+        assert_eq!(take(), ["vault", "split_grid"]);
         assert!(take().is_empty());
     }
 }

@@ -30,6 +30,27 @@ pub struct Preferences {
     /// sessions folder (`"Data Center/Network"`); the others open.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub closed_folders: std::collections::BTreeSet<String>,
+    /// What was opened with Quick connect, newest first (at most
+    /// [`QUICK_CONNECT_HISTORY`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quick_connect_history: Vec<String>,
+}
+
+/// How many Quick connect entries are kept.
+pub const QUICK_CONNECT_HISTORY: usize = 20;
+
+impl Preferences {
+    /// Puts `target` first in the Quick connect history (once), dropping
+    /// the oldest past [`QUICK_CONNECT_HISTORY`].
+    pub fn remember_quick_connect(&mut self, target: &str) {
+        let target = target.trim();
+        if target.is_empty() {
+            return;
+        }
+        self.quick_connect_history.retain(|t| t != target);
+        self.quick_connect_history.insert(0, target.to_string());
+        self.quick_connect_history.truncate(QUICK_CONNECT_HISTORY);
+    }
 }
 
 /// What the mouse does in the terminal (`[mouse]`). Everything is off
@@ -92,6 +113,7 @@ impl Default for Preferences {
             mouse: MouseOptions::default(),
             debug_log: false,
             closed_folders: Default::default(),
+            quick_connect_history: Vec::new(),
         }
     }
 }
@@ -122,6 +144,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quick_connect_history_is_newest_first_and_short() {
+        let mut p = Preferences::default();
+        p.remember_quick_connect("admin@10.0.0.1");
+        p.remember_quick_connect("  telnet://olt-1 ");
+        p.remember_quick_connect("admin@10.0.0.1");
+        assert_eq!(
+            p.quick_connect_history,
+            ["admin@10.0.0.1", "telnet://olt-1"]
+        );
+        for i in 0..30 {
+            p.remember_quick_connect(&format!("10.0.0.{i}"));
+        }
+        assert_eq!(p.quick_connect_history.len(), QUICK_CONNECT_HISTORY);
+        assert_eq!(p.quick_connect_history[0], "10.0.0.29");
+        p.remember_quick_connect("");
+        assert_eq!(p.quick_connect_history[0], "10.0.0.29");
+    }
+
+    #[test]
     fn saved_and_read_back_with_defaults() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(Preferences::load(tmp.path()).check_for_updates);
@@ -137,6 +178,7 @@ mod tests {
             },
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
+            quick_connect_history: vec!["admin@10.0.0.1".into()],
         };
         assert_eq!(
             Preferences::load(tmp.path()).look,

@@ -7,8 +7,61 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Menus: *File*, *Edit*, *View*, *Session*, *Tools* and *Help*, with each
+  command's keyboard shortcut beside it, in the window's top bar on Windows
+  and Linux (on the row of Quick connect) and in the menu bar on macOS.
+  *Edit* also copies, pastes and selects all in the terminal.
+- The log icon on a tab whose session is logged, in the log button's teal,
+  with the file in its tooltip.
+- Tabs show *reconnecting* (arrows, amber) while an automatic reconnect is
+  waiting.
+- Quick connect remembers what was opened with it: the arrow beside the
+  field lists the last 20 (newest first) to open again, or clears them
+  (kept in `preferences.toml`, `quick_connect_history`). A click on its (?)
+  lists examples, and one clicked goes in the field. It connects on Enter;
+  the *Connect* button is gone.
+- Buttons of the button bar can have a colour: right-click › *Color*, or
+  *Color* in the button's editor (eight colours or any other from the
+  picker; `color = "#rrggbb"` in `buttons.toml`). Their text turns black or
+  white, whichever reads.
+- The Debian / Ubuntu package carries AppStream metadata, so software
+  centres (GNOME Software, KDE Discover) show it as *PrzmTerm* with its icon
+  instead of the package name `przmterm`.
+- *Help › About* of a test build shows its run number and commit
+  (`1.0.0-rc.11+test.85.0f122fd`).
+
 ### Changed
 
+- Quick connect's field takes the width the top row leaves (wider in a wide
+  window): the *Quick connect* label is gone (the empty field says it) and
+  its (?) is between the field and the history arrow; an example picked
+  from the (?)
+  puts the cursor at its end, ready to edit; an error shows under the
+  field, outlined in red, until the target is changed.
+- *Close This Pane* is in *View*, with the splitting (it closes one pane of
+  a split tab); *File* keeps *Close Tab*.
+- Test builds are numbered (`…+test.85.0f122fd`), so each `.deb` is newer
+  than the one before for dpkg and installs over it; with the commit alone
+  a later build could count as older and not be installed.
+- curve25519-dalek 5.1.0 (RUSTSEC-2026-0620; its AVX-512 backend, the one
+  affected, was never built into PrzmTerm).
+- Logging is on by default: every connection is logged unless *Log to
+  file* is turned off (`[log] enabled = false`).
+- The status bar starts with where the pane is connected: its state,
+  `user@host:port` in monospace and the protocol; then the size, the zoom
+  and the legacy badge. The version is no longer there (it is in About; a
+  newer release still shows). The log button shows the file's name on
+  teal while logging (not red: logging is not an alarm), *Not logging*
+  otherwise.
+- The tab's menu in groups (the connection, the tab, scripts and files,
+  panes and windows, closing), with shortcuts beside the entries.
+- The **+** above the sessions keeps New session, New folder and the
+  SecureCRT imports; the app's other windows are in the menus.
+- The keyword rules' colour column says *Background* in full.
+- Highlights: the text field takes the window's width, the buttons line
+  up on the right.
 - One *Settings* window for PrzmTerm's own settings (*General*,
   *Appearance*, *Mouse*) and the session defaults (the global settings);
   the gear above the sessions opens it at the session defaults. Update
@@ -35,8 +88,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   connect without changing anything (a modern server still picks a modern
   one; a connection that does not shows the *legacy* badge).
   `legacy_algorithms = false` offers only modern ones.
-- The session and tab menus say *Session settings* (it was *Edit* and
-  *Session Options*); the list's menu has *Session defaults*.
+- The tab's menu says *Session Settings* (it was *Session Options*); the
+  list's menu has *Session defaults*.
 - A new look for the interface, dark and light: zinc greys, a deeper blue
   accent, rounder corners on controls (6) and windows (10), Inter Medium on
   buttons, and status colours (connected, disconnected, legacy, logging)

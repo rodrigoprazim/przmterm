@@ -196,54 +196,58 @@ fn rule_row(ui: &mut egui::Ui, i: usize, rule: &mut Rule, focus: bool) -> bool {
     let mut remove = false;
     ui.horizontal(|ui| {
         crate::theme::checkbox(ui, &mut rule.on, "").on_hover_text("On");
-        let field = ui.add(
-            egui::TextEdit::singleline(&mut rule.text)
-                .hint_text("text to highlight")
-                .font(egui::TextStyle::Monospace)
-                .desired_width(200.0),
-        );
-        if focus {
-            field.request_focus();
-        }
-        if icons::button(ui, Icon::MatchCase, rule.match_case)
-            .on_hover_text("Match case")
-            .clicked()
-        {
-            rule.match_case = !rule.match_case;
-        }
-        if icons::button(ui, Icon::Regex, rule.regex)
-            .on_hover_text("Regular expression")
-            .clicked()
-        {
-            rule.regex = !rule.regex;
-        }
-        ui.add_space(4.0);
-        color_button(ui, i, &mut rule.color);
-        ui.add_space(4.0);
-        if let Some(pick) = crate::widgets::segmented_index(
-            ui,
-            Some(usize::from(rule.whole_line)),
-            &["Text", "Line"],
-        ) {
-            rule.whole_line = pick == 1;
-        }
-        ui.add_space(4.0);
-        if icons::button(ui, Icon::Done, rule.alert)
-            .on_hover_text(if rule.alert {
-                "Marks the tab when this turns up while you are on another tab. Click to stop."
-            } else {
-                "Click to mark the tab when this turns up while you are on another tab"
-            })
-            .clicked()
-        {
-            rule.alert = !rule.alert;
-        }
-        if icons::button(ui, Icon::Delete, false)
-            .on_hover_text("Remove")
-            .clicked()
-        {
-            remove = true;
-        }
+        // The buttons from the right edge, so the text field takes the
+        // rest of the window's width (right to left: last one first).
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icons::button(ui, Icon::Delete, false)
+                .on_hover_text("Remove")
+                .clicked()
+            {
+                remove = true;
+            }
+            if icons::button(ui, Icon::Done, rule.alert)
+                .on_hover_text(if rule.alert {
+                    "Marks the tab when this turns up while you are on another tab. Click to stop."
+                } else {
+                    "Click to mark the tab when this turns up while you are on another tab"
+                })
+                .clicked()
+            {
+                rule.alert = !rule.alert;
+            }
+            ui.add_space(4.0);
+            if let Some(pick) = crate::widgets::segmented_index(
+                ui,
+                Some(usize::from(rule.whole_line)),
+                &["Text", "Line"],
+            ) {
+                rule.whole_line = pick == 1;
+            }
+            ui.add_space(4.0);
+            color_button(ui, i, &mut rule.color);
+            ui.add_space(4.0);
+            if icons::button(ui, Icon::Regex, rule.regex)
+                .on_hover_text("Regular expression")
+                .clicked()
+            {
+                rule.regex = !rule.regex;
+            }
+            if icons::button(ui, Icon::MatchCase, rule.match_case)
+                .on_hover_text("Match case")
+                .clicked()
+            {
+                rule.match_case = !rule.match_case;
+            }
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut rule.text)
+                    .hint_text("text to highlight")
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(ui.available_width()),
+            );
+            if focus {
+                field.request_focus();
+            }
+        });
     });
     remove
 }

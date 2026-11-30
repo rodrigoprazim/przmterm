@@ -235,7 +235,7 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   - [x] Shared controls (buttons, fields, segmented, toggle, settings rows)
   - [x] One Settings window (PrzmTerm and session defaults), unsaved
     changes kept until Save, errors beside their field
-  - [ ] Menu bar on Windows and Linux, tab menu in groups with shortcuts,
+  - [x] Menu bar on Windows and Linux, tab menu in groups with shortcuts,
     REC on logging tabs, status bar reordered
   - [ ] Timestamp on each line of session logs
 

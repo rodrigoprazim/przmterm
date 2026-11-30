@@ -282,8 +282,12 @@ impl ButtonBarUi {
             let mut moved = None;
             let mut removed = None;
             let mut tooltip = None;
+            let mut recolor = None;
             for (i, button) in self.bar.tabs[tab].buttons.iter().enumerate() {
-                let mut response = ui.button(&button.label);
+                let mut response = match crate::theme::folder_color(button.color.as_deref()) {
+                    Some(fill) => crate::widgets::colored_button(ui, &button.label, fill),
+                    None => ui.button(&button.label),
+                };
                 // The description, else what the button sends or runs;
                 // nothing at all when the button has none of them.
                 let tip = if !button.description.trim().is_empty() {
@@ -337,6 +341,14 @@ impl ButtonBarUi {
                         removed = Some(i);
                         ui.close();
                     }
+                    ui.menu_button("Color", |ui| {
+                        if let Some(picked) =
+                            crate::theme::color_swatches(ui, button.color.as_deref())
+                        {
+                            recolor = Some((i, picked));
+                            ui.close();
+                        }
+                    });
                     ui.separator();
                     let mut on = button.tooltip;
                     if crate::theme::checkbox(ui, &mut on, "Show tooltip").changed() {
@@ -346,6 +358,10 @@ impl ButtonBarUi {
             }
             if let Some((i, on)) = tooltip {
                 self.bar.tabs[tab].buttons[i].tooltip = on;
+                changed = true;
+            }
+            if let Some((i, color)) = recolor {
+                self.bar.tabs[tab].buttons[i].color = color;
                 changed = true;
             }
             if let Some((a, b)) = moved {
@@ -497,6 +513,28 @@ the prompt it answers, so a stray press does not show it on screen.",
                                 .hint_text("Shown when the pointer rests on the button")
                                 .desired_width(320.0),
                         );
+                        ui.end_row();
+                        ui.label("Color");
+                        ui.horizontal(|ui| {
+                            if let Some(picked) =
+                                crate::theme::color_swatches(ui, edit.button.color.as_deref())
+                            {
+                                edit.button.color = picked;
+                            }
+                            // Any other colour.
+                            let mut rgb = edit
+                                .button
+                                .color
+                                .as_deref()
+                                .and_then(przmterm_session::parse_color)
+                                .unwrap_or([0x25, 0x63, 0xeb]);
+                            if crate::colorpick::button(ui, &mut rgb)
+                                .on_hover_text("Another colour")
+                                .changed()
+                            {
+                                edit.button.color = Some(przmterm_session::color_text(rgb));
+                            }
+                        });
                         ui.end_row();
                         ui.label("");
                         crate::theme::checkbox(ui, &mut edit.button.tooltip, "Show tooltip")

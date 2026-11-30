@@ -51,7 +51,7 @@ pub struct Palette {
     /// The accent as text (links, what is running): lighter than
     /// `primary` in the dark look, so it reads.
     pub primary_text: Color32,
-    /// Text and marks on `primary`, `success_fill` and `danger_fill`.
+    /// Text and marks on `primary` and `danger_fill`.
     pub on_primary: Color32,
     /// Errors and destructive actions.
     pub danger: Color32,
@@ -63,13 +63,17 @@ pub struct Palette {
     pub warning: Color32,
     /// Text on `warning` and on the group colours.
     pub on_warning: Color32,
-    /// `success` and `danger` deep enough to carry `on_primary` text (the
-    /// log button of the status bar).
-    pub success_fill: Color32,
+    /// `danger` deep enough to carry `on_primary` text (destructive
+    /// buttons).
     pub danger_fill: Color32,
     /// `danger_fill` under the pointer and pressed (destructive buttons).
     pub danger_hover: Color32,
     pub danger_active: Color32,
+    /// A session being logged: the status bar's log button (with
+    /// `on_primary` text) and the icon on its tab. Teal, not red: logging
+    /// is a normal state, not an alarm. Readable (3:1 and more) on black,
+    /// white and the tab strip of both looks.
+    pub logging: Color32,
     /// What typing to every pane of a tab is marked with.
     pub broadcast: Color32,
     /// The pane in front's caption in a split tab, and its text.
@@ -105,10 +109,10 @@ pub const DARK: Palette = Palette {
     success: rgb(0x22, 0xc5, 0x5e),
     warning: rgb(0xf5, 0x9e, 0x0b),
     on_warning: rgb(0x18, 0x18, 0x1b),
-    success_fill: rgb(0x15, 0x80, 0x3d),
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
     danger_hover: rgb(0x99, 0x1b, 0x1b),
     danger_active: rgb(0x7f, 0x1d, 0x1d),
+    logging: rgb(0x0f, 0x76, 0x6e),
     broadcast: rgb(0x6e, 0xc8, 0xff),
     caption_active: rgb(0x1e, 0x3a, 0x8a),
     caption_active_text: rgb(0xdb, 0xea, 0xfe),
@@ -142,10 +146,10 @@ pub const LIGHT: Palette = Palette {
     success: rgb(0x15, 0x80, 0x3d),
     warning: rgb(0xd9, 0x77, 0x06),
     on_warning: rgb(0x18, 0x18, 0x1b),
-    success_fill: rgb(0x15, 0x80, 0x3d),
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
     danger_hover: rgb(0x99, 0x1b, 0x1b),
     danger_active: rgb(0x7f, 0x1d, 0x1d),
+    logging: rgb(0x0f, 0x76, 0x6e),
     broadcast: rgb(0x00, 0x69, 0xaf),
     caption_active: rgb(0xd6, 0xe2, 0xfb),
     caption_active_text: rgb(0x1e, 0x3a, 0x8a),

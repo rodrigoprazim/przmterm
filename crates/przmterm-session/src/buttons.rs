@@ -15,6 +15,9 @@
 //! description = "Saves the running configuration"
 //! ```
 //!
+//! `color = "#2563eb"` fills a button with that colour (its text turns
+//! black or white, whichever reads).
+//!
 //! A button sends to the session that has the keyboard. `tooltip = false`
 //! on a button stops its description from popping up. Files before 1.0
 //! say `[[tab]]` for a group; they are read the same.
@@ -59,6 +62,9 @@ pub struct MacroButton {
     /// rests on it.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub tooltip: bool,
+    /// The button's fill, `#rrggbb`; none: the bar's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// Accepted and ignored: written by a development build of 0.6.
     #[doc(hidden)]
     #[serde(default, rename = "target", skip_serializing)]
@@ -74,6 +80,7 @@ impl Default for MacroButton {
             script: String::new(),
             only_when: String::new(),
             tooltip: true,
+            color: None,
             legacy_target: None,
         }
     }
@@ -303,6 +310,27 @@ pub fn write_buttons(config_dir: &Path, bar: &ButtonBar) -> Result<(), SessionEr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_button_keeps_its_colour() {
+        let text = "[[group]]\nname = \"Core\"\n\n[[group.button]]\nlabel = \"Save\"\nsend = 'wr\\r'\ncolor = \"#b91c1c\"\n";
+        let bar: ButtonBar = toml::from_str(text).unwrap();
+        assert_eq!(bar.tabs[0].buttons[0].color.as_deref(), Some("#b91c1c"));
+        let back = toml::to_string(&bar).unwrap();
+        assert!(back.contains("color = \"#b91c1c\""), "{back}");
+        // None: the key is not written.
+        let plain = ButtonBar {
+            tabs: vec![ButtonTab {
+                name: "Core".into(),
+                buttons: vec![MacroButton {
+                    label: "Save".into(),
+                    ..MacroButton::default()
+                }],
+            }],
+            ..ButtonBar::default()
+        };
+        assert!(!toml::to_string(&plain).unwrap().contains("color"));
+    }
 
     #[test]
     fn parses_escapes_and_pauses() {

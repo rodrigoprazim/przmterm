@@ -223,7 +223,7 @@ Used when `protocol = "serial"`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | `true` or `false` | `false` | Log everything shown to a file. |
+| `enabled` | `true` or `false` | `true` | Log everything shown to a file. `false` turns it off. |
 | `path` | text | `"%S-%Y%M%D-%h%m%s.log"` | The file name, with the codes below. A relative name goes in `dir`. |
 | `dir` | path | `<config>/logs` | Folder for relative file names. `~` is expanded. |
 
@@ -304,6 +304,7 @@ only_when = '(?i)password:|senha:'
 label = "Backup"
 script = "cisco-backup.rhai"
 tooltip = false
+color = "#46a758"
 ```
 
 | Key | Type | Default | Meaning |
@@ -315,6 +316,7 @@ tooltip = false
 | `group.button.only_when` | text | none | A regular expression for the end of the line at the cursor, right before the cursor: the prompt being answered. The button sends (or runs its script) only when it matches there, such as `(?i)password:` or `]#` for `[root@host ~]#` (`]` alone does not: the line ends with `#`). Trailing spaces are ignored. Otherwise nothing is sent and the status bar says why. |
 | `group.button.description` | text | none | Shown when the pointer rests on the button. |
 | `group.button.tooltip` | `true` or `false` | `true` | Show the description (or what the button sends) under the pointer. |
+| `group.button.color` | `#rrggbb` | none | The button's fill; its text turns black or white, whichever reads. None: the bar's own look. |
 
 Files written before 1.0 say `[[tab]]` and `[[tab.button]]` for a group and
 its buttons. They are read the same, and saved with the new names.
@@ -448,6 +450,7 @@ triple_click_newline = false
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
 | `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
 | `closed_folders` | list of folder paths | `[]` | Folders of the session list left closed, by their path from the sessions folder (`"Data Center/Network"`); kept as they are opened and closed. |
+| `quick_connect_history` | list of text | `[]` | What was opened with Quick connect, newest first (at most 20); the arrow beside the field lists them. |
 
 `[mouse]`, what the mouse does in the terminal (*Settings* › *Mouse*). All off
 unless chosen:

@@ -716,7 +716,7 @@ impl SessionSettings {
             "terminal.background" => s.terminal.background = Some(color_text(DEFAULT_BACKGROUND)),
             "terminal.foreground" => s.terminal.foreground = Some(color_text(DEFAULT_FOREGROUND)),
             "terminal.backspace" => s.terminal.backspace = Some(Backspace::Backspace),
-            "log.enabled" => s.log.enabled = Some(false),
+            "log.enabled" => s.log.enabled = Some(true),
             "debug" => s.debug = Some(false),
             "keepalive" => s.keepalive = Some(DEFAULT_KEEPALIVE),
             "anti_idle_interval" => s.anti_idle_interval = Some(DEFAULT_ANTI_IDLE_INTERVAL),
@@ -953,7 +953,7 @@ impl Session {
                 .as_deref()
                 .and_then(parse_color),
             backspace: settings.terminal.backspace.unwrap_or_default(),
-            log_enabled: settings.log.enabled.unwrap_or(false),
+            log_enabled: settings.log.enabled.unwrap_or(true),
             log_path: settings.log.path.clone(),
             log_dir: settings.log.dir.as_deref().map(expand_tilde),
             mcp_access: settings.mcp.access.unwrap_or_default(),

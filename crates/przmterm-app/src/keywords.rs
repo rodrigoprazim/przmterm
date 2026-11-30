@@ -625,7 +625,7 @@ fn plain(font: &egui::FontId) -> egui::TextFormat {
 const MOVE_W: f32 = 48.0;
 const KIND_W: f32 = 76.0;
 const COLOR_W: f32 = 60.0;
-const BACK_W: f32 = 60.0;
+const BACK_W: f32 = 76.0;
 const BOLD_W: f32 = 52.0;
 const REMOVE_W: f32 = 24.0;
 
@@ -689,7 +689,7 @@ fn rule_header(ui: &mut egui::Ui) {
         cell_of(ui, text, h, |ui| title(ui, "Word or expression"));
         cell_of(ui, COLOR_W, h, |ui| title(ui, "Colour"));
         cell_of(ui, BACK_W, h, |ui| {
-            title(ui, "Back").on_hover_text("Background colour")
+            title(ui, "Background").on_hover_text("Background colour")
         });
         cell_of(ui, BOLD_W, h, |_| ());
         cell_of(ui, REMOVE_W, h, |_| ());
