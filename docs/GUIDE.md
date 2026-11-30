@@ -566,8 +566,9 @@ the keyboard. Esc closes the bar.
 
 Every connection is logged from the start unless **Log to file** is turned
 off in a session's (or a folder's, or the global) *Logging* page. A logged
-tab shows **● REC**, with the file in its tooltip, and the status bar shows
-**REC** and the file's name (or *Not logging*); click it to stop or start
+tab shows the log icon (teal, the log button's colour), with the file in
+its tooltip, and the status bar's log button shows the file's name on teal
+(or *Not logging*); click it to stop or start
 logging the current pane (*Session* › *Start Logging*, or the *Start / stop
 the log* shortcut command).
 
@@ -577,7 +578,7 @@ The file name can hold the session's name, the host, the date and the time
 colours or escape sequences. The codes are listed in the
 [configuration reference](CONFIG.md#log).
 
-Right-click **REC** (or *Not logging*) for more:
+Right-click the log button for more:
 
 - *Log to File* logs the current pane to a file you name, anywhere,
   from now on. It is for this pane only and is forgotten when it closes;

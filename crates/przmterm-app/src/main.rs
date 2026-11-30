@@ -373,15 +373,9 @@ fn tab_widget(
     let (pad, close_w, height) = (12.0, 22.0, 32.0);
     let lock_w = if locked { 18.0 } else { 0.0 };
     let dot_w = if status.is_some() { 18.0 } else { 0.0 };
-    // ● REC after the title while the tab's session is logged.
-    let rec = recording.then(|| {
-        ui.painter().layout_no_wrap(
-            "● REC".to_string(),
-            egui::FontId::new(theme::TEXT_SMALL, theme::semibold()),
-            theme::p().danger,
-        )
-    });
-    let rec_w = rec.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+    // The log button's icon after the title while the tab's session is
+    // logged, in its colour.
+    let rec_w = if recording { 20.0 } else { 0.0 };
     let width = pad + lock_w + dot_w + galley.size().x + rec_w + 6.0 + close_w + 6.0;
     // Dragged, a tab moves to another place in the bar.
     let (rect, response) =
@@ -439,9 +433,12 @@ fn tab_widget(
             galley,
             text_color,
         );
-        if let Some(rec) = rec {
-            let at = egui::pos2(x + title_w + 8.0, rect.center().y - rec.size().y / 2.0);
-            painter.galley(at, rec, theme::p().danger);
+        if recording {
+            let at = egui::Rect::from_center_size(
+                egui::pos2(x + title_w + 6.0 + 7.0, rect.center().y),
+                egui::vec2(14.0, 14.0),
+            );
+            icons::draw(painter, icons::Icon::Logging, at, theme::p().logging);
         }
         if active || hovered {
             if close.hovered() {
@@ -3095,19 +3092,18 @@ impl PrzmApp {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned());
         let logging = pane.log.is_some();
-        // Shaped like the other status bar buttons: REC on red with the
-        // file while logging, a plain button saying so while not, each with
-        // an icon that keeps the state readable without colour (a file being
-        // written, or a plain one).
+        // Shaped like the other status bar buttons: the file on teal while
+        // logging (the colour of the icon on the tab), a plain button saying
+        // so while not, each with an icon that keeps the state readable
+        // without colour (a file being written, or a plain one).
         let pal = theme::p();
-        let rec = pal.danger_text;
         let response = if logging {
             icons::icon_text_button(
                 ui,
                 icons::Icon::Logging,
                 pal.on_primary,
-                &format!("REC  {}", short_name(name.as_deref().unwrap_or(""))),
-                Some(pal.danger_fill),
+                &short_name(name.as_deref().unwrap_or("")),
+                Some(pal.logging),
                 Some(pal.on_primary),
             )
         } else {
@@ -3141,9 +3137,7 @@ impl PrzmApp {
         response.context_menu(|ui| {
             crate::theme::menu(ui);
             match (&name, logging) {
-                (Some(name), true) => {
-                    ui.label(egui::RichText::new(format!("● REC {name}")).color(rec))
-                }
+                (Some(name), true) => ui.label(format!("Logging to {name}")),
                 (Some(name), false) => ui.weak(format!("Last log: {name}")),
                 (None, _) => ui.weak("Not logging"),
             };
@@ -4151,7 +4145,7 @@ impl PrzmApp {
                     .group
                     .and_then(|g| self.groups.iter().find(|x| x.id == g))
                     .map(|g| g.color);
-                // Logged: ● REC on the tab, the file in its tooltip.
+                // Logged: the log icon on the tab, the file in its tooltip.
                 let logs: Vec<String> = tab
                     .panes
                     .iter()

@@ -13,7 +13,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   command's keyboard shortcut beside it, in the window's top bar on Windows
   and Linux (on the row of Quick connect) and in the menu bar on macOS.
   *Edit* also copies, pastes and selects all in the terminal.
-- **● REC** on a tab whose session is logged, with the file in its tooltip.
+- The log icon on a tab whose session is logged, in the log button's teal,
+  with the file in its tooltip.
 - Tabs show *reconnecting* (arrows, amber) while an automatic reconnect is
   waiting.
 - Quick connect remembers what was opened with it: the arrow beside the
@@ -51,8 +52,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The status bar starts with where the pane is connected: its state,
   `user@host:port` in monospace and the protocol; then the size, the zoom
   and the legacy badge. The version is no longer there (it is in About; a
-  newer release still shows). The log button says **REC** and the file's
-  name while logging, *Not logging* otherwise.
+  newer release still shows). The log button shows the file's name on
+  teal while logging (not red: logging is not an alarm), *Not logging*
+  otherwise.
 - The tab's menu in groups (the connection, the tab, scripts and files,
   panes and windows, closing), with shortcuts beside the entries.
 - The **+** above the sessions keeps New session, New folder and the
