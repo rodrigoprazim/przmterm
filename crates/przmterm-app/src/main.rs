@@ -6476,10 +6476,6 @@ impl eframe::App for PrzmApp {
                     ui.separator();
                 }
                 let focus_quick_connect = quick_connect_icon(ui);
-                if !MENUS_IN_WINDOW {
-                    // Set apart from the field as the menus are elsewhere.
-                    ui.separator();
-                }
                 ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
