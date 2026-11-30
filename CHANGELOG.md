@@ -52,7 +52,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Quick connect's field takes the width the top row leaves (wider in a wide
   window): the *Quick connect* label is gone (the empty field says it, and
   a ⚡ before it, which puts the keyboard in the field when clicked; on
-  macOS it starts the row, nearer the edge) and
+  macOS it starts the row, nearer the edge; on Windows and Linux the line
+  after *Help* is as far from it as from the ⚡) and
   its (?) is between the field and the history arrow; an example picked
   from the (?)
   puts the cursor at its end, ready to edit; an error shows under the
