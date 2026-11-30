@@ -56,6 +56,8 @@ pub const DEFAULT_ANTI_IDLE_INTERVAL: u32 = 60;
 pub const ANTI_IDLE_MAX: usize = 1;
 /// Log file name used when logging is on and no `path` is set, relative to `<config>/logs`.
 pub const DEFAULT_LOG_TEMPLATE: &str = "%S-%Y%M%D-%h%m%s.log";
+/// The stamp at the start of each log line when none is set (strftime).
+pub const DEFAULT_LOG_TIMESTAMP: &str = "[%Y-%m-%d %H:%M:%S]";
 pub const LOGS_DIR: &str = "logs";
 /// Keyword highlighting sets, one `<name>.toml` each.
 pub const KEYWORDS_DIR: &str = "keywords";
@@ -335,6 +337,16 @@ pub struct LogSettings {
     /// Folder for log files whose name is relative (default `<config>/logs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
+    /// Each line of the log starts with the time it arrived (default no).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<bool>,
+    /// The stamp, in strftime codes (default [`DEFAULT_LOG_TIMESTAMP`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp_format: Option<String>,
+    /// Times in UTC instead of local time: the stamps and the date and time
+    /// in the file name (default no).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utc: Option<bool>,
 }
 
 /// One settings layer: defaults, a folder or a session. `None` = inherit.
@@ -443,7 +455,7 @@ pub struct SessionSettings {
 }
 
 /// Keys of the individual settings, used to compare and copy them.
-pub const FIELDS: [&str; 41] = [
+pub const FIELDS: [&str; 44] = [
     "protocol",
     "host",
     "port",
@@ -483,6 +495,9 @@ pub const FIELDS: [&str; 41] = [
     "log.enabled",
     "log.path",
     "log.dir",
+    "log.timestamp",
+    "log.timestamp_format",
+    "log.utc",
     "mcp.access",
     "mcp.block",
 ];
@@ -532,6 +547,11 @@ impl SessionSettings {
             "log.enabled" => self.log.enabled = from.log.enabled,
             "log.path" => self.log.path = from.log.path.clone(),
             "log.dir" => self.log.dir = from.log.dir.clone(),
+            "log.timestamp" => self.log.timestamp = from.log.timestamp,
+            "log.timestamp_format" => {
+                self.log.timestamp_format = from.log.timestamp_format.clone();
+            }
+            "log.utc" => self.log.utc = from.log.utc,
             "mcp.access" => self.mcp.access = from.mcp.access,
             "mcp.block" => self.mcp.block = from.mcp.block.clone(),
             _ => {}
@@ -599,6 +619,9 @@ impl SessionSettings {
             "log.enabled" => self.log.enabled.map(yes_no),
             "log.path" => self.log.path.clone(),
             "log.dir" => self.log.dir.clone(),
+            "log.timestamp" => self.log.timestamp.map(yes_no),
+            "log.timestamp_format" => self.log.timestamp_format.clone(),
+            "log.utc" => self.log.utc.map(yes_no),
             "mcp.access" => self.mcp.access.map(|a| a.name().to_string()),
             "mcp.block" => self.mcp.block.as_ref().map(|b| {
                 if b.is_empty() {
@@ -687,6 +710,9 @@ impl SessionSettings {
                 enabled: pick(&self.log.enabled, &over.log.enabled),
                 path: pick(&self.log.path, &over.log.path),
                 dir: pick(&self.log.dir, &over.log.dir),
+                timestamp: pick(&self.log.timestamp, &over.log.timestamp),
+                timestamp_format: pick(&self.log.timestamp_format, &over.log.timestamp_format),
+                utc: pick(&self.log.utc, &over.log.utc),
             },
             mcp: McpSettings {
                 access: pick(&self.mcp.access, &over.mcp.access),
@@ -724,6 +750,9 @@ impl SessionSettings {
             "legacy_algorithms" => s.legacy_algorithms = Some(true),
             "x11_forwarding" => s.x11_forwarding = Some(false),
             "log.path" => s.log.path = Some(DEFAULT_LOG_TEMPLATE.into()),
+            "log.timestamp" => s.log.timestamp = Some(false),
+            "log.timestamp_format" => s.log.timestamp_format = Some(DEFAULT_LOG_TIMESTAMP.into()),
+            "log.utc" => s.log.utc = Some(false),
             "mcp.access" => s.mcp.access = Some(McpAccess::None),
             _ => return None,
         }
@@ -807,6 +836,12 @@ pub struct Session {
     pub log_path: Option<String>,
     /// Folder for relative log file names, with `~` expanded.
     pub log_dir: Option<PathBuf>,
+    /// Each log line starts with the time it arrived.
+    pub log_timestamp: bool,
+    /// The stamp, in strftime codes.
+    pub log_timestamp_format: String,
+    /// Log times (stamps, file name) in UTC instead of local time.
+    pub log_utc: bool,
     /// What `przm mcp` may do with the session.
     pub mcp_access: McpAccess,
     /// Regular expressions of lines `przm mcp` never sends.
@@ -956,6 +991,13 @@ impl Session {
             log_enabled: settings.log.enabled.unwrap_or(true),
             log_path: settings.log.path.clone(),
             log_dir: settings.log.dir.as_deref().map(expand_tilde),
+            log_timestamp: settings.log.timestamp.unwrap_or(false),
+            log_timestamp_format: settings
+                .log
+                .timestamp_format
+                .clone()
+                .unwrap_or_else(|| DEFAULT_LOG_TIMESTAMP.into()),
+            log_utc: settings.log.utc.unwrap_or(false),
             mcp_access: settings.mcp.access.unwrap_or_default(),
             mcp_block: settings
                 .mcp
@@ -2445,6 +2487,32 @@ mod tests {
     }
 
     #[test]
+    fn log_timestamps_inherit_and_old_files_go_without() {
+        // A file from before has none of the keys: no stamps, local time.
+        let old: SessionSettings = toml::from_str("host = 'r1'\n[log]\nenabled = true\n").unwrap();
+        assert_eq!(old.log.timestamp, None);
+        let session = Session::resolve("r1", Vec::new(), PathBuf::new(), &old).unwrap();
+        assert!(!session.log_timestamp && !session.log_utc);
+        assert_eq!(session.log_timestamp_format, DEFAULT_LOG_TIMESTAMP);
+        // A folder turns them on in UTC; the session picks its own format.
+        let folder: SessionSettings =
+            toml::from_str("[log]\ntimestamp = true\nutc = true\n").unwrap();
+        let own: SessionSettings =
+            toml::from_str("host = 'r1'\n[log]\ntimestamp_format = '[%H:%M:%S]'\n").unwrap();
+        let session =
+            Session::resolve("r1", Vec::new(), PathBuf::new(), &folder.overlay(&own)).unwrap();
+        assert!(session.log_timestamp && session.log_utc);
+        assert_eq!(session.log_timestamp_format, "[%H:%M:%S]");
+        assert_eq!(
+            own.field_text("log.timestamp_format").as_deref(),
+            Some("[%H:%M:%S]")
+        );
+        let mut copy = SessionSettings::default();
+        copy.copy_field(&folder, "log.utc");
+        assert_eq!(copy.log.utc, Some(true));
+    }
+
+    #[test]
     fn moves_sessions_and_reads_legacy_force() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -2527,7 +2595,7 @@ mod tests {
             assert!(unknown.is_empty(), "{section}: {unknown:?}\n{block}");
             checked += 1;
         }
-        assert_eq!(checked, 6);
+        assert_eq!(checked, 7);
         // And every session setting has its row.
         for key in FIELDS {
             let name = key.rsplit('.').next().unwrap();

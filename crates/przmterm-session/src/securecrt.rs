@@ -316,7 +316,7 @@ fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSetting
         s.log = LogSettings {
             enabled: Some(true),
             path: path.filter(|p| !p.is_empty() && p != crate::DEFAULT_LOG_TEMPLATE),
-            dir: None,
+            ..LogSettings::default()
         };
     }
     // SecureCRT keeps a description as lines (an array).

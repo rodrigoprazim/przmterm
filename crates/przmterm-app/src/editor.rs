@@ -15,7 +15,7 @@ use przmterm_session::{
 };
 use przmterm_transport::serial::{PortInfo, available_ports};
 
-use crate::theme::FIELD_WIDTH;
+use crate::theme::{CONTROL_COLUMN, FIELD_WIDTH};
 use crate::widgets::{Field, section, settings_row, settings_row_help, text_field};
 
 /// Terminal types offered in the list. Any other value can still be typed in
@@ -45,6 +45,30 @@ Examples
   %S-%Y%M%D.log         one file per session per day
   %H/%Y-%M-%D.log       a subfolder per host
   ~/logs/%S.log         absolute: ignores the log folder";
+
+/// The file names offered in the list; anything else is *Custom*.
+const LOG_FILE_TEMPLATES: [&str; 4] = [
+    przmterm_session::DEFAULT_LOG_TEMPLATE,
+    "%S_%Y-%M-%D_%h-%m-%s.log",
+    "%S-%Y%M%D.log",
+    "%H-%Y%M%D-%h%m%s.log",
+];
+
+/// The stamps offered in the list; anything else is *Custom*.
+const LOG_STAMPS: [&str; 4] = [
+    przmterm_session::DEFAULT_LOG_TIMESTAMP,
+    "[%Y-%m-%d %H:%M:%S%.3f]",
+    "[%H:%M:%S]",
+    "%Y-%m-%dT%H:%M:%S%:z",
+];
+
+const STAMP_HELP: &str = "\
+Codes (strftime)
+  %Y  year (2026)       %m  month (01-12)     %d  day (01-31)
+  %H  hour (00-23)      %M  minute (00-59)    %S  second (00-59)
+  %.3f  milliseconds    %z  offset (-0300)    %:z  offset (-03:00)
+  %b  month (Nov)       %a  weekday (Mon)     %%  a literal %
+Anything else is written as it is.";
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
@@ -184,6 +208,15 @@ pub struct Editor {
     log: Option<bool>,
     log_path: String,
     log_dir: String,
+    log_timestamp: Option<bool>,
+    log_stamp_format: String,
+    log_utc: Option<bool>,
+    /// The file name's and the stamp's own fields are shown (Custom picked,
+    /// or a value that is none of the listed ones).
+    log_path_custom: bool,
+    log_stamp_custom: bool,
+    /// The timestamp codes are listed under the format.
+    show_stamp_help: bool,
     save_password: Option<bool>,
     debug: Option<bool>,
     keepalive: String,
@@ -304,6 +337,9 @@ fn field_label(key: &str) -> &'static str {
         "log.enabled" => "log to file",
         "log.path" => "log file",
         "log.dir" => "log folder",
+        "log.timestamp" => "timestamp each line",
+        "log.timestamp_format" => "timestamp format",
+        "log.utc" => "log times in UTC",
         "mcp.access" => "AI access",
         "mcp.block" => "AI blocked commands",
         "host" => "host",
@@ -372,6 +408,9 @@ impl Context {
             "log.enabled" => "yes".into(),
             "log.path" => przmterm_session::DEFAULT_LOG_TEMPLATE.into(),
             "log.dir" => self.logs_dir.clone(),
+            "log.timestamp" => "no".into(),
+            "log.timestamp_format" => przmterm_session::DEFAULT_LOG_TIMESTAMP.into(),
+            "log.utc" => "no".into(),
             "mcp.access" => "none".into(),
             "mcp.block" => przmterm_session::DEFAULT_MCP_BLOCK.join("\n"),
             _ => String::new(),
@@ -582,6 +621,20 @@ impl Editor {
             log: s.log.enabled,
             log_path: text(&s.log.path),
             log_dir: text(&s.log.dir),
+            log_timestamp: s.log.timestamp,
+            log_stamp_format: text(&s.log.timestamp_format),
+            log_utc: s.log.utc,
+            log_path_custom: s
+                .log
+                .path
+                .as_deref()
+                .is_some_and(|p| !LOG_FILE_TEMPLATES.contains(&p)),
+            log_stamp_custom: s
+                .log
+                .timestamp_format
+                .as_deref()
+                .is_some_and(|f| !LOG_STAMPS.contains(&f)),
+            show_stamp_help: false,
             save_password: s.save_password,
             debug: s.debug,
             keepalive: text(&s.keepalive),
@@ -753,6 +806,9 @@ impl Editor {
                 enabled: self.log,
                 path: opt(&self.log_path),
                 dir: opt(&self.log_dir),
+                timestamp: self.log_timestamp,
+                timestamp_format: opt(&self.log_stamp_format),
+                utc: self.log_utc,
             },
             mcp: McpSettings {
                 access: self.mcp_access,
@@ -1043,6 +1099,11 @@ impl Editor {
                 errors.insert("forward", wrong);
             }
         }
+        if let Some(format) = opt(&self.log_stamp_format)
+            && let Err(e) = przmterm_term::log::check_format(&format)
+        {
+            errors.insert("log.timestamp_format", e);
+        }
         for line in self
             .mcp_block
             .lines()
@@ -1135,7 +1196,14 @@ impl Editor {
             ],
             Page::Keywords => vec!["keywords"],
             Page::Automation => vec!["logon_script", "trigger"],
-            Page::Logging => vec!["log.enabled", "log.path", "log.dir"],
+            Page::Logging => vec![
+                "log.enabled",
+                "log.path",
+                "log.dir",
+                "log.timestamp",
+                "log.timestamp_format",
+                "log.utc",
+            ],
             Page::Mcp => vec!["mcp.access", "mcp.block"],
         }
     }
@@ -1193,8 +1261,17 @@ impl Editor {
             "logon_script" => self.logon_script.clear(),
             "trigger" => self.triggers = None,
             "log.enabled" => self.log = None,
-            "log.path" => self.log_path.clear(),
+            "log.path" => {
+                self.log_path.clear();
+                self.log_path_custom = false;
+            }
             "log.dir" => self.log_dir.clear(),
+            "log.timestamp" => self.log_timestamp = None,
+            "log.timestamp_format" => {
+                self.log_stamp_format.clear();
+                self.log_stamp_custom = false;
+            }
+            "log.utc" => self.log_utc = None,
             "mcp.access" => self.mcp_access = None,
             "mcp.block" => self.mcp_block.clear(),
             _ => {}
@@ -1309,7 +1386,7 @@ impl Editor {
             Page::Terminal => self.terminal_page(ui, cx, errors),
             Page::Keywords => self.keywords_page(ui, cx),
             Page::Automation => self.automation_page(ui, cx, errors),
-            Page::Logging => self.logging_page(ui, cx),
+            Page::Logging => self.logging_page(ui, cx, errors),
             Page::Mcp => self.mcp_page(ui, cx, errors),
         }
     }
@@ -1392,7 +1469,7 @@ impl Editor {
     }
 
     /// The log file name's variables, and the next file's name.
-    fn log_help(&self, ui: &mut egui::Ui, cx: &Context) {
+    fn log_help(&self, ui: &mut egui::Ui, cx: &Context, utc: bool) {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.label(egui::RichText::new(LOG_HELP).monospace());
             let template = opt(&self.log_path).unwrap_or_else(|| {
@@ -1404,12 +1481,16 @@ impl Editor {
             });
             let name = opt(&self.name).unwrap_or_else(|| "session".into());
             let host = opt(&self.host).unwrap_or_else(|| "host".into());
-            let file = przmterm_session::expand_log_template(
-                &template,
-                &name,
-                &host,
-                &chrono::Local::now(),
-            );
+            let file = if utc {
+                przmterm_session::expand_log_template(&template, &name, &host, &chrono::Utc::now())
+            } else {
+                przmterm_session::expand_log_template(
+                    &template,
+                    &name,
+                    &host,
+                    &chrono::Local::now(),
+                )
+            };
             let file = if file.is_absolute() {
                 file
             } else {
@@ -2443,8 +2524,12 @@ impl Editor {
         });
     }
 
-    /// Logging to a file.
-    fn logging_page(&mut self, ui: &mut egui::Ui, cx: &Context) {
+    /// Logging to a file, and the time at the start of each line.
+    fn logging_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        let utc = self
+            .log_utc
+            .unwrap_or(cx.inherited.log.utc.unwrap_or(false));
+        let now = std::time::SystemTime::now();
         section(ui, "Session log", "", |ui| {
             let row = settings_row(
                 ui,
@@ -2483,29 +2568,239 @@ impl Editor {
                     );
                 },
             );
-            let hint = cx.hint("log.path");
-            settings_row(ui, "File name", "%S session, %H host, %Y%M%D date", |ui| {
-                ui.horizontal(|ui| {
-                    Field::new(&mut self.log_path)
-                        .hint(&hint)
-                        .mono()
-                        .width(FIELD_WIDTH)
-                        .show(ui);
-                    if ui
-                        .selectable_label(self.show_log_help, " ? ")
-                        .on_hover_text("Variables and examples")
-                        .clicked()
-                    {
-                        self.show_log_help = !self.show_log_help;
-                    }
-                });
-            });
+            let name = opt(&self.name).unwrap_or_else(|| "session".into());
+            let host = opt(&self.host).unwrap_or_else(|| "host".into());
+            let file_name = |template: &str| {
+                let path = if utc {
+                    przmterm_session::expand_log_template(
+                        template,
+                        &name,
+                        &host,
+                        &chrono::Utc::now(),
+                    )
+                } else {
+                    przmterm_session::expand_log_template(
+                        template,
+                        &name,
+                        &host,
+                        &chrono::Local::now(),
+                    )
+                };
+                path.display().to_string()
+            };
+            let inherited = cx.hint("log.path");
+            settings_row_help(
+                ui,
+                "File name",
+                "What a new log file is called",
+                "Pick one, or Custom to write your own with the variables \
+                     listed by the (?) beside it.",
+                |ui| {
+                    template_pick(
+                        ui,
+                        TemplatePick {
+                            id: "log-file-name",
+                            value: &mut self.log_path,
+                            custom: &mut self.log_path_custom,
+                            presets: &LOG_FILE_TEMPLATES,
+                            inherited: &inherited,
+                            note: &cx.note("log.path"),
+                            error: None,
+                            help: &mut self.show_log_help,
+                        },
+                        &file_name,
+                    );
+                },
+            );
         });
         // Right under the file name it explains.
         if self.show_log_help {
-            self.log_help(ui, cx);
+            self.log_help(ui, cx, utc);
+        }
+        section(
+            ui,
+            "Timestamps",
+            "The time each line arrived, at its start",
+            |ui| {
+                let on = self
+                    .log_timestamp
+                    .unwrap_or(cx.inherited.log.timestamp.unwrap_or(false));
+                settings_row(
+                    ui,
+                    "Timestamp each line",
+                    "Empty lines too; not the log's start and end lines",
+                    |ui| {
+                        bool_pick(ui, &mut self.log_timestamp, on, &cx.note("log.timestamp"));
+                    },
+                );
+                let inherited = cx.hint("log.timestamp_format");
+                let error = errors.get("log.timestamp_format").map(String::as_str);
+                let stamp = |format: &str| {
+                    przmterm_term::log::Stamp::new(format, utc)
+                        .map(|s| s.format(now))
+                        .unwrap_or_else(|_| format.to_string())
+                };
+                ui.add_enabled_ui(on, |ui| {
+                    settings_row(ui, "Format", "", |ui| {
+                        template_pick(
+                            ui,
+                            TemplatePick {
+                                id: "log-stamp",
+                                value: &mut self.log_stamp_format,
+                                custom: &mut self.log_stamp_custom,
+                                presets: &LOG_STAMPS,
+                                inherited: &inherited,
+                                note: &cx.note("log.timestamp_format"),
+                                error,
+                                help: &mut self.show_stamp_help,
+                            },
+                            &stamp,
+                        );
+                    });
+                });
+                if on && self.show_stamp_help {
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.label(egui::RichText::new(STAMP_HELP).monospace());
+                    });
+                }
+                settings_row(
+                    ui,
+                    "Time zone",
+                    "For the timestamps and the date in the file name",
+                    |ui| {
+                        choice_pick(
+                            ui,
+                            &mut self.log_utc,
+                            cx.inherited.log.utc.unwrap_or(false),
+                            &[(false, "Local"), (true, "UTC")],
+                            &cx.note("log.utc"),
+                        );
+                    },
+                );
+                if on {
+                    let format = opt(&self.log_stamp_format).unwrap_or(inherited);
+                    let sample = match przmterm_term::log::Stamp::new(&format, utc) {
+                        Ok(s) => format!("{} router# show clock", s.format(now)),
+                        Err(_) => "router# show clock".into(),
+                    };
+                    settings_row(ui, "Preview", "A line of the log", |ui| {
+                        log_sample(ui, &sample);
+                    });
+                }
+            },
+        );
+    }
+}
+
+/// What a file name or timestamp row edits: a value set here (empty: the
+/// inherited one), picked from `presets` or written in its own field.
+struct TemplatePick<'a> {
+    id: &'static str,
+    value: &'a mut String,
+    /// The own field is shown.
+    custom: &'a mut bool,
+    presets: &'a [&'static str],
+    /// The inherited value, shown in grey while none is set here.
+    inherited: &'a str,
+    note: &'a str,
+    error: Option<&'a str>,
+    /// The codes are listed (the (?) beside the field toggles it).
+    help: &'a mut bool,
+}
+
+/// A list of `presets`, each shown as what it gives (`show`), and
+/// *Custom*, which opens a field to write one; ↺ when a value is set here.
+fn template_pick(ui: &mut egui::Ui, pick: TemplatePick, show: &dyn Fn(&str) -> String) {
+    let TemplatePick {
+        id,
+        value,
+        custom,
+        presets,
+        inherited,
+        note,
+        error,
+        help,
+    } = pick;
+    let mono = |text: String| egui::RichText::new(text).monospace();
+    let effective = if value.trim().is_empty() {
+        inherited.to_string()
+    } else {
+        value.clone()
+    };
+    let listed = presets.contains(&effective.as_str());
+    let custom_shown = *custom || !listed;
+    ui.horizontal(|ui| {
+        let selected: egui::WidgetText = match (custom_shown, value.trim().is_empty()) {
+            (true, _) => "Custom".into(),
+            (false, true) => mono(show(&effective)).weak().into(),
+            (false, false) => mono(show(&effective)).into(),
+        };
+        crate::widgets::combo(ui, id, selected, |ui| {
+            for preset in presets {
+                if ui
+                    .selectable_label(!custom_shown && effective == *preset, mono(show(preset)))
+                    .on_hover_text(*preset)
+                    .clicked()
+                {
+                    *value = preset.to_string();
+                    *custom = false;
+                }
+            }
+            ui.separator();
+            if ui.selectable_label(custom_shown, "Custom").clicked() {
+                *custom = true;
+                // Start from what is used now, to change it.
+                if value.trim().is_empty() {
+                    *value = effective.clone();
+                }
+            }
+        });
+        if !value.is_empty()
+            && crate::icons::button(ui, crate::icons::Icon::Reset, false)
+                .on_hover_text(format!("Use the inherited value: {note}"))
+                .clicked()
+        {
+            value.clear();
+            *custom = false;
+        }
+    });
+    if custom_shown {
+        ui.horizontal(|ui| {
+            Field::new(value)
+                .hint(inherited)
+                .mono()
+                .width(FIELD_WIDTH)
+                .error(error)
+                .show(ui);
+            if crate::widgets::help_icon(ui, "The codes, with examples")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                *help = !*help;
+            }
+        });
+        if error.is_none() {
+            ui.label(
+                egui::RichText::new(show(&effective))
+                    .monospace()
+                    .font(crate::theme::caption_font())
+                    .color(crate::theme::p().text_secondary),
+            );
         }
     }
+}
+
+/// A line of log text, in a box as wide as a field.
+fn log_sample(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::new()
+        .fill(crate::theme::p().bg_input)
+        .stroke(egui::Stroke::new(1.0, crate::theme::p().border_subtle))
+        .corner_radius(crate::theme::RADIUS_CONTROL)
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.set_width(CONTROL_COLUMN - 16.0);
+            ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
+        });
 }
 
 /// The session defaults' pages inside the Settings window: what is
