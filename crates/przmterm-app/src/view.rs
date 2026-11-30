@@ -660,11 +660,26 @@ impl TerminalView {
                 CursorShape::Bar => cell.with_max_x(cell.min.x + thin),
             };
             if shown && focused {
-                let color = match self.cursor {
-                    CursorShape::Block => cursor_color.gamma_multiply(0.6),
-                    _ => cursor_color,
-                };
-                painter.rect_filled(mark, CornerRadius::ZERO, color);
+                // The cursor in its own colour, as set; a block shows the
+                // character under it again on top, in black or white
+                // (whichever reads on it), as terminals do.
+                painter.rect_filled(mark, CornerRadius::ZERO, cursor_color);
+                if self.cursor == CursorShape::Block
+                    && let Some(under) = screen.view_line(cursor.row + offset).get(cursor.col)
+                    && !under.ch.is_whitespace()
+                    && !under.is_spacer()
+                {
+                    let ink_on = crate::widgets::readable_on(cursor_color);
+                    let format = TextFormat {
+                        font_id: font_id.clone(),
+                        color: ink_on,
+                        italics: under.style.italic,
+                        ..TextFormat::default()
+                    };
+                    let galley =
+                        painter.layout_job(LayoutJob::single_section(under.ch.to_string(), format));
+                    painter.galley(cell.min, galley, ink_on);
+                }
             } else if !focused {
                 match self.cursor {
                     CursorShape::Block => painter.rect_stroke(

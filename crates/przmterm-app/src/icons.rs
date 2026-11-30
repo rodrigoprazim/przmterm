@@ -23,10 +23,6 @@ pub fn add_font(fonts: &mut egui::FontDefinitions) {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
-    /// Hide the side panel.
-    ChevronLeft,
-    /// Show the side panel.
-    ChevronRight,
     Reload,
     Lock,
     Unlock,
@@ -95,14 +91,14 @@ pub enum Icon {
     AllPanes,
     /// Quick connect.
     QuickConnect,
+    /// Keeps the session list open (lit) or lets it hide.
+    Pin,
 }
 
 impl Icon {
     /// The icon's character in the Lucide font.
     fn glyph(self) -> char {
         let code = match self {
-            Icon::ChevronLeft => 0xE06E,
-            Icon::ChevronRight => 0xE06F,
             Icon::ChevronDown => 0xE06D,
             Icon::Reload => 0xE149,
             Icon::Reset => 0xE148,
@@ -141,6 +137,7 @@ impl Icon {
             Icon::Regex => 0xE1FC,
             Icon::AllPanes => 0xE0FF,
             Icon::QuickConnect => 0xE1B4,
+            Icon::Pin => 0xE259,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -156,9 +153,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 40] = [
-        Icon::ChevronLeft,
-        Icon::ChevronRight,
+    const ALL: [Icon; 39] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -197,6 +192,7 @@ impl Icon {
         Icon::Regex,
         Icon::AllPanes,
         Icon::QuickConnect,
+        Icon::Pin,
     ];
 }
 

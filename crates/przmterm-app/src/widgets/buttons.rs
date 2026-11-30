@@ -39,14 +39,19 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// text black or white, whichever reads on it; a shade lighter under the
 /// pointer, darker pressed.
 pub fn colored_button(ui: &mut egui::Ui, text: &str, fill: Color32) -> egui::Response {
-    let ink = if contrast_with_black(fill) {
-        Color32::BLACK
-    } else {
-        Color32::WHITE
-    };
+    let ink = readable_on(fill);
     let hover = fill.lerp_to_gamma(Color32::WHITE, 0.15);
     let pressed = fill.lerp_to_gamma(Color32::BLACK, 0.2);
     filled(ui, text, [fill, hover, pressed], ink)
+}
+
+/// Black or white, whichever text reads better in on `fill`.
+pub fn readable_on(fill: Color32) -> Color32 {
+    if contrast_with_black(fill) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
 }
 
 /// Black text reads better on `fill` than white (by relative luminance).

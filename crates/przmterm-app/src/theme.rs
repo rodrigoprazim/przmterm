@@ -69,6 +69,9 @@ pub struct Palette {
     /// `danger_fill` under the pointer and pressed (destructive buttons).
     pub danger_hover: Color32,
     pub danger_active: Color32,
+    /// A folder in the session list with no colour of its own: the yellow
+    /// of a file manager's folders, deeper in the light look to read on it.
+    pub folder: Color32,
     /// A session being logged: the status bar's log button (with
     /// `on_primary` text) and the icon on its tab. Teal, not red: logging
     /// is a normal state, not an alarm. Readable (3:1 and more) on black,
@@ -112,6 +115,7 @@ pub const DARK: Palette = Palette {
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
     danger_hover: rgb(0x99, 0x1b, 0x1b),
     danger_active: rgb(0x7f, 0x1d, 0x1d),
+    folder: rgb(0xe8, 0xa3, 0x3d),
     logging: rgb(0x0f, 0x76, 0x6e),
     broadcast: rgb(0x6e, 0xc8, 0xff),
     caption_active: rgb(0x1e, 0x3a, 0x8a),
@@ -149,6 +153,7 @@ pub const LIGHT: Palette = Palette {
     danger_fill: rgb(0xb9, 0x1c, 0x1c),
     danger_hover: rgb(0x99, 0x1b, 0x1b),
     danger_active: rgb(0x7f, 0x1d, 0x1d),
+    folder: rgb(0xb7, 0x79, 0x1f),
     logging: rgb(0x0f, 0x76, 0x6e),
     broadcast: rgb(0x00, 0x69, 0xaf),
     caption_active: rgb(0xd6, 0xe2, 0xfb),

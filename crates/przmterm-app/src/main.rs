@@ -515,6 +515,15 @@ fn pane_target(pane: &Pane) -> Option<String> {
 /// The room around the words of the window's menus.
 const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 
+/// The session list's width at first, and the narrowest it opens over the
+/// terminal when unpinned.
+const SESSIONS_WIDTH: f32 = 220.0;
+const SESSIONS_MIN_PEEK: f32 = 180.0;
+/// The strip the unpinned session list folds to (half the old one).
+const FOLDED_WIDTH: f32 = 15.0;
+/// How long the unpinned list stays open after the pointer leaves it.
+const PEEK_CLOSE_DELAY: f64 = 0.3;
+
 /// The narrowest Quick connect's field gets in a narrow window.
 const QUICK_CONNECT_MIN: f32 = 160.0;
 
@@ -929,6 +938,11 @@ struct PrzmApp {
     drag_unlocked: bool,
     /// The session list is folded away for more terminal room.
     sessions_hidden: bool,
+    /// Unpinned, the list is open over the terminal; with when the pointer
+    /// left it, while it is away.
+    sessions_peek: Option<Option<f64>>,
+    /// How wide the pinned list was, for the one opened over the terminal.
+    sessions_width: f32,
     /// Text the session list is filtered by (name, host or IP).
     session_filter: String,
     /// A message for the status bar, set anywhere during a frame.
@@ -1130,6 +1144,8 @@ impl PrzmApp {
             name_dialog: None,
             drag_unlocked: false,
             sessions_hidden: false,
+            sessions_peek: None,
+            sessions_width: SESSIONS_WIDTH,
             session_filter: String::new(),
             notice: None,
             status: None,
@@ -2185,6 +2201,425 @@ impl PrzmApp {
                     self.quick_error = Some(e);
                     ui.ctx().request_repaint();
                 }
+            }
+        }
+    }
+
+    /// The session list: its header (pin, reload, lock, settings, +), the
+    /// search and the tree. `pinned`: shown as a panel; otherwise it is the
+    /// list opened over the terminal from the folded strip.
+    fn sessions_ui(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            // Lit while pinned; unpinned, the list hides to a strip and
+            // opens while the pointer is on it.
+            let pin_hint = if pinned {
+                "Auto hide: fold the sessions to the edge"
+            } else {
+                "Keep the sessions open"
+            };
+            if icons::button(ui, icons::Icon::Pin, pinned)
+                .on_hover_text(format!("{pin_hint}{}", self.keys_hint("toggle_sessions")))
+                .clicked()
+            {
+                actions.push(Action::ToggleSessions);
+            }
+            ui.add_space(2.0);
+            ui.strong("Sessions");
+            ui.add_space(2.0);
+            if icons::button(ui, icons::Icon::Reload, false)
+                .on_hover_text("Reload")
+                .clicked()
+            {
+                self.reload_sessions();
+            }
+            let (lock, hint) = if self.drag_unlocked {
+                (
+                    icons::Icon::Unlock,
+                    "Dragging is on: drag sessions and folders by their dots onto a folder. Click to lock.",
+                )
+            } else {
+                (icons::Icon::Lock, "Unlock to drag sessions and folders between folders")
+            };
+            if icons::button(ui, lock, self.drag_unlocked)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.drag_unlocked = !self.drag_unlocked;
+            }
+            if self.config_dir.is_some()
+                && icons::button(ui, icons::Icon::Gear, false)
+                    .on_hover_text("Settings: the defaults of every session")
+                    .clicked()
+            {
+                self.open_settings(true);
+            }
+            if self.config_dir.is_some() {
+                let plus = icons::button(ui, icons::Icon::Plus, false)
+                    .on_hover_text("New session or folder, or import from SecureCRT");
+                egui::Popup::menu(&plus).show(|ui| {
+                    crate::theme::menu(ui);
+                    if ui.button("New session").clicked() {
+                        self.editor = Some(Editor::new_session(&[]));
+                        ui.close();
+                    }
+                    if ui.button("New folder").clicked() {
+                        self.new_folder();
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .button("Import from SecureCRT")
+                        .on_hover_text(
+                            "An XML export, session .ini files, keyword lists or the \
+                             button bars (ButtonBarV5.ini, in SecureCRT's Config folder)",
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.pick_securecrt(false);
+                    }
+                    if ui
+                        .button("Import a SecureCRT Sessions folder")
+                        .on_hover_text(
+                            "SecureCRT's Config/Sessions folder, with its sub-folders, \
+                             and the button bars next to it",
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.pick_securecrt(true);
+                    }
+                });
+            }
+        });
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut self.session_filter)
+                .hint_text("🔍 Name, host or IP")
+                .desired_width(f32::INFINITY),
+        );
+        // Enter connects to the first match; Esc clears the search.
+        let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // Esc takes the focus off the field before we see it.
+        if (search.has_focus() || search.lost_focus())
+            && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.session_filter.clear();
+        }
+        ui.separator();
+        // Long names stay on one line; the list scrolls sideways.
+        // Solid scroll bars take their own room, so they never cover
+        // the last session (or the end of a long name).
+        ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+        egui::ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                // Rows as close as a file tree's.
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.spacing_mut().interact_size.y = 22.0;
+                let mut picked = Vec::new();
+                // Empty folders are shown too: one just made has no
+                // sessions yet.
+                if self.sessions.root.all_sessions().is_empty()
+                    && self.sessions.root.folders.is_empty()
+                {
+                    let hint = match &self.config_dir {
+                        Some(_) => "No sessions yet.\n+ › New session… adds one.",
+                        None => "No configuration directory.",
+                    };
+                    ui.weak(hint);
+                } else {
+                    let drag = self.drag_unlocked;
+                    // Always shown while unlocked, so the tree does not move mid-drag.
+                    if drag {
+                        let (_, dropped) = ui.dnd_drop_zone::<DragItem, _>(
+                            egui::Frame::default().inner_margin(4.0),
+                            |ui| {
+                                ui.weak("Drop here for the top level");
+                            },
+                        );
+                        if let Some(payload) = dropped {
+                            picked.push(TreeAction::Move(
+                                payload.0.clone(),
+                                self.sessions.root.dir.clone(),
+                            ));
+                        }
+                    }
+                    let filter = self.session_filter.trim().to_lowercase();
+                    if !filter.is_empty()
+                        && !self
+                            .sessions
+                            .root
+                            .all_sessions()
+                            .iter()
+                            .any(|s| session_matches(s, &filter))
+                    {
+                        ui.weak("No session matches.");
+                    }
+                    if search_enter
+                        && let Some(first) = self
+                            .sessions
+                            .root
+                            .all_sessions()
+                            .into_iter()
+                            .find(|s| session_matches(s, &filter))
+                    {
+                        picked.push(TreeAction::Connect(first.clone()));
+                    }
+                    let open: std::collections::HashSet<PathBuf> = self
+                        .tabs
+                        .iter()
+                        .flat_map(|t| &t.panes)
+                        .filter(|p| !p.transport.is_closed())
+                        .filter_map(|p| p.origin.as_ref().map(|o| o.path.clone()))
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .collect();
+                    folder_ui(
+                        ui,
+                        &self.sessions.root,
+                        &mut picked,
+                        drag,
+                        &filter,
+                        &open,
+                        self.tree_expand.take(),
+                        &self.prefs.closed_folders,
+                    );
+                }
+                if !self.sessions.errors.is_empty() {
+                    ui.separator();
+                    let n = self.sessions.errors.len();
+                    let text = if n == 1 {
+                        "1 file with a problem".to_string()
+                    } else {
+                        format!("{n} files with problems")
+                    };
+                    let warn = ui.visuals().warn_fg_color;
+                    if icons::icon_text_button(
+                        ui,
+                        icons::Icon::Warning,
+                        warn,
+                        &text,
+                        None,
+                        Some(warn),
+                    )
+                    .on_hover_text("See which and fix them")
+                    .clicked()
+                    {
+                        self.problems.open = true;
+                    }
+                }
+                // The free space below: right-click for what the
+                // list as a whole can do.
+                if self.config_dir.is_some() {
+                    let room = ui.available_size().max(egui::vec2(0.0, 40.0));
+                    let (_, rest) = ui.allocate_exact_size(room, egui::Sense::click());
+                    rest.context_menu(|ui| list_menu(ui, &mut picked));
+                }
+                {
+                    for p in picked {
+                        match p {
+                            TreeAction::Connect(s) => actions.push(Action::Open(Box::new(s))),
+                            TreeAction::Browse(s, scp) => {
+                                actions.push(Action::BrowseFor(Box::new(s), scp));
+                            }
+                            TreeAction::Edit(s) => self.editor = Some(Editor::edit(&s)),
+                            TreeAction::Duplicate(s) => self.editor = Some(Editor::duplicate(&s)),
+                            TreeAction::Delete(s) => {
+                                self.confirm_delete = Some(Deletion::Session(Box::new(s)))
+                            }
+                            TreeAction::Move(path, dir) => {
+                                let moved = if path.is_dir() {
+                                    przmterm_session::move_folder(&path, &dir)
+                                } else {
+                                    przmterm_session::move_session(&path, &dir)
+                                };
+                                self.notice = Some(match moved {
+                                    Ok(new) if new == path => "Already there.".into(),
+                                    Ok(_) => format!(
+                                        "Moved {}.",
+                                        path.file_stem().unwrap_or_default().to_string_lossy()
+                                    ),
+                                    Err(e) => format!("Cannot move: {e}"),
+                                });
+                                self.reload_sessions();
+                            }
+                            TreeAction::NewSession(trail) => {
+                                self.editor = Some(Editor::new_session(&trail))
+                            }
+                            TreeAction::NewFolder(parent) => {
+                                // An empty path: the top level.
+                                let parent = if parent.as_os_str().is_empty() {
+                                    self.sessions.root.dir.clone()
+                                } else {
+                                    parent
+                                };
+                                self.name_dialog = Some(NameDialog {
+                                    title: "New folder",
+                                    dir: parent,
+                                    rename: false,
+                                    value: String::new(),
+                                    error: None,
+                                    color: None,
+                                })
+                            }
+                            TreeAction::RenameFolder(dir, name) => {
+                                self.name_dialog = Some(NameDialog {
+                                    title: "Rename folder",
+                                    dir,
+                                    rename: true,
+                                    value: name,
+                                    error: None,
+                                    color: None,
+                                })
+                            }
+                            TreeAction::FolderSettings(trail) => {
+                                if let Some(f) = self.sessions.root.find(&trail) {
+                                    self.editor = Some(Editor::folder(f));
+                                }
+                            }
+                            TreeAction::DeleteFolder(dir, name, sessions) => {
+                                self.confirm_delete = Some(Deletion::Folder {
+                                    dir,
+                                    name,
+                                    sessions,
+                                    keep: true,
+                                })
+                            }
+                            TreeAction::Export(path, name) => self.export(&path, &name),
+                            TreeAction::ForgetPassword(s) => {
+                                if let Some(account) = s.password_account() {
+                                    Keychain.delete(&account);
+                                    self.notice =
+                                        Some(format!("Forgot the password for {account}."));
+                                }
+                            }
+                            TreeAction::FolderColor(dir, color) => {
+                                if let Err(e) =
+                                    przmterm_session::set_folder_color(&dir, color.as_deref())
+                                {
+                                    self.notice = Some(format!("Cannot set the colour: {e}"));
+                                }
+                                self.reload_sessions();
+                            }
+                            TreeAction::ExpandAll(open) => {
+                                self.tree_expand = Some(open);
+                                let mut closed = std::collections::BTreeSet::new();
+                                if !open {
+                                    all_folder_keys(&self.sessions.root, &mut closed);
+                                }
+                                self.prefs.closed_folders = closed;
+                                self.save_prefs();
+                            }
+                            TreeAction::FolderOpen(key, open) => {
+                                if open {
+                                    self.prefs.closed_folders.remove(&key);
+                                } else {
+                                    self.prefs.closed_folders.insert(key);
+                                }
+                                self.save_prefs();
+                            }
+                            TreeAction::Reload => {
+                                self.reload_sessions();
+                                self.notice = Some("Read the sessions again.".into());
+                            }
+                            TreeAction::GlobalSettings => self.open_settings(true),
+                            TreeAction::ShowSettingsFolder => {
+                                if let Some(dir) = &self.config_dir
+                                    && let Err(e) = desktop::reveal(dir)
+                                {
+                                    self.notice = Some(format!("Cannot show it: {e}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+    }
+
+    /// The session list unpinned: a narrow strip at the edge, and the list
+    /// over the terminal while the pointer is on the strip or on it (or a
+    /// menu of it is open), so the terminal keeps its size.
+    fn sessions_folded(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let strip = egui::Panel::left("sessions-folded")
+            .frame(theme::sidebar(ui.style()).inner_margin(0))
+            .resizable(false)
+            .exact_size(FOLDED_WIDTH)
+            .show(ui, |ui| {
+                let rect = ui.max_rect();
+                let response = ui.allocate_rect(rect, egui::Sense::hover());
+                // "Sessions" up the strip, as a tab to open it by.
+                let pal = theme::p();
+                let color = if response.hovered() || self.sessions_peek.is_some() {
+                    pal.text_primary
+                } else {
+                    pal.text_secondary
+                };
+                let galley =
+                    ui.painter()
+                        .layout_no_wrap("Sessions".into(), theme::caption_font(), color);
+                let at = egui::pos2(
+                    rect.center().x - galley.size().y / 2.0,
+                    rect.top() + theme::SPACE_8 + galley.size().x,
+                );
+                ui.painter().add(
+                    egui::epaint::TextShape::new(at, galley, color)
+                        .with_angle(-std::f32::consts::FRAC_PI_2),
+                );
+                response.on_hover_text(format!(
+                    "The sessions: they open while the pointer is here{}",
+                    self.keys_hint("toggle_sessions")
+                ));
+                rect
+            });
+        let strip = strip.inner;
+        let ctx = ui.ctx().clone();
+        let pointer = ctx.pointer_latest_pos();
+        let now = ctx.input(|i| i.time);
+        if pointer.is_some_and(|p| strip.contains(p)) {
+            self.sessions_peek = Some(None);
+        }
+        if self.sessions_peek.is_none() {
+            return;
+        }
+        let width = self.sessions_width.max(SESSIONS_MIN_PEEK);
+        let shown = egui::Area::new(egui::Id::unique("sessions-peek"))
+            .order(egui::Order::Middle)
+            .fixed_pos(strip.left_top())
+            .show(&ctx, |ui| {
+                theme::sidebar(ui.style())
+                    .shadow(ui.style().visuals.popup_shadow)
+                    .show(ui, |ui| {
+                        let size = egui::vec2(width, strip.height())
+                            - theme::sidebar(ui.style()).total_margin().sum();
+                        ui.set_min_size(size);
+                        ui.set_max_size(size);
+                        self.sessions_ui(ui, actions, false);
+                    });
+            });
+        // Kept open while the pointer is on the strip or the list, a menu
+        // or a dialog of it is open, or something is being dragged; closed a
+        // moment after the pointer leaves.
+        let inside = pointer.is_some_and(|p| strip.contains(p) || shown.response.rect.contains(p));
+        let busy = egui::Popup::is_any_open(&ctx) || ctx.dragged_id().is_some();
+        let check_again = |after: f64| {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(after.max(0.02)));
+        };
+        if inside {
+            self.sessions_peek = Some(None);
+        } else if busy {
+            // A menu (or a tooltip) may close without a frame: look again.
+            self.sessions_peek = Some(None);
+            check_again(PEEK_CLOSE_DELAY);
+        } else {
+            let left = self.sessions_peek.flatten().unwrap_or(now);
+            if now - left >= PEEK_CLOSE_DELAY {
+                // Drawn this frame: the next one goes without it.
+                self.sessions_peek = None;
+                ctx.request_repaint();
+            } else {
+                self.sessions_peek = Some(Some(left));
+                check_again(PEEK_CLOSE_DELAY - (now - left));
             }
         }
     }
@@ -6119,7 +6554,17 @@ fn tree_row(
             x += ICON;
         }
         match kind {
-            RowKind::Folder(_) => icons::draw(painter, icons::Icon::Folder, icon_rect(x), color),
+            // A folder with no colour of its own: its icon yellow, its name
+            // as any other.
+            RowKind::Folder(None) => icons::draw(
+                painter,
+                icons::Icon::Folder,
+                icon_rect(x),
+                theme::p().folder,
+            ),
+            RowKind::Folder(Some(_)) => {
+                icons::draw(painter, icons::Icon::Folder, icon_rect(x), color)
+            }
             RowKind::Session { protocol, open } => {
                 let icon_color = if open {
                     status_color(true)
@@ -6844,360 +7289,16 @@ impl eframe::App for PrzmApp {
         }
 
         if self.sessions_hidden {
-            egui::Panel::left("sessions-folded")
+            self.sessions_folded(ui, &mut actions);
+        } else {
+            self.sessions_peek = None;
+            let shown = egui::Panel::left("sessions")
                 .frame(theme::sidebar(ui.style()))
-                .resizable(false)
-                .exact_size(30.0)
-                .show(ui, |ui| {
-                    if icons::button(ui, icons::Icon::ChevronRight, false)
-                        .on_hover_text(format!(
-                            "Show the sessions{}",
-                            self.keys_hint("toggle_sessions")
-                        ))
-                        .clicked()
-                    {
-                        actions.push(Action::ToggleSessions);
-                    }
-                });
+                .resizable(true)
+                .default_size(SESSIONS_WIDTH)
+                .show(ui, |ui| self.sessions_ui(ui, &mut actions, true));
+            self.sessions_width = shown.response.rect.width();
         }
-        let mut sessions_open = !self.sessions_hidden;
-        egui::Panel::left("sessions")
-            .frame(theme::sidebar(ui.style()))
-            .resizable(true)
-            .default_size(220.0)
-            .show_collapsible(ui, &mut sessions_open, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    if icons::button(ui, icons::Icon::ChevronLeft, false)
-                        .on_hover_text(format!(
-                            "Hide the sessions{}",
-                            self.keys_hint("toggle_sessions")
-                        ))
-                        .clicked()
-                    {
-                        actions.push(Action::ToggleSessions);
-                    }
-                    ui.add_space(2.0);
-                    ui.strong("Sessions");
-                    ui.add_space(2.0);
-                    if icons::button(ui, icons::Icon::Reload, false)
-                        .on_hover_text("Reload")
-                        .clicked()
-                    {
-                        self.reload_sessions();
-                    }
-                    let (lock, hint) = if self.drag_unlocked {
-                        (
-                            icons::Icon::Unlock,
-                            "Dragging is on: drag sessions and folders by their dots onto a folder. Click to lock.",
-                        )
-                    } else {
-                        (icons::Icon::Lock, "Unlock to drag sessions and folders between folders")
-                    };
-                    if icons::button(ui, lock, self.drag_unlocked)
-                        .on_hover_text(hint)
-                        .clicked()
-                    {
-                        self.drag_unlocked = !self.drag_unlocked;
-                    }
-                    if self.config_dir.is_some()
-                        && icons::button(ui, icons::Icon::Gear, false)
-                            .on_hover_text("Settings: the defaults of every session")
-                            .clicked()
-                    {
-                        self.open_settings(true);
-                    }
-                    if self.config_dir.is_some() {
-                        let plus = icons::button(ui, icons::Icon::Plus, false)
-                            .on_hover_text("New session or folder, or import from SecureCRT");
-                        egui::Popup::menu(&plus).show(|ui| {
-                            crate::theme::menu(ui);
-                            if ui.button("New session").clicked() {
-                                self.editor = Some(Editor::new_session(&[]));
-                                ui.close();
-                            }
-                            if ui.button("New folder").clicked() {
-                                self.new_folder();
-                                ui.close();
-                            }
-                            ui.separator();
-                            if ui
-                                .button("Import from SecureCRT")
-                                .on_hover_text(
-                                    "An XML export, session .ini files, keyword lists or the \
-                                     button bars (ButtonBarV5.ini, in SecureCRT's Config folder)",
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                                self.pick_securecrt(false);
-                            }
-                            if ui
-                                .button("Import a SecureCRT Sessions folder")
-                                .on_hover_text(
-                                    "SecureCRT's Config/Sessions folder, with its sub-folders, \
-                                     and the button bars next to it",
-                                )
-                                .clicked()
-                            {
-                                ui.close();
-                                self.pick_securecrt(true);
-                            }
-                        });
-                    }
-                });
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.session_filter)
-                        .hint_text("🔍 Name, host or IP")
-                        .desired_width(f32::INFINITY),
-                );
-                // Enter connects to the first match; Esc clears the search.
-                let search_enter =
-                    search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                // Esc takes the focus off the field before we see it.
-                if (search.has_focus() || search.lost_focus())
-                    && ui.input(|i| i.key_pressed(egui::Key::Escape))
-                {
-                    self.session_filter.clear();
-                }
-                ui.separator();
-                // Long names stay on one line; the list scrolls sideways.
-                // Solid scroll bars take their own room, so they never cover
-                // the last session (or the end of a long name).
-                ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        // Rows as close as a file tree's.
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.spacing_mut().interact_size.y = 22.0;
-                        let mut picked = Vec::new();
-                        // Empty folders are shown too: one just made has no
-                        // sessions yet.
-                        if self.sessions.root.all_sessions().is_empty()
-                            && self.sessions.root.folders.is_empty()
-                        {
-                            let hint = match &self.config_dir {
-                                Some(_) => "No sessions yet.\n+ › New session… adds one.",
-                                None => "No configuration directory.",
-                            };
-                            ui.weak(hint);
-                        } else {
-                            let drag = self.drag_unlocked;
-                            // Always shown while unlocked, so the tree does not move mid-drag.
-                            if drag {
-                                let (_, dropped) = ui.dnd_drop_zone::<DragItem, _>(
-                                    egui::Frame::default().inner_margin(4.0),
-                                    |ui| {
-                                        ui.weak("Drop here for the top level");
-                                    },
-                                );
-                                if let Some(payload) = dropped {
-                                    picked.push(TreeAction::Move(
-                                        payload.0.clone(),
-                                        self.sessions.root.dir.clone(),
-                                    ));
-                                }
-                            }
-                            let filter = self.session_filter.trim().to_lowercase();
-                            if !filter.is_empty()
-                                && !self
-                                    .sessions
-                                    .root
-                                    .all_sessions()
-                                    .iter()
-                                    .any(|s| session_matches(s, &filter))
-                            {
-                                ui.weak("No session matches.");
-                            }
-                            if search_enter
-                                && let Some(first) = self
-                                    .sessions
-                                    .root
-                                    .all_sessions()
-                                    .into_iter()
-                                    .find(|s| session_matches(s, &filter))
-                            {
-                                picked.push(TreeAction::Connect(first.clone()));
-                            }
-                            let open: std::collections::HashSet<PathBuf> = self
-                                .tabs
-                                .iter()
-                                .flat_map(|t| &t.panes)
-                                .filter(|p| !p.transport.is_closed())
-                                .filter_map(|p| p.origin.as_ref().map(|o| o.path.clone()))
-                                .filter(|p| !p.as_os_str().is_empty())
-                                .collect();
-                            folder_ui(
-                                ui,
-                                &self.sessions.root,
-                                &mut picked,
-                                drag,
-                                &filter,
-                                &open,
-                                self.tree_expand.take(),
-                                &self.prefs.closed_folders,
-                            );
-                        }
-                        if !self.sessions.errors.is_empty() {
-                            ui.separator();
-                            let n = self.sessions.errors.len();
-                            let text = if n == 1 {
-                                "1 file with a problem".to_string()
-                            } else {
-                                format!("{n} files with problems")
-                            };
-                            let warn = ui.visuals().warn_fg_color;
-                            if icons::icon_text_button(
-                                ui,
-                                icons::Icon::Warning,
-                                warn,
-                                &text,
-                                None,
-                                Some(warn),
-                            )
-                            .on_hover_text("See which and fix them")
-                            .clicked()
-                            {
-                                self.problems.open = true;
-                            }
-                        }
-                        // The free space below: right-click for what the
-                        // list as a whole can do.
-                        if self.config_dir.is_some() {
-                            let room = ui.available_size().max(egui::vec2(0.0, 40.0));
-                            let (_, rest) = ui.allocate_exact_size(room, egui::Sense::click());
-                            rest.context_menu(|ui| list_menu(ui, &mut picked));
-                        }
-                        {
-                            for p in picked {
-                                match p {
-                                    TreeAction::Connect(s) => {
-                                        actions.push(Action::Open(Box::new(s)))
-                                    }
-                                    TreeAction::Browse(s, scp) => {
-                                        actions.push(Action::BrowseFor(Box::new(s), scp));
-                                    }
-                                    TreeAction::Edit(s) => self.editor = Some(Editor::edit(&s)),
-                                    TreeAction::Duplicate(s) => {
-                                        self.editor = Some(Editor::duplicate(&s))
-                                    }
-                                    TreeAction::Delete(s) => {
-                                        self.confirm_delete = Some(Deletion::Session(Box::new(s)))
-                                    }
-                                    TreeAction::Move(path, dir) => {
-                                        let moved = if path.is_dir() {
-                                            przmterm_session::move_folder(&path, &dir)
-                                        } else {
-                                            przmterm_session::move_session(&path, &dir)
-                                        };
-                                        self.notice = Some(match moved {
-                                            Ok(new) if new == path => "Already there.".into(),
-                                            Ok(_) => format!(
-                                                "Moved {}.",
-                                                path.file_stem()
-                                                    .unwrap_or_default()
-                                                    .to_string_lossy()
-                                            ),
-                                            Err(e) => format!("Cannot move: {e}"),
-                                        });
-                                        self.reload_sessions();
-                                    }
-                                    TreeAction::NewSession(trail) => {
-                                        self.editor = Some(Editor::new_session(&trail))
-                                    }
-                                    TreeAction::NewFolder(parent) => {
-                                        // An empty path: the top level.
-                                        let parent = if parent.as_os_str().is_empty() {
-                                            self.sessions.root.dir.clone()
-                                        } else {
-                                            parent
-                                        };
-                                        self.name_dialog = Some(NameDialog {
-                                            title: "New folder",
-                                            dir: parent,
-                                            rename: false,
-                                            value: String::new(),
-                                            error: None,
-                                            color: None,
-                                        })
-                                    }
-                                    TreeAction::RenameFolder(dir, name) => {
-                                        self.name_dialog = Some(NameDialog {
-                                            title: "Rename folder",
-                                            dir,
-                                            rename: true,
-                                            value: name,
-                                            error: None,
-                                            color: None,
-                                        })
-                                    }
-                                    TreeAction::FolderSettings(trail) => {
-                                        if let Some(f) = self.sessions.root.find(&trail) {
-                                            self.editor = Some(Editor::folder(f));
-                                        }
-                                    }
-                                    TreeAction::DeleteFolder(dir, name, sessions) => {
-                                        self.confirm_delete = Some(Deletion::Folder {
-                                            dir,
-                                            name,
-                                            sessions,
-                                            keep: true,
-                                        })
-                                    }
-                                    TreeAction::Export(path, name) => self.export(&path, &name),
-                                    TreeAction::ForgetPassword(s) => {
-                                        if let Some(account) = s.password_account() {
-                                            Keychain.delete(&account);
-                                            self.notice =
-                                                Some(format!("Forgot the password for {account}."));
-                                        }
-                                    }
-                                    TreeAction::FolderColor(dir, color) => {
-                                        if let Err(e) = przmterm_session::set_folder_color(
-                                            &dir,
-                                            color.as_deref(),
-                                        ) {
-                                            self.notice = Some(format!("Cannot set the colour: {e}"));
-                                        }
-                                        self.reload_sessions();
-                                    }
-                                    TreeAction::ExpandAll(open) => {
-                                        self.tree_expand = Some(open);
-                                        let mut closed = std::collections::BTreeSet::new();
-                                        if !open {
-                                            all_folder_keys(&self.sessions.root, &mut closed);
-                                        }
-                                        self.prefs.closed_folders = closed;
-                                        self.save_prefs();
-                                    }
-                                    TreeAction::FolderOpen(key, open) => {
-                                        if open {
-                                            self.prefs.closed_folders.remove(&key);
-                                        } else {
-                                            self.prefs.closed_folders.insert(key);
-                                        }
-                                        self.save_prefs();
-                                    }
-                                    TreeAction::Reload => {
-                                        self.reload_sessions();
-                                        self.notice = Some("Read the sessions again.".into());
-                                    }
-                                    TreeAction::GlobalSettings => self.open_settings(true),
-                                    TreeAction::ShowSettingsFolder => {
-                                        if let Some(dir) = &self.config_dir
-                                            && let Err(e) = desktop::reveal(dir)
-                                        {
-                                            self.notice = Some(format!("Cannot show it: {e}"));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                    });
-            });
 
         // Added after the session list: the tabs and buttons span the
         // terminal only, and the session list reaches up to the toolbar.
