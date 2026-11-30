@@ -16,8 +16,6 @@ import subprocess
 import sys
 
 ICONS = [
-    "chevron-left",
-    "chevron-right",
     "chevron-down",
     "rotate-cw",
     "rotate-ccw",
@@ -56,6 +54,7 @@ ICONS = [
     "regex",
     "layout-grid",
     "zap",
+    "pin",
 ]
 
 

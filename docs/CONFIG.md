@@ -376,8 +376,8 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | --- | --- | --- |
 | `new_tab` | New tab (same session) | `Cmd+Shift+T` |
 | `new_shell_tab` | New PrzmTerm tab | `Cmd+Shift+N` |
-| `close_pane` | Close pane | `Cmd+Shift+W` |
-| `close_tab` | Close tab | — |
+| `close_tab` | Close tab | `Cmd+Shift+W` |
+| `close_pane` | Close pane (in a split tab) | — |
 | `next_tab` | Next tab | `Ctrl+Tab` |
 | `previous_tab` | Previous tab | `Ctrl+Shift+Tab` |
 | `split_grid` | Split: grid | `Cmd+Shift+G` |

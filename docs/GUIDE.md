@@ -27,7 +27,11 @@ How to use PrzmTerm, task by task. Two references go with it: the
 
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
-bar** at the bottom. **Quick connect** takes `user@host:port` (also
+bar** at the bottom. The pin above the session list (lit while pinned)
+lets it hide: it folds to a narrow *Sessions* strip at the edge, opens over
+the terminal while the pointer is on the strip, and folds again a moment
+after the pointer leaves (the terminal keeps its size); its pin, or *View ›
+Session List*, pins it again. **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
 after a ⚡ (a click on it puts the keyboard in the field), takes the width
 the row leaves, and what is wrong with a target shows under
@@ -304,7 +308,7 @@ display's cookie from `xauth`; the server only ever sees a random stand-in.
 | New tab (same session, no new login) | Ctrl+Shift+T | ⌘⇧T |
 | New PrzmTerm tab (to connect to another host) | Ctrl+Shift+N | ⌘⇧N |
 | Split: grid / side by side / stacked | Ctrl+Shift+G / D / E | ⌘⇧G / D / E |
-| Close pane | Ctrl+Shift+W | ⌘⇧W |
+| Close tab | Ctrl+Shift+W | ⌘⇧W |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
 | Copy | Ctrl+Shift+C, or Ctrl+C with a selection | ⌘C |
 | Paste | Ctrl+Shift+V or Ctrl+V | ⌘V |

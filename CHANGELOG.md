@@ -7,6 +7,16 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The session list's ‹ is a pin, lit while the list is pinned. Unpinned,
+  the list folds to a strip half as wide as before, with *Sessions* up it;
+  the list opens over the terminal while the pointer is on the strip (the
+  terminal keeps its size) and folds again a moment after it leaves; a menu
+  opened from it keeps it open.
+- Ctrl+Shift+W (⌘⇧W) closes the tab; *Close pane*, which closes one pane of
+  a split tab, has no shortcut by default.
+
 ## [1.0.0-rc.12] - 2026-11-30
 
 ### Added

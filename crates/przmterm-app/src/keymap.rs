@@ -29,13 +29,13 @@ pub const COMMANDS: [Command; 30] = [
         default: Some("Cmd+Shift+N"),
     },
     Command {
-        id: "close_pane",
-        label: "Close pane",
+        id: "close_tab",
+        label: "Close tab",
         default: Some("Cmd+Shift+W"),
     },
     Command {
-        id: "close_tab",
-        label: "Close tab",
+        id: "close_pane",
+        label: "Close pane (in a split tab)",
         default: None,
     },
     Command {
