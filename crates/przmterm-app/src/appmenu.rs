@@ -178,7 +178,9 @@ pub fn about(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
             ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
         }
         ui.heading("PrzmTerm");
-        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+        // A test build of the release workflow says which one it is.
+        let version = option_env!("PRZMTERM_BUILD").unwrap_or(env!("CARGO_PKG_VERSION"));
+        ui.label(format!("Version {version}"));
         ui.add_space(6.0);
         ui.label("A fast, lightweight terminal for SSH, Telnet and serial, built in Rust.");
         ui.add_space(6.0);

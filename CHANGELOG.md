@@ -25,9 +25,19 @@ All notable changes to PrzmTerm are recorded here. The format follows
   *Color* in the button's editor (eight colours or any other from the
   picker; `color = "#rrggbb"` in `buttons.toml`). Their text turns black or
   white, whichever reads.
+- The Debian / Ubuntu package carries AppStream metadata, so software
+  centres (GNOME Software, KDE Discover) show it as *PrzmTerm* with its icon
+  instead of the package name `przmterm`.
+- *Help › About* of a test build shows its run number and commit
+  (`1.0.0-rc.11+test.85.0f122fd`).
 
 ### Changed
 
+- Test builds are numbered (`…+test.85.0f122fd`), so each `.deb` is newer
+  than the one before for dpkg and installs over it; with the commit alone
+  a later build could count as older and not be installed.
+- curve25519-dalek 5.1.0 (RUSTSEC-2026-0620; its AVX-512 backend, the one
+  affected, was never built into PrzmTerm).
 - Logging is on by default: every connection is logged unless *Log to
   file* is turned off (`[log] enabled = false`).
 - The status bar starts with where the pane is connected: its state,

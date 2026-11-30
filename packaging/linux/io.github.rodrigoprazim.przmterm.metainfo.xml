@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: what software centres (GNOME Software, KDE
+     Discover) show for the installed package, its name and icon among them.
+     scripts/linux-deb.sh fills in @VERSION@ and @DATE@. -->
+<component type="desktop-application">
+  <id>io.github.rodrigoprazim.przmterm</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>PrzmTerm</name>
+  <summary>SSH, Telnet and serial terminal</summary>
+  <developer id="io.github.rodrigoprazim">
+    <name>Rodrigo Prazim</name>
+  </developer>
+  <description>
+    <p>
+      A terminal for network and systems engineers: SSH, Telnet and serial
+      consoles with a session tree and inherited settings.
+    </p>
+    <ul>
+      <li>Tabs and split panes, with sending to every session of a tab</li>
+      <li>Logging, keyword highlighting and a button bar</li>
+      <li>Scripts, SFTP and SCP, and a password vault</li>
+      <li>Imports SecureCRT sessions</li>
+    </ul>
+    <p>A native program: no Electron, no web view.</p>
+  </description>
+  <launchable type="desktop-id">io.github.rodrigoprazim.przmterm.desktop</launchable>
+  <icon type="stock">io.github.rodrigoprazim.przmterm</icon>
+  <url type="homepage">https://github.com/rodrigoprazim/przmterm</url>
+  <url type="bugtracker">https://github.com/rodrigoprazim/przmterm/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>System</category>
+  </categories>
+  <keywords>
+    <keyword>ssh</keyword>
+    <keyword>telnet</keyword>
+    <keyword>serial</keyword>
+    <keyword>console</keyword>
+    <keyword>terminal</keyword>
+    <keyword>sftp</keyword>
+  </keywords>
+  <provides>
+    <binary>przmterm</binary>
+    <binary>przm</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

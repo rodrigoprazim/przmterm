@@ -29,8 +29,12 @@ jobs:
         run: |
           manifest=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            # Test build: the version plus the commit, e.g. 1.0.0-dev+5220be3.
-            echo "version=$manifest+${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            # Test build: the version, the run's number and the commit, e.g.
+            # 1.0.0-rc.11+test.85.0f122fd. The number makes each build newer
+            # than the last for dpkg (a commit hash alone sorts at random,
+            # and an "older" .deb is not installed over a "newer" one);
+            # "test" sorts after the bare hashes of earlier test builds.
+            echo "version=$manifest+test.$GITHUB_RUN_NUMBER.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -70,6 +74,8 @@ jobs:
       # Windows binaries are signed through the SignPath Foundation when its
       # token is set (docs/VERSIONING.md, "Signing").
       SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # What About shows as the version: a test build's number and commit.
+      PRZMTERM_BUILD: ${{ needs.verify.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable

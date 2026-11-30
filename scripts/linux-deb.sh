@@ -4,7 +4,8 @@
 #   scripts/linux-deb.sh VERSION BIN_DIR OUT.deb
 #
 # BIN_DIR holds przmterm and przm. The package puts them in /usr/bin, with
-# a menu entry and the icon; PrzmTerm updates it through `pkexec dpkg -i`.
+# a menu entry, the icon and AppStream metadata; PrzmTerm updates it
+# through `pkexec dpkg -i`.
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: $0 VERSION BIN_DIR OUT.deb" >&2; exit 2; }
@@ -27,6 +28,12 @@ install -Dm644 "$root/packaging/linux/$id.desktop" "$pkg/usr/share/applications/
 install -Dm644 "$root/assets/icon-256.png" "$pkg/usr/share/icons/hicolor/256x256/apps/$id.png"
 install -Dm644 "$root/assets/icon.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$id.svg"
 install -Dm644 "$root/packaging/linux/copyright" "$pkg/usr/share/doc/przmterm/copyright"
+# AppStream: software centres show "PrzmTerm" and the icon for the package
+# instead of its name, przmterm.
+install -d "$pkg/usr/share/metainfo"
+sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" \
+  "$root/packaging/linux/$id.metainfo.xml" >"$pkg/usr/share/metainfo/$id.metainfo.xml"
+chmod 644 "$pkg/usr/share/metainfo/$id.metainfo.xml"
 
 # The C library it needs: the newest symbol version the programs use.
 glibc=$(objdump -T "$bin/przmterm" "$bin/przm" | grep -o 'GLIBC_[0-9.]*' |
