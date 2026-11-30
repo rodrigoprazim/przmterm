@@ -6475,9 +6475,13 @@ impl eframe::App for PrzmApp {
                     self.menu_bar(ui, &mut actions);
                     ui.separator();
                 }
+                // No spacing after the icon (set before it: egui spaces after
+                // each widget): the room around its glyph puts it as far from
+                // the field as the (?) is on the other side.
+                ui.spacing_mut().item_spacing.x = 0.0;
                 let focus_quick_connect = quick_connect_icon(ui);
-                ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
                     // In a split tab: give the panes their tabs back.
                     if self.tabs[self.active_tab].panes.len() > 1
