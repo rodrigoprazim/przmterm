@@ -2194,7 +2194,9 @@ impl PrzmApp {
         // A menu bar takes the whole row: given only the room its titles
         // need, Quick connect and the rest follow on the same row.
         let font = egui::TextStyle::Button.resolve(ui.style());
-        let pad = MENU_PADDING.x * 2.0 + ui.spacing().item_spacing.x;
+        let spacing = ui.spacing().item_spacing.x;
+        let pad = MENU_PADDING.x * 2.0 + spacing;
+        // Spacing between the titles, none after the last.
         let width: f32 = menubar::MENUS
             .iter()
             .map(|(title, _)| {
@@ -2204,11 +2206,17 @@ impl PrzmApp {
                         .x
                 }) + pad
             })
-            .sum();
+            .sum::<f32>()
+            - spacing;
+        // No spacing after the bar (set before it: egui spaces after each
+        // widget): Help's own padding stands it off the separator, as far
+        // as the separator is from Quick connect's icon.
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.allocate_ui_with_layout(
             egui::vec2(width, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
+                ui.spacing_mut().item_spacing.x = spacing;
                 let style = |s: &mut egui::Style| {
                     egui::containers::menu::menu_style(s);
                     // Room around the words of titles and entries.
@@ -2227,6 +2235,7 @@ impl PrzmApp {
                     });
             },
         );
+        ui.spacing_mut().item_spacing.x = spacing;
         if let Some(id) = picked {
             self.menu_pick(&ui.ctx().clone(), id, actions);
         }
