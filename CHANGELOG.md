@@ -7,6 +7,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] - 2026-11-30
+
 ### Added
 
 - Timestamps in session logs: *Timestamp each line* (in a session's, a
@@ -1123,7 +1125,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Desktop app with a session tree, terminal widget, xterm key mapping and a demo shell.
 - CI on Linux, macOS and Windows and a release workflow for version tags.
 
-[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.11...main
+[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.12...main
 [0.1.0]: https://github.com/rodrigoprazim/przmterm/releases/tag/v0.1.0
 [0.2.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.2.0...v0.3.0
@@ -1144,3 +1146,4 @@ All notable changes to PrzmTerm are recorded here. The format follows
 [1.0.0-rc.9]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.10]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.9...v1.0.0-rc.10
 [1.0.0-rc.11]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.10...v1.0.0-rc.11
+[1.0.0-rc.12]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.11...v1.0.0-rc.12
