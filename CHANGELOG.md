@@ -16,6 +16,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - **● REC** on a tab whose session is logged, with the file in its tooltip.
 - Tabs show *reconnecting* (arrows, amber) while an automatic reconnect is
   waiting.
+- Quick connect remembers what was opened with it: the arrow beside the
+  field lists the last 20 (newest first) to open again, or clears them
+  (kept in `preferences.toml`, `quick_connect_history`). Its (?) lists the
+  forms it takes. It connects on Enter; the *Connect* button is gone.
 
 ### Changed
 
@@ -31,6 +35,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The **+** above the sessions keeps New session, New folder and the
   SecureCRT imports; the app's other windows are in the menus.
 - The keyword rules' colour column says *Background* in full.
+- Highlights: the text field takes the window's width, the buttons line
+  up on the right.
 - One *Settings* window for PrzmTerm's own settings (*General*,
   *Appearance*, *Mouse*) and the session defaults (the global settings);
   the gear above the sessions opens it at the session defaults. Update
@@ -57,8 +63,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   connect without changing anything (a modern server still picks a modern
   one; a connection that does not shows the *legacy* badge).
   `legacy_algorithms = false` offers only modern ones.
-- The session and tab menus say *Session settings* (it was *Edit* and
-  *Session Options*); the list's menu has *Session defaults*.
+- The tab's menu says *Session Settings* (it was *Session Options*); the
+  list's menu has *Session defaults*.
 - A new look for the interface, dark and light: zinc greys, a deeper blue
   accent, rounder corners on controls (6) and windows (10), Inter Medium on
   buttons, and status colours (connected, disconnected, legacy, logging)

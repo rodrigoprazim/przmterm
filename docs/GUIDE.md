@@ -27,8 +27,10 @@ How to use PrzmTerm, task by task. Two references go with it: the
 
 The window has the **menus** and **Quick connect** at the top, the
 **session list** on the left, the **tabs** on the right and the **status
-bar** at the bottom. **Quick connect** takes
-`user@host:port` (also `telnet://host` and `serial://PORT@BAUD`), and a double
+bar** at the bottom. **Quick connect** takes `user@host:port` (also
+`telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its (?)
+lists the forms it takes, and the arrow beside the field lists what was
+opened there before (the last 20), to open again with a click. A double
 click on a saved session opens it.
 
 The first tab is PrzmTerm's own small shell, not a system one: `ssh
@@ -99,7 +101,7 @@ names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
 *Sessions* (or *File* › *New Session*), or right-click a session for
-*Session settings*, *Duplicate* and *Delete*. Right-click
+*Edit*, *Duplicate* and *Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
@@ -116,7 +118,7 @@ updates, the settings folder, backup, the vault, shortcuts and the detailed
 log; *Appearance*; *Mouse*) and, under *Session defaults*, the global
 settings every session inherits. The gear above the sessions opens it at
 the session defaults. A session's or folder's settings (right-click ›
-*Session settings* or *Folder settings*) have the same pages:
+*Edit* or *Folder settings*) have the same pages:
 
 | Page | What is on it |
 | --- | --- |

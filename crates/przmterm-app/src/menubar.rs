@@ -85,7 +85,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
                 "File Browser",
                 &[Item("open_sftp", "SFTP"), Item("open_scp", "SCP")],
             ),
-            Item("send_files", "Send Files (Zmodem, Ymodem, Xmodem)"),
+            Item("send_files", "Send Files"),
             Item("receive_files", "Receive Files"),
             Separator,
             Item("send_break", "Send BREAK"),

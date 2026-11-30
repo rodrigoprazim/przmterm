@@ -515,6 +515,21 @@ fn pane_target(pane: &Pane) -> Option<String> {
     }
 }
 
+/// The room around the words of the window's menus.
+const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
+
+/// What Quick connect takes, in its (?).
+const QUICK_CONNECT_HELP: &str = "Type and press Enter:\n\
+    10.0.0.1 — SSH, with the global settings' user name\n\
+    admin@10.0.0.1 — SSH as admin\n\
+    admin@router.example.com:2222 — another port\n\
+    admin@[2001:db8::1]:22 — IPv6\n\
+    telnet://10.0.0.1 — Telnet (port 23)\n\
+    serial://COM3@9600 — a serial port (Windows)\n\
+    serial:///dev/ttyUSB0@115200 — a serial port (Linux, macOS)\n\
+    -v admin@10.0.0.1 — with each login step shown\n\
+    The arrow beside the field lists what was opened here before.";
+
 /// The protocol and where a pane is connected, for the status bar:
 /// `admin@10.0.0.1:22`, `/dev/ttyUSB0 9600 8N1`; a pane with no session
 /// shows its label.
@@ -1959,6 +1974,8 @@ impl PrzmApp {
                 .iter()
                 .any(|p| p.origin.is_some() && p.transport.is_closed()),
             "disconnect" => tab.connected() > 0,
+            // One pane: closing it is closing the tab (that entry).
+            "close_pane" => tab.panes.len() > 1,
             "clone_session" | "act-session-settings" => session,
             "act-open-log" | "act-reveal-log" => has_log,
             "act-log-settings" => pane.origin.as_ref().is_some_and(|s| s.path.is_file()),
@@ -2031,13 +2048,14 @@ impl PrzmApp {
     }
 
     /// The menu bar in the window (Windows and Linux; macOS has its own).
+    /// Its entries' padding is [`MENU_PADDING`].
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     fn menu_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let mut picked = None;
         // A menu bar takes the whole row: given only the room its titles
         // need, Quick connect and the rest follow on the same row.
         let font = egui::TextStyle::Button.resolve(ui.style());
-        let pad = ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x;
+        let pad = MENU_PADDING.x * 2.0 + ui.spacing().item_spacing.x;
         let width: f32 = menubar::MENUS
             .iter()
             .map(|(title, _)| {
@@ -2052,14 +2070,22 @@ impl PrzmApp {
             egui::vec2(width, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                egui::MenuBar::new().ui(ui, |ui| {
-                    for (title, entries) in menubar::MENUS {
-                        ui.menu_button(*title, |ui| {
-                            theme::menu(ui);
-                            self.menu_entries(ui, entries, &mut picked);
-                        });
-                    }
-                });
+                let style = |s: &mut egui::Style| {
+                    egui::containers::menu::menu_style(s);
+                    // Room around the words of titles and entries.
+                    s.spacing.button_padding = MENU_PADDING;
+                };
+                egui::MenuBar::new()
+                    .style(style)
+                    .config(egui::containers::menu::MenuConfig::new().style(style))
+                    .ui(ui, |ui| {
+                        for (title, entries) in menubar::MENUS {
+                            ui.menu_button(*title, |ui| {
+                                theme::menu(ui);
+                                self.menu_entries(ui, entries, &mut picked);
+                            });
+                        }
+                    });
             },
         );
         if let Some(id) = picked {
@@ -2088,7 +2114,7 @@ impl PrzmApp {
                 }
                 menubar::Entry::Sub(title, inner) => {
                     ui.menu_button(*title, |ui| {
-                        theme::menu(ui);
+                        theme::compact_menu(ui);
                         self.menu_entries(ui, inner, picked);
                     });
                 }
@@ -6195,7 +6221,7 @@ fn folder_ui(
             {
                 picked.push(TreeAction::Browse(s.clone(), scp));
             }
-            if ui.button("Session settings").clicked() {
+            if ui.button("Edit").clicked() {
                 picked.push(TreeAction::Edit(s.clone()));
                 ui.close();
             }
@@ -6308,20 +6334,54 @@ impl eframe::App for PrzmApp {
                     self.menu_bar(ui, &mut actions);
                     ui.separator();
                 }
+                ui.spacing_mut().item_spacing.x = theme::SPACE_4;
                 ui.label("Quick connect");
+                crate::widgets::help_icon(ui, QUICK_CONNECT_HELP);
+                ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut self.quick_connect)
-                        .hint_text("user@host:port")
+                        .hint_text("user@host:port, then Enter")
+                        .font(egui::TextStyle::Monospace)
                         .desired_width(240.0),
                 );
-                let submitted = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if ui.button("Connect").clicked() || submitted {
+                let mut go = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                // What was opened here before, newest first.
+                let history = icons::button(ui, icons::Icon::ChevronDown, false)
+                    .on_hover_text("Opened with Quick connect before");
+                let mut clear = false;
+                egui::Popup::menu(&history).show(|ui| {
+                    theme::menu(ui);
+                    if self.prefs.quick_connect_history.is_empty() {
+                        ui.weak("Nothing opened with Quick connect yet.");
+                    }
+                    for target in &self.prefs.quick_connect_history {
+                        if ui.button(egui::RichText::new(target).monospace()).clicked() {
+                            self.quick_connect = target.clone();
+                            go = true;
+                            ui.close();
+                        }
+                    }
+                    if !self.prefs.quick_connect_history.is_empty() {
+                        ui.separator();
+                        if ui.button("Clear History").clicked() {
+                            clear = true;
+                            ui.close();
+                        }
+                    }
+                });
+                if clear {
+                    self.prefs.quick_connect_history.clear();
+                    self.save_prefs();
+                }
+                if go {
                     match Session::quick_connect_with(
                         &self.quick_connect,
                         &self.sessions.root.inherited,
                     ) {
                         Ok(session) => {
                             self.quick_error = None;
+                            self.prefs.remember_quick_connect(&self.quick_connect);
+                            self.save_prefs();
                             actions.push(Action::Open(Box::new(session)));
                         }
                         Err(e) => self.quick_error = Some(e),
