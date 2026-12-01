@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrzmTerm: SSH, Telnet and serial terminal for network engineers</title>
+<meta name="description" content="A native terminal client for network and systems engineers: SSH, Telnet and serial consoles, a session tree with inherited settings, logging and automation. Written in Rust for macOS, Windows and Linux.">
+<meta name="theme-color" content="#0a0c18">
+<meta property="og:title" content="PrzmTerm">
+<meta property="og:description" content="SSH, Telnet and serial in one native app. Written in Rust for macOS, Windows and Linux. No Electron, no web view.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 100 824 824'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2317606b'/%3E%3Cstop offset='1' stop-color='%231a1c3a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='100' y='100' width='824' height='824' rx='186' fill='url(%23b)'/%3E%3Cpath d='M250 300L360 300L560 512L450 512Z' fill='%238fe3ff'/%3E%3Cpath d='M250 300L450 512L405 512L250 348Z' fill='%234fb6e8'/%3E%3Cpath d='M450 512L560 512L360 724L250 724Z' fill='%232f86c4'/%3E%3Cpath d='M450 512L405 512L250 676L250 724Z' fill='%231d6aa6'/%3E%3Crect x='600' y='636' width='200' height='88' rx='10' fill='%23f4f8fc'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ------------------------------------------------------------------
+   Tokens. Page colours come from the PrzmTerm icon (teal → indigo
+   tile, the four prism facets, the white cursor); the app mock-up
+   uses the dark palette from crates/przmterm-app/src/theme.rs.
+------------------------------------------------------------------- */
+:root{
+  --page:#0a0c18;          /* the icon's indigo, taken to night */
+  --page-2:#0e1124;
+  --line:#1e2340;
+  --line-2:#2a3157;
+  --text:#edeef5;
+  --text-2:#a3a8c3;
+  --text-3:#6f7596;
+
+  --prism-1:#8fe3ff;       /* light facet */
+  --prism-2:#4fb6e8;
+  --prism-3:#2f86c4;
+  --prism-4:#1d6aa6;       /* deep facet */
+  --cursor:#6ec8ff;        /* the terminal cursor */
+  --cursor-white:#f4f8fc;  /* the icon's cursor */
+  --teal:#17606b;
+  --primary:#2563eb;
+  --primary-hover:#1d4ed8;
+
+  /* app (theme.rs, DARK) */
+  --a-app:#121214; --a-side:#18181b; --a-surface:#1f1f23; --a-input:#27272a;
+  --a-hover:#2e2e33; --a-sel:#1b2b4f; --a-border:#2a2a30; --a-border-2:#3f3f46;
+  --a-text:#ededef; --a-text-2:#a1a1aa; --a-text-3:#71717a;
+  --a-primary-text:#60a5fa; --a-success:#22c55e; --a-warning:#f59e0b;
+  --a-danger:#ef4444; --a-folder:#e8a33d; --a-logging:#0f766e;
+
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+
+  --step--1:.875rem; --step-0:1rem; --step-1:1.25rem; --step-2:1.6rem;
+  --step-3:2.25rem; --step-4:clamp(2.4rem,5.4vw,4.4rem);
+  --wrap:1180px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:var(--page);color:var(--text);font-family:var(--sans);font-size:var(--step-0);line-height:1.6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
+a{color:var(--prism-1);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--cursor);outline-offset:3px;border-radius:6px}
+code,pre,kbd{font-family:var(--mono)}
+img,svg{display:block}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+
+/* ---------- nav ---------- */
+.nav{position:sticky;top:0;z-index:50;background:rgba(10,12,24,.72);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.scrolled{border-bottom-color:var(--line)}
+.nav-in{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:600;font-size:1.05rem;letter-spacing:-.01em}
+.brand:hover{text-decoration:none}
+.brand svg{width:30px;height:30px}
+.nav-links{display:flex;gap:22px;margin-left:8px}
+.nav-links a{color:var(--text-2);font-size:var(--step--1);font-weight:500}
+.nav-links a:hover{color:var(--text);text-decoration:none}
+.nav-end{margin-left:auto;display:flex;align-items:center;gap:10px}
+.lang{display:flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.lang button{background:none;border:0;color:var(--text-3);font:500 .75rem var(--sans);padding:6px 9px;cursor:pointer}
+.lang button[aria-pressed="true"]{background:var(--line);color:var(--text)}
+.gh{display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:var(--step--1);font-weight:500;padding:7px 10px;border-radius:8px;border:1px solid var(--line-2)}
+.gh:hover{color:var(--text);border-color:var(--text-3);text-decoration:none}
+.gh svg{width:16px;height:16px}
+.gh .stars{color:var(--text-3);font-variant-numeric:tabular-nums}
+.gh .stars:empty{display:none}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 .95rem var(--sans);padding:12px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;transition:background .15s,box-shadow .2s,border-color .15s;white-space:nowrap}
+.btn:hover{text-decoration:none}
+.btn svg{width:18px;height:18px;flex:none}
+.btn-primary{background:var(--primary);color:#fff;}
+.btn-primary:hover{background:var(--primary-hover);}
+.btn-ghost{color:var(--text);border-color:var(--line-2);background:rgba(255,255,255,.02)}
+.btn-ghost:hover{border-color:var(--text-3);background:rgba(255,255,255,.05)}
+.btn-sm{padding:8px 14px;font-size:.85rem;border-radius:8px}
+.btn .sub{font-weight:400;opacity:.75;font-size:.8rem}
+
+/* ---------- hero ---------- */
+.hero{position:relative;padding:88px 0 0;isolation:isolate}
+.beam{position:absolute;inset:-120px 0 auto 0;height:1100px;z-index:-1;pointer-events:none;overflow:hidden;mask-image:linear-gradient(#000 60%,transparent);-webkit-mask-image:linear-gradient(#000 60%,transparent)}
+.beam::before{content:"";position:absolute;left:50%;top:-10%;width:1600px;height:1400px;transform:translateX(-50%);
+  background:
+    radial-gradient(ellipse 38% 30% at 50% 58%,rgba(37,99,235,.14),transparent 70%),
+    conic-gradient(from 200deg at 50% 0%,transparent 0deg,rgba(143,227,255,.05) 8deg,rgba(79,182,232,.08) 14deg,rgba(47,134,196,.06) 20deg,rgba(29,106,166,.03) 26deg,transparent 34deg,transparent 360deg)}
+.beam::after{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:56px 56px;opacity:.28;mask-image:radial-gradient(ellipse 60% 45% at 50% 30%,#000 10%,transparent 70%);-webkit-mask-image:radial-gradient(ellipse 60% 45% at 50% 30%,#000 10%,transparent 70%)}
+.hero-copy{text-align:center;max-width:860px;margin:0 auto}
+.release-pill{display:inline-flex;align-items:center;gap:10px;padding:5px 6px 5px 6px;border:1px solid var(--line-2);border-radius:999px;background:rgba(14,17,36,.7);color:var(--text-2);font-size:.85rem;margin-bottom:28px}
+.release-pill:hover{text-decoration:none;border-color:var(--prism-3);color:var(--text)}
+.release-pill .tag{white-space:nowrap;font-family:var(--mono);font-size:.78rem;color:#06121c;background:var(--prism-1);padding:2px 9px;border-radius:999px;font-weight:500;}
+.release-pill .txt{padding-right:8px}
+h1{font-size:var(--step-4);line-height:1.04;letter-spacing:-.035em;font-weight:650;margin:0 0 22px;text-wrap:balance}
+h1 .mark{display:inline-flex;align-items:baseline;gap:.14em;vertical-align:baseline}
+h1 .chev{display:inline-block;width:.62em;height:.74em;transform:translateY(.06em);}
+h1 .cur{display:inline-block;width:.42em;height:.16em;background:var(--cursor-white);border-radius:.03em;margin-left:.12em;animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.lede{font-size:clamp(1.05rem,1.6vw,1.22rem);color:var(--text-2);max-width:640px;margin:0 auto 34px;text-wrap:pretty}
+.cta{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.fine{margin:18px 0 0;color:var(--text-3);font-size:.85rem}
+.fine a{color:var(--text-2)}
+
+/* ---------- app mock-up: drawn from a screenshot of the real window ---------- */
+.stage{position:relative;margin:64px auto 0;max-width:1180px;padding:0 24px}
+.app{--t-bar:#252525;--t-app:#121214;--t-side:#18171c;--t-term:#191a1f;--t-field:#27262b;--t-line:#232228;--t-text:#d6d6da;--t-dim:#8b8a90;
+  border-radius:10px;background:var(--t-app);border:1px solid #2e2e34;overflow:hidden;font-family:var(--sans);color:var(--t-text);font-size:12.5px;line-height:1.35;text-align:left;user-select:none}
+.app svg{width:14px;height:14px;flex:none}
+.w-title{position:relative;display:flex;align-items:center;height:28px;padding:0 12px;background:var(--t-bar);color:#9b9b9b;font-size:12px}
+.lights{display:flex;gap:8px;margin-right:14px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}
+.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.w-tool{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-bottom:1px solid var(--t-line);color:#b4b4b8}
+.w-tool .qc{flex:1;height:22px;border-radius:6px;background:var(--t-field);color:var(--t-dim);display:flex;align-items:center;padding:0 9px;font-size:12px;white-space:nowrap;overflow:hidden}
+.w-tool .sep{width:1px;height:18px;background:var(--t-line)}
+.w-body{display:flex;height:476px}
+.w-side{width:204px;flex:none;background:var(--t-side);border-right:1px solid var(--t-line);display:flex;flex-direction:column;overflow:hidden}
+.w-side-h{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;color:#c9c9cd;font-weight:500}
+.w-side-h b{font-weight:500;margin-right:auto}
+.w-side-h svg{color:#b4b4b8}
+.w-search{display:flex;align-items:center;gap:6px;height:22px;margin:0 8px 8px;border-radius:6px;background:var(--t-field);color:var(--t-dim);padding:0 8px;font-size:12px}
+.w-search svg{width:12px;height:12px}
+.w-tree{list-style:none;margin:0;padding:0 4px;font-size:12.5px}
+.w-tree li{display:flex;align-items:center;gap:6px;height:21px;padding:0 6px;border-radius:4px;white-space:nowrap;color:#dcdce0}
+.w-tree li.sel{background:#262a36}
+.w-tree .c{width:10px;color:#8b8a90;font-size:8px;text-align:center}
+.w-tree .i1{padding-left:22px}
+.w-tree .i0s{padding-left:22px}
+.w-tree .fold{color:#e8a33d}
+.w-tree .sess{color:#a1a1aa;width:13px;height:13px}
+.w-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.w-tabs{display:flex;height:30px;background:var(--t-side);border-bottom:1px solid var(--t-line)}
+.w-tab{display:flex;align-items:center;gap:7px;padding:0 10px 0 12px;max-width:260px;background:var(--t-term);border-right:1px solid var(--t-line);white-space:nowrap}
+.w-tab .nm{overflow:hidden;text-overflow:ellipsis}
+.w-tab .ok{color:#22c55e}
+.w-tab .lg{color:#14b8a6}
+.w-tab .x{color:var(--t-dim);font-size:11px}
+.w-tabs .plus{display:flex;align-items:center;padding:0 12px;color:#b4b4b8}
+.term{flex:1;background:var(--t-term);padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.56;color:#d6d6da;white-space:pre;overflow:hidden}
+.term .ifc{color:#3fa7e0}.term .up{color:#22c55e}.term .dn{color:#ef4444}.term .mac{color:#d4d44a}.term .v4{color:#c678dd}.term .v6{color:#5aa9e6}.term .pr{color:#d6d6da}
+.term .bar{display:inline-block;width:2px;height:1.2em;vertical-align:-.25em;background:#22c55e;animation:blink 1.1s steps(1) infinite}
+.w-btns{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-top:1px solid var(--t-line);background:var(--t-app);white-space:nowrap;overflow:hidden}
+.w-btns span{height:20px;display:flex;align-items:center;padding:0 9px;border-radius:5px;font-size:12px;color:#121214}
+.w-btns .grp{background:#26252a;color:#d6d6da;gap:5px}
+.w-btns .more{color:#b4b4b8;padding:0 6px}
+.w-btns .plus{color:#d6d6da;padding:0 6px}
+.w-btns .b1{background:#ee4e4e}.w-btns .b2{background:#df823d}.w-btns .b3{background:#cca522}.w-btns .b4{background:#48a457}.w-btns .b5{background:#966ce8}
+.w-status{display:flex;align-items:center;gap:9px;height:26px;padding:0 10px;border-top:1px solid var(--t-line);background:var(--t-app);font-size:12px;color:#c9c9cd;white-space:nowrap;overflow:hidden}
+.w-status .ok{color:#22c55e}
+.w-status .m{font-family:var(--mono)}
+.w-status .proto{font-size:10px;padding:1px 4px;border-radius:3px;background:#2a2a2e;color:var(--t-dim)}
+.w-status .dim{color:var(--t-dim)}
+.w-status .right{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0}
+.w-status .sc{height:19px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:5px;font-size:12px}
+.w-status .c-btn{background:#162856;color:#7ea8ec}
+.w-status .c-hl{background:#232227;color:#d6d6da}
+.w-status .c-log{background:#107972;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* ---------- protocol strip ---------- */
+.strip{margin-top:72px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(14,17,36,.5)}
+.strip ul{list-style:none;margin:0 auto;padding:18px 24px;max-width:var(--wrap);display:flex;flex-wrap:wrap;justify-content:center;gap:10px 34px;font-family:var(--mono);font-size:.9rem;color:var(--text-2)}
+.strip li{display:flex;align-items:center;gap:9px}
+.strip li::before{content:"";width:6px;height:6px;transform:rotate(45deg);background:var(--prism-2);}
+
+/* ---------- sections ---------- */
+section{padding:120px 0 0}
+.sec-head{max-width:720px;margin-bottom:48px}
+.sec-head.center{margin-left:auto;margin-right:auto;text-align:center}
+h2{font-size:var(--step-3);line-height:1.1;letter-spacing:-.028em;font-weight:650;margin:0 0 16px;text-wrap:balance}
+.sec-head p{color:var(--text-2);font-size:1.08rem;margin:0;text-wrap:pretty}
+h3{font-size:var(--step-1);letter-spacing:-.015em;margin:0 0 10px;font-weight:600}
+
+/* ---------- features: the settings window ---------- */
+.settings{display:grid;grid-template-columns:240px 1fr;border:1px solid var(--line-2);border-radius:16px;background:linear-gradient(180deg,rgba(31,31,35,.55),rgba(18,18,20,.75));overflow:hidden;min-height:470px}
+.pages{border-right:1px solid var(--line);padding:14px 10px;background:rgba(24,24,27,.6)}
+.pages button{width:100%;display:flex;align-items:center;gap:11px;padding:10px 12px;margin-bottom:2px;border:0;border-radius:8px;background:none;color:var(--text-2);font:500 .93rem var(--sans);text-align:left;cursor:pointer}
+.pages button svg{width:17px;height:17px;flex:none;color:var(--text-3)}
+.pages button:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.pages button[aria-selected="true"]{background:var(--a-sel);color:#fff}
+.pages button[aria-selected="true"] svg{color:var(--prism-1);}
+.page{padding:34px 40px 36px;display:flex;flex-direction:column}
+.page h3{font-size:var(--step-2);letter-spacing:-.022em;line-height:1.15;margin-bottom:12px}
+.page > p{color:var(--text-2);max-width:62ch;margin:0 0 26px}
+.rows{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:rgba(12,12,14,.5)}
+.row{display:flex;align-items:center;gap:18px;padding:13px 18px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .l{flex:1;min-width:0}
+.row .l b{display:block;font-weight:500;font-size:.95rem}
+.row .l span{display:block;color:var(--text-3);font-size:.83rem;line-height:1.4}
+.tg{width:36px;height:20px;border-radius:999px;background:var(--a-border-2);position:relative;flex:none}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#d4d4d8;transition:left .2s}
+.tg.on{background:var(--primary);}
+.tg.on::after{left:19px;background:#fff}
+.seg{display:flex;background:var(--a-input);border:1px solid var(--a-border);border-radius:7px;padding:2px;flex:none}
+.seg span{font-size:.8rem;padding:4px 10px;border-radius:5px;color:var(--a-text-2);white-space:nowrap}
+.seg span.on{background:var(--a-hover);color:#fff;}
+.chip{font-family:var(--mono);font-size:.78rem;padding:4px 9px;border-radius:6px;background:var(--a-input);border:1px solid var(--a-border);color:var(--a-text);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis;flex:none}
+.chip.bad{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.chip.teal{background:var(--a-logging);border-color:var(--a-logging);color:#fff}
+.page-foot{margin-top:auto;padding-top:22px;font-size:.88rem}
+
+/* ---------- automation ---------- */
+.auto{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
+.auto-copy p{color:var(--text-2);margin:0 0 18px}
+.ways{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:16px}
+.ways li{display:grid;grid-template-columns:28px 1fr;gap:12px}
+.ways svg{width:22px;height:22px;color:var(--prism-2);margin-top:2px}
+.ways b{display:block;font-weight:600}
+.ways span{color:var(--text-2);font-size:.93rem}
+.code{border:1px solid var(--line-2);border-radius:14px;background:#0c0c0e;overflow:hidden;}
+.code-tabs{display:flex;border-bottom:1px solid var(--a-border);background:var(--a-side)}
+.code-tabs button{background:none;border:0;border-right:1px solid var(--a-border);padding:11px 18px;color:var(--a-text-2);font:500 .85rem var(--sans);cursor:pointer}
+.code-tabs button[aria-selected="true"]{background:#0c0c0e;color:#fff;box-shadow:inset 0 2px 0 var(--prism-2)}
+.code-tabs .copy{margin-left:auto;border-right:0;border-left:1px solid var(--a-border);color:var(--a-text-3)}
+.code-tabs .copy:hover{color:#fff}
+.code pre{margin:0;padding:22px 22px 24px;font-size:.84rem;line-height:1.7;color:#d4d4d8;overflow-x:auto;min-height:300px}
+.code .c{color:#71717a}.code .s{color:#86efac}.code .k{color:#c4b5fd}.code .f{color:#7dd3fc}.code .n{color:#fbbf24}.code .pr{color:var(--prism-2);user-select:none}
+.code-note{padding:12px 22px;border-top:1px solid var(--a-border);color:var(--a-text-2);font-size:.85rem;background:var(--a-app)}
+
+/* ---------- download ---------- */
+.dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.dl > *,.settings > *,.verify > *,.auto > *,.rel > *{min-width:0}
+.os{border:1px solid var(--line-2);border-radius:16px;background:var(--page-2);padding:26px 26px 24px;display:flex;flex-direction:column}
+.os.main{background:radial-gradient(120% 80% at 0% 0%,rgba(23,96,107,.45),transparent 55%),linear-gradient(180deg,#121633,#0d1022);border-color:rgba(79,182,232,.45);}
+.os-h{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.os-h svg{width:30px;height:30px;color:var(--text)}
+.os.main .os-h svg{width:40px;height:40px}
+.os-h h3{margin:0;font-size:1.25rem}
+.os.main .os-h h3{font-size:1.6rem}
+.os-h .arch{display:block;color:var(--text-3);font-size:.85rem;font-weight:400;letter-spacing:0}
+.os .files{display:flex;flex-direction:column;gap:8px;margin:6px 0 18px}
+.file{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:10px;border:1px solid var(--line-2);color:var(--text);background:rgba(255,255,255,.02)}
+.file:hover{border-color:var(--prism-3);background:rgba(79,182,232,.06);text-decoration:none}
+.file svg{width:18px;height:18px;color:var(--prism-2);flex:none}
+.file .fn{flex:1;min-width:0}
+.file .fn b{display:block;font-weight:500;font-size:.92rem}
+.file .fn span{display:block;color:var(--text-3);font-size:.78rem;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .sz{color:var(--text-3);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.file.primary{background:var(--primary);border-color:var(--primary);}
+.file.primary:hover{background:var(--primary-hover)}
+.file.primary svg,.file.primary .fn span,.file.primary .sz{color:#dbeafe}
+.note{font-size:.86rem;color:var(--text-2);border-top:1px dashed var(--line-2);padding-top:14px;margin-top:auto}
+.note p{margin:0 0 6px}
+.note p:last-child{margin:0}
+.note code{font-size:.78rem;color:var(--text);background:var(--line);padding:1px 5px;border-radius:4px}
+.verify{margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.box{border:1px solid var(--line-2);border-radius:16px;padding:24px 26px;background:var(--page-2)}
+.box p{color:var(--text-2);margin:0 0 14px;font-size:.93rem}
+.box pre{margin:0;background:#0c0c0e;border:1px solid var(--a-border);border-radius:10px;padding:14px 16px;font-size:.8rem;line-height:1.7;color:#d4d4d8;overflow-x:auto}
+.fp{font-family:var(--mono);font-size:.82rem;color:var(--prism-1);word-spacing:.2em;display:block;margin:-4px 0 14px}
+
+/* ---------- releases ---------- */
+.rel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:start}
+.track{list-style:none;margin:0;padding:0;position:relative}
+.track::before{content:"";position:absolute;left:7px;top:10px;bottom:10px;width:2px;background:linear-gradient(var(--prism-4),var(--prism-1))}
+.track li{position:relative;display:grid;grid-template-columns:30px 76px 1fr auto;align-items:baseline;gap:6px;padding:7px 0}
+.track li::before{content:"";position:relative;left:2px;top:1px;width:12px;height:12px;border-radius:50%;background:var(--page);border:2px solid var(--prism-3);box-sizing:border-box;align-self:center}
+.track li.done::before{background:var(--prism-3)}
+.track li.now::before{background:var(--prism-1);border-color:var(--prism-1);}
+.track li.next::before{border-style:dashed;border-color:var(--text-3)}
+.track .v{font-family:var(--mono);font-size:.85rem;color:var(--text)}
+.track .t{color:var(--text-2);font-size:.92rem}
+.track .d{color:var(--text-3);font-size:.8rem;font-variant-numeric:tabular-nums}
+.track li.now .v,.track li.now .t{color:var(--prism-1)}
+.track li.next .t{color:var(--text)}
+.notes{border:1px solid var(--line-2);border-radius:16px;background:var(--page-2);overflow:hidden}
+.notes-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:20px 24px;border-bottom:1px solid var(--line)}
+.notes-h h3{margin:0;font-family:var(--mono);font-size:1.05rem;font-weight:500}
+.badge{font-size:.75rem;font-weight:500;padding:3px 9px;border-radius:999px;border:1px solid rgba(245,158,11,.5);color:#fbbf24}
+.badge.stable{border-color:rgba(34,197,94,.5);color:#4ade80}
+.notes-h .when{color:var(--text-3);font-size:.85rem;margin-left:auto}
+.notes-b{padding:6px 24px 20px;max-height:420px;overflow:hidden;position:relative;font-size:.93rem;color:var(--text-2)}
+.notes-b.open{max-height:none}
+.notes-b:not(.open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(transparent,var(--page-2))}
+.notes-b h4{color:var(--text);font-size:.95rem;margin:18px 0 6px}
+.notes-b ul{margin:0;padding-left:18px}
+.notes-b li{margin:5px 0}
+.notes-b li::marker{color:var(--prism-2)}
+.notes-b code{font-size:.82em;color:var(--text);background:var(--line);padding:1px 5px;border-radius:4px}
+.notes-f{display:flex;gap:10px;flex-wrap:wrap;padding:14px 24px 20px;border-top:1px solid var(--line)}
+
+/* ---------- closing + footer ---------- */
+.closing{padding:140px 0 120px;text-align:center;position:relative;overflow:hidden;isolation:isolate}
+
+.closing .icon{width:96px;height:96px;margin:0 auto 26px;}
+.closing h2{font-size:clamp(2rem,4vw,3rem)}
+.closing p{color:var(--text-2);max-width:560px;margin:0 auto 30px}
+footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);font-size:.86rem}
+.foot{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:flex-start}
+.foot .brand{font-size:.95rem}
+.foot p{margin:8px 0 0;max-width:420px}
+.foot nav{display:flex;gap:40px;margin-left:auto;flex-wrap:wrap}
+.foot nav div{display:flex;flex-direction:column;gap:7px}
+.foot nav b{color:var(--text-2);font-weight:600;margin-bottom:2px}
+.foot nav a{color:var(--text-3)}
+.foot nav a:hover{color:var(--text)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1020px){
+  .dl{grid-template-columns:1fr 1fr}
+  .os.main{grid-column:1 / -1}
+  .nav-links{display:none}
+  .auto,.rel{grid-template-columns:1fr;gap:36px}
+}
+@media (max-width:860px){
+  .settings{grid-template-columns:1fr}
+  .pages{display:flex;overflow-x:auto;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:10px}
+  .pages button{width:auto;white-space:nowrap;margin:0}
+  .page{padding:26px 22px}
+  .dl,.verify{grid-template-columns:1fr}
+  .os.main{grid-column:auto}
+  .w-side{display:none}
+  .w-body{height:380px}
+  .term{font-size:10.5px}
+  .w-status .hide-s{display:none}
+  .w-tool .sep,.w-tool svg:not(:first-child){display:none}
+}
+@media (max-width:560px){
+  .hero{padding-top:56px}
+  .gh .lbl{display:none}
+  .nav-end .btn{display:none}
+  .stage{padding:0 12px}
+  .w-title{font-size:0}
+  .w-btns span:nth-child(n+5):not(.plus){display:none}
+  .row{flex-wrap:wrap;gap:10px}
+  .row .chip{max-width:100%}
+  .track li{grid-template-columns:24px 70px 1fr}
+  .track .d{display:none}
+  section{padding-top:88px}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#17606b"/><stop offset="1" stop-color="#1a1c3a"/></linearGradient>
+  </defs>
+  <symbol id="logo" viewBox="100 100 824 824">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="6"/>
+    <path d="M250 300L360 300L560 512L450 512Z" fill="#8fe3ff"/>
+    <path d="M250 300L450 512L405 512L250 348Z" fill="#4fb6e8"/>
+    <path d="M450 512L560 512L360 724L250 724Z" fill="#2f86c4"/>
+    <path d="M450 512L405 512L250 676L250 724Z" fill="#1d6aa6"/>
+    <rect x="600" y="636" width="200" height="88" rx="10" fill="#f4f8fc"/>
+  </symbol>
+  <symbol id="chev" viewBox="250 300 310 424">
+    <path d="M250 300L360 300L560 512L450 512Z" fill="#8fe3ff"/>
+    <path d="M250 300L450 512L405 512L250 348Z" fill="#4fb6e8"/>
+    <path d="M450 512L560 512L360 724L250 724Z" fill="#2f86c4"/>
+    <path d="M450 512L405 512L250 676L250 724Z" fill="#1d6aa6"/>
+  </symbol>
+  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.3-.1 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.3 3-2.5 1-1.4 1.4-2.8 1.4-2.8 0-.1-2.6-1.1-2.6-4.2zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.1l7.4-1v7.2H3V5.1zm0 13.8l7.4 1v-7.1H3v6.1zm8.3 1.1L21 21.4v-8.6h-9.7V20zm0-15.9v7.3H21V2.6l-9.7 1.5z"/></symbol>
+  <symbol id="i-linux" viewBox="0 0 24 24"><ellipse cx="12" cy="13.5" rx="6.2" ry="8" fill="currentColor"/><ellipse cx="12" cy="16" rx="3.8" ry="5" fill="#0d1022"/><circle cx="10.2" cy="8.6" r="1.1" fill="#0d1022"/><circle cx="13.8" cy="8.6" r="1.1" fill="#0d1022"/><path d="M10.6 10.6h2.8L12 12.4z" fill="#fbbf24"/><ellipse cx="8" cy="21.6" rx="2.6" ry="1.2" fill="#fbbf24"/><ellipse cx="16" cy="21.6" rx="2.6" ry="1.2" fill="#fbbf24"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 3v18M12 12h9"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M12 18v-6M9 15l3-3 3 3"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 17l6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-script" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M9 13v2M15 13v2"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="u-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+  <symbol id="u-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="u-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="u-cols" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="u-rows" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></symbol>
+  <symbol id="u-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="u-reload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="u-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="u-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="u-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="u-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="u-sterm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m7 11 2-2-2-2M11 13h4"/></symbol>
+  <symbol id="u-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="u-usb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v6a5 5 0 0 1-10 0z"/><path d="M10 3v4M14 3v4M12 18v4"/></symbol>
+  <symbol id="u-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="u-fpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M13.4 12.6a2.1 2.1 0 1 1 3 3L11 21l-4 1 1-4Z"/></symbol>
+  <symbol id="u-pbottom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18"/></symbol>
+  <symbol id="u-hl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
+  <symbol id="u-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+</svg>
+
+<header class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="PrzmTerm"><svg><use href="#logo"/></svg>PrzmTerm</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#automation" data-i18n="nav.automation">Automation</a>
+      <a href="#download" data-i18n="nav.download">Download</a>
+      <a href="#releases" data-i18n="nav.releases">Releases</a>
+      <a href="wiki/index.html" data-i18n="nav.docs">Wiki</a>
+    </nav>
+    <div class="nav-end">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="pt" aria-pressed="false">PT</button>
+      </div>
+      <a class="gh" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#i-gh"/></svg><span class="lbl">GitHub</span><span class="stars" id="stars"></span></a>
+      <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.cta">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+<!-- ================= HERO ================= -->
+<div class="hero">
+  <div class="beam" aria-hidden="true"></div>
+  <div class="wrap hero-copy">
+    <a class="release-pill" href="#releases"><span class="tag" data-ver>v1.0.0-rc.13</span><span class="txt" id="pillTxt">Release candidate for 1.0 is out</span></a>
+    <h1><span class="mark"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg></span> <span data-i18n="hero.h1">The terminal client for network and systems engineers</span><span class="cur" aria-hidden="true"></span></h1>
+    <p class="lede" data-i18n="hero.lede">SSH, Telnet and serial consoles in one native app, with a session tree that passes settings down, logging on every connection and automation built in. Written in Rust for macOS, Windows and Linux. No Electron, no web view.</p>
+    <div class="cta">
+      <a class="btn btn-primary" id="heroDl" href="#download"><svg id="heroIcon"><use href="#i-dl"/></svg><span id="heroDlTxt">Download</span></a>
+      <a class="btn btn-ghost" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#i-gh"/></svg><span data-i18n="hero.gh">View source on GitHub</span></a>
+    </div>
+    <p class="fine" data-i18n="hero.fine">Free and open source under MIT or Apache 2.0. No telemetry. <a href="#download">All platforms and formats</a></p>
+  </div>
+
+  <!-- The PrzmTerm window as it looks on macOS (drawn from a screenshot of the app; hosts and addresses are examples) -->
+  <div class="stage">
+    <div class="app" role="img" aria-label="The PrzmTerm window: session tree on the left, a tab connected over SSH, the button bar and the status bar with logging on.">
+      <div class="w-title"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>root@srv-dns-01:~ — PrzmTerm</div>
+      <div class="w-tool">
+        <svg><use href="#u-zap"/></svg>
+        <span class="qc">Quick connect: host or user@host:port, then Enter</span>
+        <svg><use href="#u-help"/></svg><svg><use href="#u-down"/></svg>
+        <span class="sep"></span>
+        <svg><use href="#u-folder"/></svg>
+        <span class="sep"></span>
+        <svg><use href="#u-cols"/></svg><svg><use href="#u-rows"/></svg><svg><use href="#u-more"/></svg>
+      </div>
+      <div class="w-body">
+        <aside class="w-side">
+          <div class="w-side-h"><b>Sessions</b><svg><use href="#u-reload"/></svg><svg><use href="#u-lock"/></svg><svg><use href="#u-gear"/></svg><svg><use href="#u-plus"/></svg></div>
+          <div class="w-search"><svg><use href="#u-search"/></svg><span>Name, host or IP</span></div>
+          <ul class="w-tree">
+            <li><span class="c">▶</span><svg class="fold"><use href="#u-folder"/></svg>Customers</li>
+            <li><span class="c">▶</span><svg class="fold"><use href="#u-folder"/></svg>Core</li>
+            <li><span class="c">▼</span><svg class="fold"><use href="#u-folder"/></svg>Datacenter</li>
+            <li class="i1 sel"><svg class="sess"><use href="#u-sterm"/></svg>srv-dns-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>srv-dns-02</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>pve-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>pve-02</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>gitlab-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>grafana-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>monitoring-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>backup-01</li>
+            <li><span class="c">▼</span><svg class="fold"><use href="#u-folder"/></svg>Network</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>core-sw-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>olt-01</li>
+            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>bng-01</li>
+            <li class="i0s"><svg class="sess"><use href="#u-sterm"/></svg>jump-host</li>
+            <li class="i0s"><svg class="sess"><use href="#u-monitor"/></svg>router-lab</li>
+            <li class="i0s"><svg class="sess"><use href="#u-usb"/></svg>console-ttyUSB0</li>
+            <li class="i0s"><svg class="sess"><use href="#u-sterm"/></svg>10.0.0.5</li>
+          </ul>
+        </aside>
+        <div class="w-main">
+          <div class="w-tabs">
+            <div class="w-tab"><svg class="ok"><use href="#u-link"/></svg><span class="nm">root@srv-dns-01</span><svg class="lg"><use href="#u-fpen"/></svg><span class="x">✕</span></div>
+            <span class="plus"><svg><use href="#u-plus"/></svg></span>
+          </div>
+          <div class="term" id="term" aria-hidden="true"></div>
+          <div class="w-btns" aria-hidden="true">
+            <span class="grp">Default <svg width="10" height="10"><use href="#u-down"/></svg></span><span class="more">⋯</span>
+            <span class="b1">List LVM</span><span class="b2">Linux Health</span><span class="b3">Ping watch</span><span class="b4">Password</span><span class="b5">Username</span>
+            <span class="plus">+</span>
+          </div>
+        </div>
+      </div>
+      <div class="w-status">
+        <svg class="ok"><use href="#u-link"/></svg><span class="m">192.0.2.10:22</span><span class="proto">SSH</span><span class="dim hide-s">132×38</span>
+        <span class="right">
+          <span class="sc c-btn hide-s"><svg width="12" height="12"><use href="#u-pbottom"/></svg>Buttons</span>
+          <svg class="hide-s"><use href="#u-search"/></svg>
+          <span class="sc c-hl hide-s"><svg width="12" height="12"><use href="#u-hl"/></svg>Highlights</span>
+          <span class="sc c-log"><svg width="12" height="12"><use href="#u-fpen"/></svg>srv-dns-01_20261201-002214.log</span>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <ul aria-label="Protocols and tools">
+      <li>SSH</li><li>Telnet</li><li>Serial</li><li>SFTP</li><li>SCP</li><li>Zmodem</li><li>Rhai</li><li>MCP</li><li>przm CLI</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ================= FEATURES ================= -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="feat.h2">Built for the gear you actually log into</h2>
+      <p data-i18n="feat.p">Switches, OLTs, routers and Linux boxes, through SSH, Telnet or a console cable. Pick a page to see what PrzmTerm does there.</p>
+    </div>
+    <div class="settings">
+      <div class="pages" role="tablist" id="pages" aria-label="Features"></div>
+      <div class="page" role="tabpanel" id="page" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= AUTOMATION ================= -->
+<section id="automation">
+  <div class="wrap auto">
+    <div class="auto-copy">
+      <h2 data-i18n="auto.h2">Everything is a command</h2>
+      <p data-i18n="auto.p">The window, the <code>przm</code> command line, scripts and the MCP server all go through the same command bus. Whatever you click, you can also script.</p>
+      <ul class="ways">
+        <li><svg><use href="#i-term"/></svg><div><b data-i18n="auto.w1t">przm on the shell</b><span data-i18n="auto.w1">Run commands on a saved session from a terminal or a cron job, and manage sessions without opening the app.</span></div></li>
+        <li><svg><use href="#i-script"/></svg><div><b data-i18n="auto.w2t">Rhai scripts</b><span data-i18n="auto.w2">Type, wait for a prompt, read the answer and react. Put a script on a button, a shortcut or a session's logon.</span></div></li>
+        <li><svg><use href="#i-bot"/></svg><div><b data-i18n="auto.w3t">AI assistants through MCP</b><span data-i18n="auto.w3">Claude Desktop or Claude Code can open the sessions you allow, read the screen and send commands. Destructive commands are blocked by default.</span></div></li>
+      </ul>
+    </div>
+    <div class="code">
+      <div class="code-tabs" role="tablist" id="codeTabs">
+        <button role="tab" aria-selected="true" data-code="cli">przm</button>
+        <button role="tab" aria-selected="false" data-code="rhai">show-version.rhai</button>
+        <button role="tab" aria-selected="false" data-code="mcp">MCP</button>
+        <button class="copy" id="copyBtn" type="button" data-i18n="auto.copy">Copy</button>
+      </div>
+<pre id="code-cli"><span class="c"># Run commands on a saved session and print the output</span>
+<span class="pr">$ </span><span class="f">przm run</span> core-sw-01 -c <span class="s">'show clock'</span> -c <span class="s">'show version'</span>
+<span class="pr">$ </span><span class="f">przm run</span> Lab/Core/router-lab &lt; commands.txt
+<span class="pr">$ </span><span class="f">przm run</span> admin@10.0.0.1:2222 --password-env PW -c uptime
+
+<span class="c"># Manage sessions without opening the app</span>
+<span class="pr">$ </span><span class="f">przm add</span> sw-core-01 10.0.0.1 -l netops -f <span class="s">"Data Center/Network"</span>
+<span class="pr">$ </span><span class="f">przm export</span> &gt; hosts.txt      <span class="c"># on the old computer</span>
+<span class="pr">$ </span><span class="f">przm import</span> hosts.txt        <span class="c"># on the new one</span>
+<span class="pr">$ </span><span class="f">przm sessions</span></pre>
+<pre id="code-rhai" hidden><span class="c">// A logon or button script: type, wait, read, react</span>
+session.<span class="f">send</span>(<span class="s">"terminal length 0\r"</span>);
+session.<span class="f">wait_for</span>(<span class="s">"#"</span>, <span class="n">10</span>);
+session.<span class="f">send</span>(<span class="s">"show version\r"</span>);
+session.<span class="f">wait_for</span>(<span class="s">"show version"</span>, <span class="n">10</span>);
+<span class="k">let</span> version = session.<span class="f">read_until</span>(<span class="s">"#"</span>, <span class="n">30</span>);   <span class="c">// the output before "#"</span>
+<span class="f">log</span>(<span class="s">"version: "</span> + version.<span class="f">len</span>() + <span class="s">" characters"</span>);</pre>
+<pre id="code-mcp" hidden><span class="c">// claude_desktop_config.json</span>
+{
+  <span class="k">"mcpServers"</span>: {
+    <span class="k">"przmterm"</span>: { <span class="k">"command"</span>: <span class="s">"/Users/you/.cargo/bin/przm"</span>, <span class="k">"args"</span>: [<span class="s">"mcp"</span>] }
+  }
+}
+
+<span class="c"># Claude Code</span>
+<span class="pr">$ </span><span class="f">claude mcp add</span> przmterm -- przm mcp
+
+<span class="c"># Tools: list_sessions, open_session, send, read_screen,</span>
+<span class="c">#        run_script, close_session</span></pre>
+      <div class="code-note" id="codeNote" data-i18n="auto.note.cli">Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DOWNLOAD ================= -->
+<section id="download">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="dl.h2">Download PrzmTerm</h2>
+      <p><span data-i18n="dl.p">One binary per platform, built from this repository by GitHub Actions. Latest release:</span> <a href="https://github.com/rodrigoprazim/przmterm/releases" id="dlVer" data-ver>v1.0.0-rc.13</a><span id="dlDate"></span>.</p>
+    </div>
+    <div class="dl" id="dl"></div>
+    <div class="verify">
+      <div class="box">
+        <h3 data-i18n="dl.verify">Verify the download</h3>
+        <p data-i18n="dl.verifyP"><code>SHA256SUMS.txt</code> lists every file's checksum and is signed with the <a href="https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc">release key</a>. Its fingerprint:</p>
+        <span class="fp">7DD0 DEC1 0FB0 F51E E1AD 6455 96A1 88FD 92F2 8ECF</span>
+<pre>gpg --import release-key.asc
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+sha256sum --check --ignore-missing SHA256SUMS.txt</pre>
+      </div>
+      <div class="box">
+        <h3 data-i18n="dl.build">Build from source</h3>
+        <p data-i18n="dl.buildP">Needs Rust 1.95 or newer. The desktop app is <code>przmterm</code>, the command line is <code>przm</code>.</p>
+<pre>git clone https://github.com/rodrigoprazim/przmterm
+cd przmterm
+cargo run --release
+cargo run --release -p przmterm-cli -- --help</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= RELEASES ================= -->
+<section id="releases">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 data-i18n="rel.h2">From 0.1 to 1.0, in the open</h2>
+      <p data-i18n="rel.p">Each version has a theme and ships when it is ready, not on a date. 1.0.0 is being prepared through release candidates, and its settings format is already promised to stay compatible through 1.x.</p>
+    </div>
+    <div class="rel">
+      <ol class="track" id="track"></ol>
+      <div class="notes">
+        <div class="notes-h"><h3 id="relName">v1.0.0-rc.13</h3><span class="badge" id="relBadge" data-i18n="rel.rc">Release candidate</span><span class="when" id="relWhen">2026-11-30</span></div>
+        <div class="notes-b" id="relBody"></div>
+        <div class="notes-f">
+          <button class="btn btn-ghost btn-sm" id="relMore" type="button" data-i18n="rel.more">Show all notes</button>
+          <a class="btn btn-ghost btn-sm" id="relLink" href="https://github.com/rodrigoprazim/przmterm/releases" data-i18n="rel.gh">Release on GitHub</a>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/rodrigoprazim/przmterm/blob/main/CHANGELOG.md" data-i18n="rel.cl">Full changelog</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CLOSING ================= -->
+<section class="closing">
+  <div class="wrap">
+    <svg class="icon" aria-hidden="true"><use href="#logo"/></svg>
+    <h2 data-i18n="end.h2">Bring your SecureCRT sessions along</h2>
+    <p data-i18n="end.p">The import wizard reads your SecureCRT sessions, so you can switch without retyping a single host.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="#download"><svg><use href="#i-dl"/></svg><span data-i18n="end.cta">Download PrzmTerm</span></a>
+      <a class="btn btn-ghost" href="wiki/guide.html#moving-from-securecrt" data-i18n="end.guide">Read the migration guide</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <a class="brand" href="#top"><svg width="24" height="24"><use href="#logo"/></svg>PrzmTerm</a>
+      <p data-i18n="foot.p">A clean-room project by Rodrigo Prazim. Licensed under MIT or Apache 2.0, at your option. PrzmTerm connects only to the hosts you open and asks GitHub about new releases; nothing else leaves your computer.</p>
+    </div>
+    <nav aria-label="Footer">
+      <div><b data-i18n="foot.docs">Wiki</b>
+        <a href="wiki/index.html" data-i18n="foot.start">Getting started</a>
+        <a href="wiki/guide.html" data-i18n="foot.guide">User guide</a>
+        <a href="wiki/config.html" data-i18n="foot.config">Configuration</a>
+        <a href="wiki/scripting.html" data-i18n="foot.script">Scripting</a>
+      </div>
+      <div><b data-i18n="foot.proj">Project</b>
+        <a href="https://github.com/rodrigoprazim/przmterm/releases" data-i18n="foot.rel">Releases</a>
+        <a href="wiki/roadmap.html" data-i18n="foot.road">Roadmap</a>
+        <a href="https://github.com/rodrigoprazim/przmterm/issues" data-i18n="foot.issues">Report a problem</a>
+        <a href="https://github.com/rodrigoprazim/przmterm/blob/main/CONTRIBUTING.md" data-i18n="foot.contrib">Contributing</a>
+      </div>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(() => {
+"use strict";
+const REPO = "rodrigoprazim/przmterm";
+const GH = "https://github.com/" + REPO;
+
+/* ---------------- strings ---------------- */
+const PT = {
+  "nav.features":"Recursos","nav.automation":"Automação","nav.download":"Download","nav.releases":"Versões","nav.docs":"Wiki","nav.cta":"Baixar",
+  "hero.pill":"Release candidate da 1.0 disponível",
+  "hero.h1":"O cliente de terminal para engenheiros de redes e sistemas",
+  "hero.lede":"Consoles SSH, Telnet e serial num só app nativo, com uma árvore de sessões que herda configurações, log em toda conexão e automação embutida. Escrito em Rust para macOS, Windows e Linux. Sem Electron, sem web view.",
+  "hero.gh":"Ver o código no GitHub",
+  "hero.fine":"Livre e de código aberto, sob MIT ou Apache 2.0. Sem telemetria. <a href=\"#download\">Todas as plataformas e formatos</a>",
+  "feat.h2":"Feito para os equipamentos que você acessa de verdade",
+  "feat.p":"Switches, OLTs, roteadores e servidores Linux, por SSH, Telnet ou cabo console. Escolha uma página para ver o que o PrzmTerm faz ali.",
+  "auto.h2":"Tudo é um comando",
+  "auto.p":"A janela, a linha de comando <code>przm</code>, os scripts e o servidor MCP passam pelo mesmo barramento de comandos. O que você clica, você também consegue automatizar.",
+  "auto.w1t":"przm no shell","auto.w1":"Rode comandos numa sessão salva a partir de um terminal ou de um cron, e gerencie sessões sem abrir o app.",
+  "auto.w2t":"Scripts Rhai","auto.w2":"Digite, espere o prompt, leia a resposta e reaja. Coloque um script num botão, num atalho ou no logon de uma sessão.",
+  "auto.w3t":"Assistentes de IA via MCP","auto.w3":"O Claude Desktop ou o Claude Code podem abrir as sessões que você liberar, ler a tela e enviar comandos. Comandos destrutivos vêm bloqueados por padrão.",
+  "auto.copy":"Copiar",
+  "dl.h2":"Baixe o PrzmTerm",
+  "dl.p":"Um binário por plataforma, gerado a partir deste repositório pelo GitHub Actions. Versão mais recente:",
+  "dl.verify":"Confira o download",
+  "dl.verifyP":"O <code>SHA256SUMS.txt</code> traz o checksum de cada arquivo e é assinado com a <a href=\"https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc\">chave de release</a>. Impressão digital:",
+  "dl.build":"Compile a partir do código",
+  "dl.buildP":"Requer Rust 1.95 ou mais novo. O app desktop é o <code>przmterm</code> e a linha de comando é o <code>przm</code>.",
+  "rel.h2":"Da 0.1 à 1.0, em aberto",
+  "rel.p":"Cada versão tem um tema e sai quando está pronta, não numa data. A 1.0.0 está sendo preparada em release candidates, e o formato das configurações já tem compatibilidade garantida em toda a 1.x.",
+  "rel.rc":"Release candidate","rel.more":"Ver todas as notas","rel.gh":"Release no GitHub","rel.cl":"Changelog completo",
+  "end.h2":"Traga suas sessões do SecureCRT",
+  "end.p":"O assistente de importação lê as suas sessões do SecureCRT, então você troca de cliente sem redigitar nenhum host.",
+  "end.cta":"Baixar o PrzmTerm","end.guide":"Ler o guia de migração",
+  "foot.p":"Um projeto clean-room de Rodrigo Prazim. Licenciado sob MIT ou Apache 2.0, à sua escolha. O PrzmTerm só se conecta aos hosts que você abre e consulta o GitHub sobre novas versões; nada mais sai do seu computador.",
+  "foot.docs":"Wiki","foot.start":"Primeiros passos","foot.guide":"Guia do usuário","foot.config":"Configuração","foot.script":"Scripts",
+  "foot.proj":"Projeto","foot.rel":"Versões","foot.road":"Roadmap","foot.issues":"Relatar um problema","foot.contrib":"Contribuir"
+};
+const S = {
+  en:{dlFor:"Download for ",dl:"Download",other:"Other platforms",      rel:"Release",rc:"Release candidate",stable:"Stable",showAll:"Show all notes",showLess:"Show less",copied:"Copied",copy:"Copy",
+      next:"Next", noteCli:"Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.",
+      noteRhai:"Help › Script Guide teaches scripting inside the app, with ready examples you can edit and save.",
+      noteMcp:"Each session's AI access is none (default), read or full. Lines on the Blocked list are refused even with full access."},
+  pt:{dlFor:"Baixar para ",dl:"Baixar",other:"Outras plataformas",      rel:"Versão",rc:"Release candidate",stable:"Estável",showAll:"Ver todas as notas",showLess:"Ver menos",copied:"Copiado",copy:"Copiar",
+      next:"Próxima", noteCli:"Código de saída 0 quando todos os comandos rodaram, 1 quando o login falhou, 2 quando um prompt não voltou.",
+      noteRhai:"Ajuda › Guia de Scripts ensina a programar dentro do app, com exemplos prontos para editar e salvar.",
+      noteMcp:"O acesso de IA de cada sessão é nenhum (padrão), leitura ou total. Linhas da lista de bloqueio são recusadas mesmo com acesso total."}
+};
+
+/* ---------------- features (the settings window) ---------------- */
+const tg = on => ({t:"tg",on}), seg = (o,s) => ({t:"seg",o,s}), chip = (v,c) => ({t:"chip",v,c});
+const FEATURES = [
+ {icon:"i-plug", en:["Connecting","Every console your network has","SSH, Telnet and serial in the same window. Old equipment gets the legacy SSH algorithms it needs, per session, without weakening every other connection."],
+  pt:["Conexões","Todo console que a sua rede tem","SSH, Telnet e serial na mesma janela. Equipamento antigo recebe os algoritmos SSH legados de que precisa, por sessão, sem enfraquecer as outras conexões."],
+  rows:[
+   [["Protocol","Per session or from Quick connect"],["Protocolo","Por sessão ou pelo Quick connect"],seg(["SSH","Telnet","Serial"],0)],
+   [["Legacy SSH algorithms","Only for the sessions that need them"],["Algoritmos SSH legados","Só nas sessões que precisam"],tg(true)],
+   [["Serial port","With BREAK, for console cables"],["Porta serial","Com BREAK, para cabos console"],chip("/dev/ttyUSB0  115200 8N1")],
+   [["Jump host and tunnels","Reach hosts behind a bastion; X11 forwarding too"],["Jump host e túneis","Alcance hosts atrás de um bastion; X11 também"],chip("-J bastion-01")],
+   [["Keepalive and reconnect","Tabs show reconnecting while they wait"],["Keepalive e reconexão","A aba mostra reconectando enquanto espera"],tg(true)]
+  ], link:["Connecting in the guide","Conexões no guia","#connecting"]},
+ {icon:"i-folder", en:["Sessions","Folders that pass their settings down","Set the user name, keyword set and logging once on a folder and every session inside inherits them. Each session is a plain TOML file you can keep in Git or sync between computers."],
+  pt:["Sessões","Pastas que passam as configurações adiante","Defina usuário, conjunto de palavras-chave e log uma vez na pasta, e toda sessão dentro dela herda. Cada sessão é um arquivo TOML simples que você pode versionar no Git ou sincronizar entre computadores."],
+  rows:[
+   [["Inherit from","Anything not set here comes from the folder"],["Herdar de","O que não for definido aqui vem da pasta"],chip("Data Center/Network")],
+   [["Settings file","Plain text, no passwords inside"],["Arquivo de configuração","Texto puro, sem senhas dentro"],chip("sessions/core-sw-01.toml")],
+   [["Import from SecureCRT","Bring your session tree along"],["Importar do SecureCRT","Traga sua árvore de sessões junto"],chip("Import wizard")],
+   [["Back up everything","Sessions, buttons, host keys and the vault, in one file"],["Backup de tudo","Sessões, botões, chaves de host e o cofre, num só arquivo"],chip("settings.przm")],
+   [["Quick connect history","Reopen what you typed recently"],["Histórico do Quick connect","Reabra o que você digitou recentemente"],chip("last 20")]
+  ], link:["Sessions and folders in the guide","Sessões e pastas no guia","#sessions-and-folders"]},
+ {icon:"i-split", en:["Terminal","Tabs, splits and typing to every pane","Split a tab into a grid, side by side or stacked, and type to all panes at once when the same change goes to several devices. The grid is drawn on the GPU by its own wgpu renderer."],
+  pt:["Terminal","Abas, divisões e digitação em todos os painéis","Divida uma aba em grade, lado a lado ou empilhada, e digite em todos os painéis ao mesmo tempo quando a mesma mudança vai para vários equipamentos. A grade é desenhada na GPU pelo próprio renderizador wgpu."],
+  rows:[
+   [["Split tab","Ctrl+Shift+G / D / E"],["Dividir aba","Ctrl+Shift+G / D / E"],seg(["Grid","Side by side","Stacked"],1)],
+   [["Type to every pane","Marked on the tab while it is on"],["Digitar em todos os painéis","Marcado na aba enquanto ligado"],tg(false)],
+   [["Keyword highlighting","Colour words and lines as they arrive"],["Destaque de palavras-chave","Cores em palavras e linhas assim que chegam"],chip("err-disabled","bad")],
+   [["Buttons and shortcuts","One click types a command or runs a script"],["Botões e atalhos","Um clique digita um comando ou roda um script"],chip("show run")],
+   [["Triggers","Answer prompts such as --More-- for you"],["Gatilhos","Respondem prompts como --More-- por você"],chip("--More--")]
+  ], link:["Tabs, splits and windows in the guide","Abas, divisões e janelas no guia","#tabs-splits-and-windows"]},
+ {icon:"i-file", en:["Files","Move files without leaving the session","An SFTP browser next to the terminal, SCP (also as root) and Xmodem, Ymodem and Zmodem for devices that only have a console."],
+  pt:["Arquivos","Transfira arquivos sem sair da sessão","Um navegador SFTP ao lado do terminal, SCP (inclusive como root) e Xmodem, Ymodem e Zmodem para equipamentos que só têm console."],
+  rows:[
+   [["SFTP","Browse, upload and download on the same login"],["SFTP","Navegue, envie e baixe no mesmo login"],tg(true)],
+   [["SCP as root","For hosts where you sudo after logging in"],["SCP como root","Para hosts onde você usa sudo depois de logar"],tg(true)],
+   [["Serial transfers","Over the console line"],["Transferências seriais","Pela linha de console"],seg(["Xmodem","Ymodem","Zmodem"],2)]
+  ], link:["Files in the guide","Arquivos no guia","#files-sftp-scp-zmodem"]},
+ {icon:"i-log", en:["Logging","Every connection logged, every line stamped","Logging is on by default. Each line can start with the time it arrived, local or UTC, in the format you pick. Logs are written on their own thread, so a slow network disk never holds up the window."],
+  pt:["Logs","Toda conexão registrada, toda linha com horário","O log vem ligado por padrão. Cada linha pode começar com o horário em que chegou, local ou UTC, no formato que você escolher. Os logs são gravados numa thread própria, então um disco de rede lento nunca trava a janela."],
+  rows:[
+   [["Log to file","Per session, per folder or globally"],["Gravar em arquivo","Por sessão, por pasta ou global"],tg(true)],
+   [["Timestamp each line","Date and time, milliseconds, ISO 8601 or strftime"],["Horário em cada linha","Data e hora, milissegundos, ISO 8601 ou strftime"],chip("[2026-11-30 17:49:03]")],
+   [["Time zone","For the stamps and the file name"],["Fuso horário","Para os carimbos e o nome do arquivo"],seg(["Local","UTC"],0)],
+   [["File name","From a list or your own pattern"],["Nome do arquivo","De uma lista ou um padrão seu"],chip("core-sw-01_2026-12-01_00-22.log","teal")]
+  ], link:["Logging in the guide","Logs no guia","#logging"]},
+ {icon:"i-term", en:["Automation","Script it, schedule it, or hand it to an assistant","Rhai scripts drive a session, przm runs commands from a shell or cron, and an MCP server lets an AI assistant work only on the sessions you allow."],
+  pt:["Automação","Automatize, agende ou passe para um assistente","Scripts Rhai conduzem uma sessão, o przm roda comandos a partir do shell ou do cron, e um servidor MCP deixa um assistente de IA trabalhar só nas sessões que você liberar."],
+  rows:[
+   [["Logon script","Runs each time the session connects"],["Script de logon","Roda toda vez que a sessão conecta"],chip("logon-generic.rhai")],
+   [["AI access","What an assistant may do with this session"],["Acesso de IA","O que um assistente pode fazer nesta sessão"],seg(["None","Read","Full"],1)],
+   [["Blocked commands","Refused even with full access"],["Comandos bloqueados","Recusados mesmo com acesso total"],chip("reload, write erase, rm -r","bad")]
+  ], link:["See the examples below","Veja os exemplos abaixo","@automation"]},
+ {icon:"i-lock", en:["Security","Passwords stay out of your files","Passwords go to the system keychain or to an encrypted vault with a master password, never to the settings files. Buttons that type a password can require the exact prompt they answer."],
+  pt:["Segurança","Senhas ficam fora dos seus arquivos","As senhas vão para o chaveiro do sistema ou para um cofre criptografado com senha mestra, nunca para os arquivos de configuração. Botões que digitam senha podem exigir o prompt exato que respondem."],
+  rows:[
+   [["Store passwords in","Per session or per vault entry"],["Guardar senhas em","Por sessão ou por entrada do cofre"],seg(["Keychain","Vault"],1)],
+   [["New host keys","Shown for you to accept on first connect"],["Chaves de host novas","Mostradas para você aceitar na primeira conexão"],tg(true)],
+   [["Signed releases","Checksums signed with the release GPG key"],["Releases assinadas","Checksums assinados com a chave GPG de release"],tg(true)],
+   [["Telemetry","Nothing is sent unless you ask"],["Telemetria","Nada é enviado sem você pedir"],chip("none")]
+  ], link:["Passwords in the guide","Senhas no guia","#passwords-keychain-and-vault"]}
+];
+const SEG_PT = {"Grid":"Grade","Side by side":"Lado a lado","Stacked":"Empilhado","None":"Nenhum","Read":"Leitura","Full":"Total","Keychain":"Chaveiro","Vault":"Cofre","last 20":"últimos 20","Import wizard":"Assistente de importação","none":"nenhuma"};
+
+/* ---------------- downloads ---------------- */
+const OSES = {
+ mac:{icon:"i-apple",name:"macOS",arch:{en:"Universal: Apple Silicon and Intel",pt:"Universal: Apple Silicon e Intel"},
+   files:[{re:/macos-universal\.dmg$/,suf:"macos-universal.dmg",en:"Disk image (.dmg)",pt:"Imagem de disco (.dmg)"}],
+   note:{en:["The app is not notarised yet. The first time, open <b>System Settings › Privacy &amp; Security</b> and choose <b>Open Anyway</b>.","Allow access to the local network when asked, or hosts on your network can't be reached."],
+         pt:["O app ainda não é notarizado. Na primeira vez, abra <b>Ajustes do Sistema › Privacidade e Segurança</b> e escolha <b>Abrir Mesmo Assim</b>.","Permita o acesso à rede local quando for perguntado, ou os hosts da sua rede não serão alcançados."]}},
+ win:{icon:"i-win",name:"Windows",arch:{en:"x86_64, setup program or portable",pt:"x86_64, instalador ou portátil"},
+   files:[{re:/windows-x86_64-setup\.exe$/,suf:"windows-x86_64-setup.exe",en:"Installer (.exe), with or without admin",pt:"Instalador (.exe), com ou sem admin"},
+          {re:/windows-x86_64\.zip$/,suf:"windows-x86_64.zip",en:"Portable (.zip)",pt:"Portátil (.zip)"}],
+   note:{en:["The installer asks whether to install for everyone or only for you, which needs no administrator.","Files are not signed yet: on <i>Windows protected your PC</i>, choose <b>More info › Run anyway</b>."],
+         pt:["O instalador pergunta se é para todos os usuários ou só para você, que não precisa de administrador.","Os arquivos ainda não são assinados: em <i>O Windows protegeu o computador</i>, escolha <b>Mais informações › Executar assim mesmo</b>."]}},
+ linux:{icon:"i-linux",name:"Linux",arch:{en:"x86_64, Ubuntu 22.04, Debian 12 or newer",pt:"x86_64, Ubuntu 22.04, Debian 12 ou mais novo"},
+   files:[{re:/linux-x86_64\.deb$/,suf:"linux-x86_64.deb",en:"Debian / Ubuntu package (.deb)",pt:"Pacote Debian / Ubuntu (.deb)"},
+          {re:/linux-x86_64\.tar\.gz$/,suf:"linux-x86_64.tar.gz",en:"Archive (.tar.gz)",pt:"Arquivo compactado (.tar.gz)"}],
+   note:{en:["Install with <code>sudo apt install ./przmterm-…-linux-x86_64.deb</code>.","For serial ports, join the <code>dialout</code> group and log in again."],
+         pt:["Instale com <code>sudo apt install ./przmterm-…-linux-x86_64.deb</code>.","Para portas seriais, entre no grupo <code>dialout</code> e faça login de novo."]}}
+};
+
+/* ---------------- releases ---------------- */
+const TRACK = [
+ ["0.1.0","Foundation","Fundação","2026-11-01"],["0.2.0","SSH","SSH","2026-11-01"],["0.3.0","Daily-driver MVP","MVP para o dia a dia","2026-11-01"],
+ ["0.4.0","Telnet and serial","Telnet e serial","2026-11-01"],["0.5.0","Network gear","Equipamentos de rede","2026-11-02"],["0.6.0","Productivity","Produtividade","2026-11-02"],
+ ["0.7.0","Scripting","Scripts","2026-11-02"],["0.8.0","File transfer","Transferência de arquivos","2026-11-03"],["0.9.0","Automation and hardening","Automação e robustez","2026-11-08"],
+ ["rc","Release candidates","Release candidates",""],["1.0.0","Stable","Estável",""]
+];
+const FALLBACK_NOTES = {
+ en:"### Changed\n- The session list's ‹ is now a pin. Unpinned, the list folds to a narrow strip and opens over the terminal while the pointer is on it.\n- Ctrl+Shift+W (⌘⇧W) closes the tab; *Close pane* has no shortcut by default.\n- A folder with no colour of its own has a yellow icon in the session list.\n### Fixed\n- The block cursor is drawn in its exact colour, with the character under it in black or white, whichever reads.\n\n### Also in 1.0.0-rc.12\n- Timestamps on every line of session logs, local time or UTC, in the format you pick.\n- Menus *File*, *Edit*, *View*, *Session*, *Tools* and *Help*, with shortcuts.\n- Quick connect remembers the last 20 targets.\n- Coloured buttons in the button bar.\n- One *Settings* window with pages, Save and Cancel.",
+ pt:"### Alterado\n- O ‹ da lista de sessões agora é um alfinete. Solta, a lista vira uma faixa estreita e abre sobre o terminal enquanto o ponteiro está nela.\n- Ctrl+Shift+W (⌘⇧W) fecha a aba; *Fechar painel* não tem atalho por padrão.\n- Pasta sem cor própria ganha um ícone amarelo na lista de sessões.\n### Corrigido\n- O cursor de bloco é desenhado na cor exata, com o caractere de baixo em preto ou branco, o que for mais legível.\n\n### Também na 1.0.0-rc.12\n- Horário em cada linha dos logs de sessão, local ou UTC, no formato que você escolher.\n- Menus *Arquivo*, *Editar*, *Exibir*, *Sessão*, *Ferramentas* e *Ajuda*, com atalhos.\n- O Quick connect lembra os últimos 20 destinos.\n- Botões coloridos na barra de botões.\n- Uma só janela de *Configurações* com páginas, Salvar e Cancelar."
+};
+
+/* ---------------- state ---------------- */
+let lang = "en", release = null, featIdx = 0, codeKey = "cli";
+const fallbackRel = {tag:"v1.0.0-rc.13",ver:"1.0.0-rc.13",date:"2026-11-30",pre:true,url:GH+"/releases/tag/v1.0.0-rc.13",body:null,assets:{}};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const s = k => S[lang][k];
+
+/* OS detection */
+function detectOS(){
+  const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "") + " " + navigator.userAgent;
+  if (/android|iphone|ipad|ipod/i.test(p)) return null;
+  if (/mac/i.test(p)) return "mac";
+  if (/win/i.test(p)) return "win";
+  if (/linux|x11|cros/i.test(p)) return "linux";
+  return null;
+}
+const myOS = detectOS();
+
+/* i18n */
+const originals = new Map();
+document.querySelectorAll("[data-i18n]").forEach(el => originals.set(el, el.innerHTML));
+function applyLang(l){
+  lang = l;
+  document.documentElement.lang = l === "pt" ? "pt-BR" : "en";
+  originals.forEach((html, el) => { const k = el.dataset.i18n; el.innerHTML = (l === "pt" && PT[k]) ? PT[k] : html; });
+  document.querySelectorAll(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === l)));
+  try { localStorage.setItem("przm-lang", l); } catch(e){}
+  renderPages(); renderFeature(featIdx, false); renderDownloads(); renderRelease(); renderTrack(); setCodeNote(); heroButton();
+}
+document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => applyLang(b.dataset.lang)));
+
+/* features */
+function renderPages(){
+  const box = $("#pages");
+  box.innerHTML = FEATURES.map((f,i) => `<button role="tab" id="pg-${i}" aria-selected="${i===featIdx}" aria-controls="page" tabindex="${i===featIdx?0:-1}"><svg><use href="#${f.icon}"/></svg>${esc(f[lang][0])}</button>`).join("");
+  box.querySelectorAll("button").forEach((b,i) => {
+    b.addEventListener("click", () => renderFeature(i, true));
+    b.addEventListener("keydown", e => {
+      const k = e.key; let n = null;
+      if (k === "ArrowDown" || k === "ArrowRight") n = (i+1) % FEATURES.length;
+      if (k === "ArrowUp" || k === "ArrowLeft") n = (i-1+FEATURES.length) % FEATURES.length;
+      if (n !== null){ e.preventDefault(); renderFeature(n, true); box.children[n].focus(); }
+    });
+  });
+}
+function ctrl(c){
+  const tr = v => lang === "pt" && SEG_PT[v] ? SEG_PT[v] : v;
+  if (c.t === "tg") return `<span class="tg${c.on?" on":""}" role="img" aria-label="${c.on?"on":"off"}"></span>`;
+  if (c.t === "seg") return `<span class="seg">${c.o.map((o,i)=>`<span class="${i===c.s?"on":""}">${esc(tr(o))}</span>`).join("")}</span>`;
+  return `<span class="chip${c.c?" "+c.c:""}">${esc(tr(c.v))}</span>`;
+}
+function renderFeature(i, user){
+  featIdx = i;
+  const f = FEATURES[i], t = f[lang], L = lang === "pt" ? 1 : 0;
+  $("#pages").querySelectorAll("button").forEach((b,j)=>{ b.setAttribute("aria-selected", String(j===i)); b.tabIndex = j===i?0:-1; });
+  $("#page").setAttribute("aria-labelledby","pg-"+i);
+  const href = f.link[2].startsWith("@") ? "#"+f.link[2].slice(1) : "wiki/guide.html"+f.link[2];
+  $("#page").innerHTML = `<h3>${esc(t[1])}</h3><p>${esc(t[2])}</p>
+    <div class="rows">${f.rows.map(r=>`<div class="row"><div class="l"><b>${esc(r[L][0])}</b><span>${esc(r[L][1])}</span></div>${ctrl(r[2])}</div>`).join("")}</div>
+    <div class="page-foot"><a href="${href}">${esc(f.link[L])}</a></div>`;
+}
+
+/* code tabs */
+function setCodeNote(){ $("#codeNote").textContent = s({cli:"noteCli",rhai:"noteRhai",mcp:"noteMcp"}[codeKey]); $("#copyBtn").textContent = s("copy"); }
+document.querySelectorAll("#codeTabs [data-code]").forEach(b => b.addEventListener("click", () => {
+  codeKey = b.dataset.code;
+  document.querySelectorAll("#codeTabs [data-code]").forEach(x => x.setAttribute("aria-selected", String(x === b)));
+  ["cli","rhai","mcp"].forEach(k => $("#code-"+k).hidden = k !== codeKey);
+  setCodeNote();
+}));
+$("#copyBtn").addEventListener("click", async () => {
+  const txt = $("#code-"+codeKey).innerText.split("\n").map(l => l.replace(/^\$ /,"")).join("\n");
+  try { await navigator.clipboard.writeText(txt); $("#copyBtn").textContent = s("copied"); setTimeout(setCodeNote, 1600); } catch(e){}
+});
+
+/* downloads */
+function assetFor(os, f){
+  const rel = release || fallbackRel;
+  const a = Object.values(rel.assets).find(x => f.re.test(x.name));
+  if (a) return {url:a.browser_download_url, name:a.name, size:a.size};
+  const name = `przmterm-${rel.ver}-${f.suf}`;
+  return {url:`${GH}/releases/download/${rel.tag}/${name}`, name, size:null};
+}
+const mb = b => b ? (b/1048576).toFixed(b > 104857600 ? 0 : 1) + " MB" : "";
+function osCard(key, main){
+  const o = OSES[key];
+  const files = o.files.map((f,i) => {
+    const a = assetFor(key, f);
+    return `<a class="file${main && i===0?" primary":""}" href="${esc(a.url)}"><svg><use href="#i-dl"/></svg><span class="fn"><b>${esc(f[lang])}</b><span>${esc(a.name)}</span></span><span class="sz">${mb(a.size)}</span></a>`;
+  }).join("");
+  return `<div class="os${main?" main":""}"><div class="os-h"><svg aria-hidden="true"><use href="#${o.icon}"/></svg><h3>${o.name}<span class="arch">${esc(o.arch[lang])}</span></h3></div>
+    <div class="files">${files}</div><div class="note">${o.note[lang].map(n=>`<p>${n}</p>`).join("")}</div></div>`;
+}
+function renderDownloads(){
+  const first = myOS || "mac";
+  const order = [first, ...["mac","win","linux"].filter(k => k !== first)];
+  $("#dl").innerHTML = order.map((k,i) => osCard(k, i===0)).join("");
+  const rel = release || fallbackRel;
+  document.querySelectorAll("[data-ver]").forEach(el => el.textContent = rel.tag);
+  $("#dlVer").href = rel.url;
+  $("#pillTxt").textContent = rel.pre ? (lang==="pt" ? "Release candidate da 1.0 disponível" : "Release candidate for 1.0 is out") : (lang==="pt" ? "Nova versão disponível" : "New release is out");
+  $("#dlDate").textContent = rel.date ? (lang==="pt" ? ", publicada em " : ", published ") + rel.date : "";
+}
+function heroButton(){
+  const t = $("#heroDlTxt");
+  if (!myOS){ t.textContent = s("dl"); return; }
+  const f = OSES[myOS].files[0], a = assetFor(myOS, f);
+  t.textContent = s("dlFor") + OSES[myOS].name;
+  $("#heroDl").href = a.url;
+  $("#heroIcon").innerHTML = `<use href="#${OSES[myOS].icon}"/>`;
+}
+
+/* release notes: a small markdown reader for the release body */
+function inline(t){
+  return esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g,"$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2">$1</a>');
+}
+function md(src){
+  const out = []; let list = null, para = [];
+  const flushP = () => { if (para.length){ out.push("<p>"+inline(para.join(" "))+"</p>"); para = []; } };
+  const flushL = () => { if (list){ out.push("<ul>"+list.map(x=>"<li>"+inline(x)+"</li>").join("")+"</ul>"); list = null; } };
+  src.replace(/\r/g,"").split("\n").forEach(line => {
+    const h = line.match(/^(#{1,6})\s+(.*)/), li = line.match(/^\s*[-*]\s+(.*)/);
+    if (h){ flushP(); flushL(); out.push("<h4>"+inline(h[2])+"</h4>"); }
+    else if (li){ flushP(); (list = list || []).push(li[1]); }
+    else if (/^\s+\S/.test(line) && list){ list[list.length-1] += " " + line.trim(); }
+    else if (!line.trim()){ flushP(); flushL(); }
+    else { flushL(); para.push(line.trim()); }
+  });
+  flushP(); flushL(); return out.join("");
+}
+function renderRelease(){
+  const rel = release || fallbackRel;
+  $("#relName").textContent = rel.tag;
+  const b = $("#relBadge"); b.textContent = rel.pre ? s("rc") : s("stable"); b.classList.toggle("stable", !rel.pre);
+  $("#relWhen").textContent = rel.date || "";
+  $("#relLink").href = rel.url;
+  $("#relBody").innerHTML = md(rel.body || FALLBACK_NOTES[lang]);
+  $("#relMore").textContent = $("#relBody").classList.contains("open") ? s("showLess") : s("showAll");
+  requestAnimationFrame(() => { $("#relMore").hidden = $("#relBody").scrollHeight <= 430 && !$("#relBody").classList.contains("open"); });
+}
+$("#relMore").addEventListener("click", () => { $("#relBody").classList.toggle("open"); renderRelease(); });
+function renderTrack(){
+  const rel = release || fallbackRel;
+  const isStable = !rel.pre && /^1\./.test(rel.ver);
+  $("#track").innerHTML = TRACK.map(([v,en,pt,d]) => {
+    let cls = "done", label = v, date = d;
+    if (v === "rc"){ label = "1.0.0-rc"; cls = isStable ? "done" : "now"; date = rel.pre ? rel.ver.replace(/^1\.0\.0-/,"") : ""; }
+    if (v === "1.0.0"){ cls = isStable ? "now" : "next"; date = isStable ? rel.date : s("next"); }
+    return `<li class="${cls}"><span class="v">${label}</span><span class="t">${esc(lang==="pt"?pt:en)}</span><span class="d">${esc(date)}</span></li>`;
+  }).join("");
+}
+
+/* GitHub data */
+async function loadGitHub(){
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {headers:{Accept:"application/vnd.github+json"}});
+    if (r.ok){
+      const list = (await r.json()).filter(x => !x.draft);
+      if (list.length){
+        const x = list[0];
+        release = {tag:x.tag_name, ver:x.tag_name.replace(/^v/,""), date:(x.published_at||"").slice(0,10), pre:x.prerelease, url:x.html_url, body:x.body || null, assets:x.assets || []};
+        renderDownloads(); heroButton(); renderRelease(); renderTrack();
+      }
+    }
+  } catch(e){}
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}`);
+    if (r.ok){ const j = await r.json(); if (j.stargazers_count) $("#stars").textContent = "★ " + j.stargazers_count; }
+  } catch(e){}
+}
+
+/* the terminal in the window types one command on load; colours follow the app's keyword highlighting */
+const OUT = [
+ "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000",
+ "    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00",
+ "    inet 127.0.0.1/8 scope host lo",
+ "2: eno1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group default qlen 1000",
+ "    link/ether 3c:ec:ef:1a:22:40 brd ff:ff:ff:ff:ff:ff",
+ "    altname enp2s0f0",
+ "    inet 192.0.2.10/26 brd 192.0.2.63 scope global noprefixroute eno1",
+ "    inet6 fe80::3eec:efff:fe1a:2240/64 scope link noprefixroute",
+ "       valid_lft forever preferred_lft forever",
+ "3: eno2: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc mq state DOWN group default qlen 1000",
+ "    link/ether 3c:ec:ef:1a:22:41 brd ff:ff:ff:ff:ff:ff",
+ "    altname enp2s0f1",
+ "4: ens1f0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc mq state DOWN group default qlen 1000",
+ "    link/ether 48:df:37:6b:d0:a0 brd ff:ff:ff:ff:ff:ff",
+ "5: bond0: <BROADCAST,MULTICAST,MASTER,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP group default qlen 1000",
+ "    link/ether 48:df:37:6b:d0:a2 brd ff:ff:ff:ff:ff:ff",
+ "    inet 198.51.100.20/24 brd 198.51.100.255 scope global bond0",
+ "    inet6 fe80::4adf:37ff:fe6b:d0a2/64 scope link noprefixroute",
+ "6: bond0.600@bond0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000",
+ "    link/ether 48:df:37:6b:d0:a2 brd ff:ff:ff:ff:ff:ff",
+ "    inet 203.0.113.158/26 brd 203.0.113.191 scope global noprefixroute bond0.600",
+ "       valid_lft forever preferred_lft forever"
+];
+const PROMPT = "[root@srv-dns-01 ~]#", CMD = "ip addr";
+function paint(line){
+  let h = esc(line);
+  h = h.replace(/^(\d+: )([\w.@-]+)(:)/, '$1<span class="ifc">$2</span>$3');
+  h = h.replace(/\b((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\b/g, '<span class="mac">$1</span>');
+  h = h.replace(/\b(\d{1,3}(?:\.\d{1,3}){3}(?:\/\d+)?)\b/g, '<span class="v4">$1</span>');
+  h = h.replace(/\b(fe80::[0-9a-f:]+\/\d+)/g, '<span class="v6">$1</span>');
+  h = h.replace(/\b(UP|LOWER_UP)\b/g, '<span class="up">$1</span>');
+  h = h.replace(/\bDOWN\b/g, '<span class="dn">DOWN</span>');
+  return h;
+}
+function runTerm(){
+  const el = $("#term"), bar = '<span class="bar"></span>';
+  const done = [];
+  const show = extra => { el.innerHTML = done.join("\n") + (done.length ? "\n" : "") + extra; el.scrollTop = el.scrollHeight; };
+  const finish = () => { done.push(...OUT.map(paint)); show(esc(PROMPT) + " " + bar); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches){ done.push(esc(PROMPT) + " " + CMD); finish(); return; }
+  let k = 0;
+  const type = () => {
+    show(esc(PROMPT) + " " + CMD.slice(0, k) + bar);
+    if (k++ < CMD.length) setTimeout(type, 70 + Math.random()*60);
+    else { done.push(esc(PROMPT) + " " + CMD); setTimeout(finish, 280); }
+  };
+  show(esc(PROMPT) + " " + bar);
+  setTimeout(type, 900);
+}
+
+/* nav border on scroll */
+const nav = $("#nav");
+addEventListener("scroll", () => nav.classList.toggle("scrolled", scrollY > 8), {passive:true});
+
+/* start */
+let saved = null; try { saved = localStorage.getItem("przm-lang"); } catch(e){}
+applyLang(saved || (/^pt/i.test(navigator.language || "") ? "pt" : "en"));
+runTerm();
+loadGitHub();
+})();
+</script>
+</body>
+</html>
