@@ -456,6 +456,14 @@ paste_button = "middle"
 hide_pointer = false
 open_urls = true
 triple_click_newline = false
+
+[tabs]
+double_click = "clone"
+confirm_close = true
+recent_first = false
+number_keys = false
+reuse_disconnected = true
+number_duplicates = true
 ```
 
 | Key | Type | Default | Meaning |
@@ -478,6 +486,18 @@ unless chosen:
 | `hide_pointer` | `true` or `false` | `false` | Hide the pointer while typing, until it moves. |
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
+
+`[tabs]`, how tabs open, close and are switched (*Settings* › *General* ›
+*Tabs*):
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `double_click` | `"nothing"`, `"close"`, `"clone"`, `"clone_to_window"`, `"move_to_window"`, `"reconnect"` or `"rename"` | `"nothing"` | What a double click on a tab does. `clone` opens a new connection of its session in a tab of its own; `move_to_window` moves the tab, connection and all; `reconnect` reconnects a disconnected one. |
+| `confirm_close` | `true` or `false` | `true` | Ask before a tab, a pane or the window with a connected session closes. |
+| `recent_first` | `true` or `false` | `false` | Ctrl+Tab goes to the tab used last (Tab again, Ctrl held, goes further back); off, to the next tab on the right. |
+| `number_keys` | `true` or `false` | `true` on a Mac, `false` elsewhere | Alt+1 to Alt+9 (⌘1 to ⌘9 on a Mac) go to that tab. Off on Windows and Linux by default: there Alt+number also reaches the shell. |
+| `reuse_disconnected` | `true` or `false` | `true` | Opening a session that has a disconnected tab reconnects in that tab. |
+| `number_duplicates` | `true` or `false` | `true` | A second tab of the same session is "router (2)", a third "router (3)". |
 
 A broken file is read as the defaults: preferences never stop PrzmTerm from
 starting.

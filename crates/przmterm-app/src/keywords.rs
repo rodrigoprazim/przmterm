@@ -334,10 +334,17 @@ impl KeywordEditor {
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    delete = crate::widgets::danger_button(ui, "Delete").clicked();
-                    keep = crate::widgets::secondary_button(ui, "Cancel").clicked();
-                });
+                // It deletes: the keyboard starts on Cancel.
+                match crate::widgets::question_buttons(
+                    ui,
+                    ("Delete", crate::widgets::Yes::Danger),
+                    "Cancel",
+                    true,
+                ) {
+                    Some(true) => delete = true,
+                    Some(false) => keep = true,
+                    None => {}
+                }
             });
         });
         if delete {

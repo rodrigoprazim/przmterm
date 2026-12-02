@@ -36,7 +36,7 @@ impl Nav {
 
     fn about(self) -> &'static str {
         match self {
-            Nav::General => "Updates, where the settings are kept, passwords and shortcuts.",
+            Nav::General => "Updates, tabs, where the settings are kept, passwords and shortcuts.",
             Nav::Appearance => "How PrzmTerm's own window looks.",
             Nav::Mouse => "What the mouse does in the terminal, for the whole app.",
             Nav::Session => "",
@@ -271,6 +271,64 @@ impl SettingsWindow {
 }
 
 /// Updates, the settings folder, the vault, shortcuts and the detailed log.
+/// How tabs open, close and are switched.
+fn tabs_section(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOptions) {
+    use przmterm_session::preferences::TabDoubleClick;
+    section(ui, "Tabs", "", |ui| {
+        settings_row(
+            ui,
+            "Double-click on a tab",
+            "A double click on the empty bar still opens a new tab",
+            |ui| {
+                crate::widgets::combo(ui, "tab-double-click", tabs.double_click.label(), |ui| {
+                    for choice in TabDoubleClick::ALL {
+                        ui.selectable_value(&mut tabs.double_click, choice, choice.label());
+                    }
+                });
+            },
+        );
+        settings_row(
+            ui,
+            "Confirm closing connected tabs",
+            "Ask before a tab, a pane or the window with a connected session closes",
+            |ui| toggle_switch(ui, &mut tabs.confirm_close, ""),
+        );
+        settings_row(
+            ui,
+            "Reuse disconnected tabs",
+            "Opening a session reconnects in its disconnected tab instead of opening another",
+            |ui| toggle_switch(ui, &mut tabs.reuse_disconnected, ""),
+        );
+        settings_row(
+            ui,
+            "Number tabs of the same session",
+            "A second tab of a session is “router (2)”, a third “router (3)”",
+            |ui| toggle_switch(ui, &mut tabs.number_duplicates, ""),
+        );
+        settings_row(
+            ui,
+            "Ctrl+Tab goes to the tab used last",
+            "Like switching programs: press Tab again, Ctrl held, to go further back. \
+             Off, Ctrl+Tab goes to the next tab on the right.",
+            |ui| toggle_switch(ui, &mut tabs.recent_first, ""),
+        );
+        let (keys, why) = if cfg!(target_os = "macos") {
+            (
+                "⌘1 to ⌘9 go to that tab",
+                "⌘1 the first tab, ⌘2 the second…",
+            )
+        } else {
+            (
+                "Alt+1 to Alt+9 go to that tab",
+                "Off, Alt+number reaches the shell (bash uses it to repeat a command)",
+            )
+        };
+        settings_row(ui, keys, why, |ui| {
+            toggle_switch(ui, &mut tabs.number_keys, "")
+        });
+    });
+}
+
 fn general_page(
     ui: &mut egui::Ui,
     prefs: &mut Preferences,
@@ -285,6 +343,7 @@ fn general_page(
             |ui| toggle_switch(ui, &mut prefs.check_for_updates, ""),
         );
     });
+    tabs_section(ui, &mut prefs.tabs);
     section(ui, "Settings folder", "", |ui| {
         settings_row(
             ui,

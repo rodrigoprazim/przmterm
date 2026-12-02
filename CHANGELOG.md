@@ -7,6 +7,34 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- *Settings* › *General* › *Tabs*: what a double click on a tab does
+  (nothing, close, clone, clone to a new window, move to a new window,
+  reconnect or rename); asking before closing a connected tab (on);
+  reconnecting in a session's disconnected tab instead of opening another
+  (on); numbering a second tab of the same session, *router (2)* (on);
+  Ctrl+Tab to the tab used last, as Alt+Tab does (off); Alt+1 to Alt+9
+  (⌘1 to ⌘9 on a Mac) to go to a tab (on on a Mac only, as Alt+number
+  also reaches the shell). `[tabs]` in `preferences.toml`; files without it
+  keep what tabs did, with these defaults.
+
+### Changed
+
+- Questions start with the keyboard on their main button, so Enter or Space
+  answers them and Tab goes to the other; the ones that delete something
+  (a session or folder, a vault entry, a button group, a keyword set,
+  remote files, the changes in a settings window) start on Cancel (or
+  *Keep editing*). Enter on Cancel no longer confirms.
+- The password vault window is redone: a search and *New Entry* at the
+  top; each entry with what it holds (user name, password, key passphrase)
+  and how many sessions and folders use it, and a pencil and a red bin to
+  edit and delete it; a short explanation and a button when it is empty;
+  *Lock* and *Change Master Password* at the bottom. The entry form says
+  what each field is for (the key passphrase is only for SSH keys protected
+  by one), with an eye on each secret instead of one checkbox. Its buttons
+  lose their "…".
+
 ## [1.0.0-rc.13] - 2026-11-30
 
 ### Changed

@@ -676,6 +676,11 @@ struct Tab {
     /// Set with "Rename": shown instead of the session's title, until the
     /// tab closes (the session itself keeps its name).
     name: Option<String>,
+    /// Another tab of the same session was open when it opened: "(2)", "(3)"…
+    /// after its title (Settings › General › Tabs).
+    copy: Option<u32>,
+    /// `copy` was worked out.
+    numbered: bool,
     /// Finding text in the tab's sessions.
     find: findbar::FindBar,
 }
@@ -732,8 +737,17 @@ impl Tab {
             active: 0,
             layout: Layout::Grid,
             name: None,
+            copy: None,
+            numbered: false,
             find: findbar::FindBar::default(),
         }
+    }
+
+    /// The session the tab was opened for (its first pane's), to know two
+    /// tabs of the same one; none for the PrzmTerm shell.
+    fn session_key(&self) -> Option<(String, std::path::PathBuf)> {
+        let s = self.panes.first()?.origin.as_ref()?;
+        Some((s.name.clone(), s.path.clone()))
     }
 
     fn pane(&self) -> &Pane {
@@ -753,7 +767,11 @@ impl Tab {
     }
 
     fn title(&self) -> String {
-        let title = self.name.clone().unwrap_or_else(|| self.pane().title());
+        let title = match (&self.name, self.copy) {
+            (Some(name), _) => name.clone(),
+            (None, Some(n)) => format!("{} ({n})", self.pane().title()),
+            (None, None) => self.pane().title(),
+        };
         if self.panes.len() > 1 {
             format!("{title} (+{})", self.panes.len() - 1)
         } else {
@@ -795,6 +813,9 @@ enum Action {
     NewShellTab,
     CloseTab(usize),
     SelectTab(usize),
+    /// Ctrl+Tab with "most recent first": one tab further back in the order
+    /// tabs were used (`true`), or forward again.
+    RecentTab(bool),
     /// Moves a tab (by index) to before the tab now at the second index
     /// (the number of tabs: to the end).
     MoveTab(usize, usize),
@@ -973,6 +994,11 @@ struct PrzmApp {
     confirm_quit: bool,
     /// Asking before closing connected tabs or panes.
     confirm_close: Option<CloseRequest>,
+    /// Tabs by when they were last the active one, newest first (their ids),
+    /// for Ctrl+Tab to the tab used last.
+    recent_tabs: Vec<u64>,
+    /// Ctrl+Tab held down and pressed again goes further back: how far.
+    tab_walk: Option<usize>,
     /// The "Rename" dialog: tab and the name being typed.
     tab_rename: Option<(usize, String)>,
     /// The "Font…" dialog, for this tab.
@@ -1161,6 +1187,8 @@ impl PrzmApp {
             confirm_broadcast: false,
             confirm_quit: false,
             confirm_close: None,
+            recent_tabs: Vec::new(),
+            tab_walk: None,
             tab_rename: None,
             cur_window: 0,
             windows: Vec::new(),
@@ -2705,6 +2733,49 @@ impl PrzmApp {
         }
     }
 
+    /// Keeps the order tabs were used in (for Ctrl+Tab to the last one) and
+    /// numbers a second tab of the same session.
+    fn tab_bookkeeping(&mut self, ctx: &egui::Context) {
+        // A walk back with Ctrl+Tab ends when the keys are let go; the tab
+        // it stopped on is then the newest.
+        if self.tab_walk.is_some() && ctx.input(|i| i.modifiers.is_none()) {
+            self.tab_walk = None;
+        }
+        if self.tab_walk.is_none()
+            && let Some(id) = self.tabs.get(self.active_tab).map(|t| t.id)
+            && self.recent_tabs.first() != Some(&id)
+        {
+            self.recent_tabs.retain(|&r| r != id);
+            self.recent_tabs.insert(0, id);
+        }
+        let live: std::collections::HashSet<u64> = self.tabs.iter().map(|t| t.id).collect();
+        self.recent_tabs.retain(|r| live.contains(r));
+
+        let on = self.prefs.tabs.number_duplicates;
+        for i in 0..self.tabs.len() {
+            if !on {
+                self.tabs[i].copy = None;
+                self.tabs[i].numbered = false;
+                continue;
+            }
+            if self.tabs[i].numbered {
+                continue;
+            }
+            self.tabs[i].numbered = true;
+            let Some(key) = self.tabs[i].session_key() else {
+                continue;
+            };
+            let taken: Vec<u32> = (0..self.tabs.len())
+                .filter(|&j| j != i && self.tabs[j].numbered)
+                .filter(|&j| self.tabs[j].session_key().as_ref() == Some(&key))
+                .map(|j| self.tabs[j].copy.unwrap_or(1))
+                .collect();
+            if !taken.is_empty() {
+                self.tabs[i].copy = (2..).find(|n| !taken.contains(n));
+            }
+        }
+    }
+
     fn window_tabs(&self) -> Vec<usize> {
         (0..self.tabs.len())
             .filter(|&i| self.tabs[i].window == self.cur_window)
@@ -2758,6 +2829,25 @@ impl PrzmApp {
                 self.tabs[t].active = p;
             }
             Action::Open(session) => {
+                // A tab of this session left disconnected takes it again
+                // (Settings › General › Tabs).
+                let key = (session.name.clone(), session.path.clone());
+                let reuse = self.prefs.tabs.reuse_disconnected.then(|| {
+                    self.window_tabs().into_iter().find(|&t| {
+                        let tab = &self.tabs[t];
+                        tab.panes.len() == 1
+                            && tab.pane().transport.is_closed()
+                            && tab.pane().retry().is_none()
+                            && tab.session_key().as_ref() == Some(&key)
+                    })
+                });
+                if let Some(Some(t)) = reuse {
+                    let pane = self.pane_for(&session, &env, waker);
+                    self.tabs[t].panes[0] = pane;
+                    self.tabs[t].active = 0;
+                    self.active_tab = t;
+                    return;
+                }
                 let pane = self.pane_for(&session, &env, waker);
                 // The first PrzmTerm shell is just a starting point: replace it.
                 let tab = self.tab_mut();
@@ -2791,6 +2881,33 @@ impl PrzmApp {
             Action::SelectTab(index) => {
                 self.active_tab = index;
                 self.broadcast = false;
+            }
+            Action::RecentTab(back) => {
+                // This window's tabs by when they were used, newest first.
+                let mine = self.window_tabs();
+                let mut order: Vec<usize> = self
+                    .recent_tabs
+                    .iter()
+                    .filter_map(|id| self.tabs.iter().position(|t| t.id == *id))
+                    .filter(|i| mine.contains(i))
+                    .collect();
+                let rest: Vec<usize> = mine
+                    .iter()
+                    .copied()
+                    .filter(|i| !order.contains(i))
+                    .collect();
+                order.extend(rest);
+                if order.len() > 1 {
+                    let at = self.tab_walk.unwrap_or(0);
+                    let to = if back {
+                        (at + 1) % order.len()
+                    } else {
+                        (at + order.len() - 1) % order.len()
+                    };
+                    self.tab_walk = Some(to);
+                    self.active_tab = order[to];
+                    self.broadcast = false;
+                }
             }
             Action::Split(layout) => {
                 let others: Vec<(usize, usize, bool)> = self
@@ -3010,7 +3127,7 @@ impl PrzmApp {
                 tabs.sort_unstable();
                 tabs.dedup();
                 let connected: usize = tabs.iter().map(|&t| self.tabs[t].connected()).sum();
-                if connected > 0 {
+                if connected > 0 && self.prefs.tabs.confirm_close {
                     self.confirm_close = Some(CloseRequest::Tabs(tabs));
                 } else {
                     // Highest first, so the indices stay right.
@@ -3021,7 +3138,10 @@ impl PrzmApp {
             }
             Action::RequestClosePane => {
                 let pane = self.tab().pane();
-                if pane.origin.is_some() && !pane.transport.is_closed() {
+                if pane.origin.is_some()
+                    && !pane.transport.is_closed()
+                    && self.prefs.tabs.confirm_close
+                {
                     self.confirm_close = Some(CloseRequest::Pane);
                 } else {
                     self.apply(Action::ClosePane, ctx);
@@ -3490,6 +3610,8 @@ impl PrzmApp {
             "new_shell_tab" => Action::NewShellTab,
             "close_pane" => Action::RequestClosePane,
             "close_tab" => Action::RequestClose(vec![t]),
+            "next_tab" if self.prefs.tabs.recent_first => Action::RecentTab(true),
+            "previous_tab" if self.prefs.tabs.recent_first => Action::RecentTab(false),
             "next_tab" => Action::SelectTab(step(1)),
             "previous_tab" => Action::SelectTab(step(n - 1)),
             "split_grid" => Action::Split(Layout::Grid),
@@ -3520,13 +3642,44 @@ impl PrzmApp {
         })
     }
 
+    /// Alt+1 to Alt+9 (⌘1 to ⌘9 on a Mac), when turned on: that tab of the
+    /// window. The key is taken even with no such tab, so it never reaches
+    /// the shell half-done.
+    fn number_key(&self, ctx: &egui::Context) -> Option<Action> {
+        if !self.prefs.tabs.number_keys {
+            return None;
+        }
+        let held = if cfg!(target_os = "macos") {
+            egui::Modifiers::COMMAND
+        } else {
+            egui::Modifiers::ALT
+        };
+        const KEYS: [egui::Key; 9] = [
+            egui::Key::Num1,
+            egui::Key::Num2,
+            egui::Key::Num3,
+            egui::Key::Num4,
+            egui::Key::Num5,
+            egui::Key::Num6,
+            egui::Key::Num7,
+            egui::Key::Num8,
+            egui::Key::Num9,
+        ];
+        let n = KEYS
+            .iter()
+            .position(|&k| ctx.input_mut(|i| i.consume_key(held, k)))?;
+        self.window_tabs().get(n).map(|&t| Action::SelectTab(t))
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         // Recording a new shortcut, or typing in a dialog: keys are not
         // shortcuts then.
         if self.keymap_editor.is_some() {
             return None;
         }
-        let binding = self.shortcuts.take(ctx)?;
+        let Some(binding) = self.shortcuts.take(ctx) else {
+            return self.number_key(ctx);
+        };
         use przmterm_session::keymap::Does;
         let binding_guard = binding.only_when.trim().to_string();
         Some(match binding.does().ok()? {
@@ -3740,7 +3893,7 @@ impl PrzmApp {
         // Wide by default; the corner drags it to any size.
         let rows = lines.clamp(3, 14) as f32;
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
-        egui::Window::new("Paste")
+        let shown = egui::Window::new("Paste")
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
             .collapsible(false)
@@ -3770,16 +3923,20 @@ impl PrzmApp {
                     });
                 ui.horizontal(|ui| {
                     ui.weak(format!("{} to paste", keys_label("Enter")));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Paste").clicked() || send_keys {
-                            done = Some(true);
-                        }
-                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
-                            done = Some(false);
-                        }
-                    });
+                    done = crate::widgets::question_buttons(
+                        ui,
+                        ("Paste", crate::widgets::Yes::Primary),
+                        "Cancel",
+                        false,
+                    );
+                    if send_keys {
+                        done = Some(true);
+                    } else if escape {
+                        done = Some(false);
+                    }
                 });
             });
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         match done {
             Some(true) => {
                 let PasteConfirm { tab, pane, text } =
@@ -4652,6 +4809,18 @@ impl PrzmApp {
                 if tab_button.clicked() {
                     actions.push(Action::SelectTab(i));
                 }
+                if tab_button.double_clicked() {
+                    use przmterm_session::preferences::TabDoubleClick as Do;
+                    match self.prefs.tabs.double_click {
+                        Do::Nothing => {}
+                        Do::Close => actions.push(Action::RequestClose(vec![i])),
+                        Do::Clone => actions.push(Action::CloneTab(i)),
+                        Do::CloneToWindow => actions.push(Action::NewWindow(i, true)),
+                        Do::MoveToWindow => actions.push(Action::NewWindow(i, false)),
+                        Do::Reconnect => actions.push(Action::ReconnectTab(i)),
+                        Do::Rename => actions.push(Action::RenameTab(i)),
+                    }
+                }
                 if tab_button.middle_clicked() || close {
                     actions.push(Action::RequestClose(vec![i]));
                 }
@@ -5227,7 +5396,7 @@ impl PrzmApp {
                 }
             };
             let mut answer = None;
-            egui::Window::new(title)
+            let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(center)
                 .collapsible(false)
@@ -5236,16 +5405,16 @@ impl PrzmApp {
                     ui.label(text);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Close").clicked() || enter {
-                                answer = Some(true);
-                            }
-                            if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
-                                answer = Some(false);
-                            }
-                        });
+                        answer = crate::widgets::question_buttons(
+                            ui,
+                            ("Close", crate::widgets::Yes::Primary),
+                            "Cancel",
+                            false,
+                        )
+                        .or(escape.then_some(false));
                     });
                 });
+            crate::widgets::keep_focus_in(ctx, shown.as_ref());
             if let Some(yes) = answer {
                 self.confirm_close = None;
                 if yes {
@@ -5760,7 +5929,7 @@ impl PrzmApp {
         if self.confirm_quit {
             let n = self.open_sessions();
             let mut answer = None;
-            egui::Window::new("Quit PrzmTerm?")
+            let shown = egui::Window::new("Quit PrzmTerm?")
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -5771,18 +5940,18 @@ impl PrzmApp {
                     ));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Quit").clicked() {
-                                answer = Some(true);
-                            }
-                            if crate::widgets::secondary_button(ui, "Cancel").clicked()
-                                || ctx.input(|i| i.key_pressed(egui::Key::Escape))
-                            {
-                                answer = Some(false);
-                            }
-                        });
+                        answer = crate::widgets::question_buttons(
+                            ui,
+                            ("Quit", crate::widgets::Yes::Primary),
+                            "Cancel",
+                            false,
+                        )
+                        .or(ctx
+                            .input(|i| i.key_pressed(egui::Key::Escape))
+                            .then_some(false));
                     });
                 });
+            crate::widgets::keep_focus_in(ctx, shown.as_ref());
             match answer {
                 Some(true) => {
                     self.confirm_quit = false;
@@ -5796,7 +5965,7 @@ impl PrzmApp {
         if self.confirm_broadcast {
             let n = self.tab().panes.len();
             let mut answer = None;
-            egui::Window::new("Send to all sessions in this tab?")
+            let shown = egui::Window::new("Send to all sessions in this tab?")
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -5812,18 +5981,18 @@ impl PrzmApp {
                     );
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Turn on").clicked() {
-                                answer = Some(true);
-                            }
-                            if crate::widgets::secondary_button(ui, "Cancel").clicked()
-                                || ctx.input(|i| i.key_pressed(egui::Key::Escape))
-                            {
-                                answer = Some(false);
-                            }
-                        });
+                        answer = crate::widgets::question_buttons(
+                            ui,
+                            ("Turn on", crate::widgets::Yes::Primary),
+                            "Cancel",
+                            false,
+                        )
+                        .or(ctx
+                            .input(|i| i.key_pressed(egui::Key::Escape))
+                            .then_some(false));
                     });
                 });
+            crate::widgets::keep_focus_in(ctx, shown.as_ref());
             if let Some(on) = answer {
                 self.broadcast = on;
                 self.confirm_broadcast = false;
@@ -6030,7 +6199,7 @@ impl PrzmApp {
                     }),
                 Deletion::Session(_) => String::new(),
             };
-            egui::Window::new(title)
+            let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -6057,50 +6226,53 @@ impl PrzmApp {
                         });
                         ui.add_space(4.0);
                     }
-                    if ui.input(|i| i.key_pressed(Key::Escape)) {
-                        keep_open = false;
-                    }
                     ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::danger_button(ui, "Delete").clicked() {
-                                let result = match &deletion {
-                                    Deletion::Session(s) => {
-                                        if let Some(account) = s.password_account() {
-                                            Keychain.delete(&account);
-                                        }
-                                        std::fs::remove_file(&s.path)
-                                            .map(|_| s.name.clone())
-                                            .map_err(|e| e.to_string())
+                        // It deletes: the keyboard starts on Cancel.
+                        let answer = crate::widgets::question_buttons(
+                            ui,
+                            ("Delete", crate::widgets::Yes::Danger),
+                            "Cancel",
+                            true,
+                        );
+                        if answer == Some(false) || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            keep_open = false;
+                        }
+                        if answer == Some(true) {
+                            let result = match &deletion {
+                                Deletion::Session(s) => {
+                                    if let Some(account) = s.password_account() {
+                                        Keychain.delete(&account);
                                     }
-                                    Deletion::Folder {
-                                        dir,
-                                        name,
-                                        keep,
-                                        sessions,
-                                    } if *keep && *sessions > 0 => {
-                                        przmterm_session::dissolve_folder(dir)
-                                            .map(|_| format!("{name}; its sessions moved up"))
-                                            .map_err(|e| e.to_string())
-                                    }
-                                    Deletion::Folder { dir, name, .. } => {
-                                        przmterm_session::delete_folder(dir)
-                                            .map(|_| name.clone())
-                                            .map_err(|e| e.to_string())
-                                    }
-                                };
-                                self.notice = Some(match result {
-                                    Ok(name) => format!("Deleted {name}."),
-                                    Err(e) => format!("Cannot delete: {e}"),
-                                });
-                                keep_open = false;
-                                self.reload_sessions();
-                            }
-                            if crate::widgets::secondary_button(ui, "Cancel").clicked() {
-                                keep_open = false;
-                            }
-                        });
+                                    std::fs::remove_file(&s.path)
+                                        .map(|_| s.name.clone())
+                                        .map_err(|e| e.to_string())
+                                }
+                                Deletion::Folder {
+                                    dir,
+                                    name,
+                                    keep,
+                                    sessions,
+                                } if *keep && *sessions > 0 => {
+                                    przmterm_session::dissolve_folder(dir)
+                                        .map(|_| format!("{name}; its sessions moved up"))
+                                        .map_err(|e| e.to_string())
+                                }
+                                Deletion::Folder { dir, name, .. } => {
+                                    przmterm_session::delete_folder(dir)
+                                        .map(|_| name.clone())
+                                        .map_err(|e| e.to_string())
+                                }
+                            };
+                            self.notice = Some(match result {
+                                Ok(name) => format!("Deleted {name}."),
+                                Err(e) => format!("Cannot delete: {e}"),
+                            });
+                            keep_open = false;
+                            self.reload_sessions();
+                        }
                     });
                 });
+            crate::widgets::keep_focus_in(ctx, shown.as_ref());
             if !keep_open {
                 self.confirm_delete = None;
             }
@@ -6868,6 +7040,7 @@ impl eframe::App for PrzmApp {
         self.run_scripts();
         self.run_sftp_pending(ctx);
         self.run_transfers(ctx);
+        self.tab_bookkeeping(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

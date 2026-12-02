@@ -1126,6 +1126,17 @@ impl SftpBrowser {
                     }
                 }
                 ui.horizontal(|ui| {
+                    // Deleting asks with the keyboard on Cancel.
+                    if matches!(ask, Ask::Delete(_)) {
+                        done = crate::widgets::question_buttons(
+                            ui,
+                            ("Delete", crate::widgets::Yes::Danger),
+                            "Cancel",
+                            true,
+                        )
+                        .or(escape.then_some(false));
+                        return;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ok = match ask {
                             Ask::Password { .. } => "OK",

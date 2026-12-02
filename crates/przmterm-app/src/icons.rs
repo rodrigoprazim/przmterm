@@ -93,6 +93,12 @@ pub enum Icon {
     QuickConnect,
     /// Keeps the session list open (lit) or lets it hide.
     Pin,
+    /// Show what is hidden (a password).
+    Eye,
+    /// Hide it again.
+    EyeOff,
+    /// A vault entry.
+    Key,
 }
 
 impl Icon {
@@ -138,6 +144,9 @@ impl Icon {
             Icon::AllPanes => 0xE0FF,
             Icon::QuickConnect => 0xE1B4,
             Icon::Pin => 0xE259,
+            Icon::Eye => 0xE0BA,
+            Icon::EyeOff => 0xE0BB,
+            Icon::Key => 0xE4A3,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -153,7 +162,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 39] = [
+    const ALL: [Icon; 42] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -193,6 +202,9 @@ impl Icon {
         Icon::AllPanes,
         Icon::QuickConnect,
         Icon::Pin,
+        Icon::Eye,
+        Icon::EyeOff,
+        Icon::Key,
     ];
 }
 
@@ -218,6 +230,28 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, selected: bool) -> egui::Response {
         };
         draw(ui.painter(), icon, rect, color);
     }
+    response
+}
+
+/// A button showing `icon` in `color` (an edit pencil in the accent, a
+/// delete bin in red), on a light wash of it under the pointer; it shows
+/// where the keyboard focus is.
+pub fn tinted_button(ui: &mut egui::Ui, icon: Icon, color: Color32) -> egui::Response {
+    let size = Vec2::new(BUTTON.x, BUTTON.y.max(ui.spacing().interact_size.y));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        if response.hovered() || response.is_pointer_button_down_on() {
+            let wash = if response.is_pointer_button_down_on() {
+                0.28
+            } else {
+                0.16
+            };
+            ui.painter()
+                .rect_filled(rect, crate::theme::RADIUS_MARK, color.gamma_multiply(wash));
+        }
+        draw(ui.painter(), icon, rect, color);
+    }
+    crate::widgets::focus_ring_with(ui, &response, crate::theme::RADIUS_MARK);
     response
 }
 

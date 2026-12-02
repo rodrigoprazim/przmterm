@@ -26,9 +26,24 @@ struct EntryEdit {
     /// `None` for a new entry.
     old_name: Option<String>,
     entry: VaultEntry,
-    show: bool,
+    /// The password and the passphrase shown as typed (their eye).
+    show_password: bool,
+    show_passphrase: bool,
     error: Option<String>,
     focused: bool,
+}
+
+impl EntryEdit {
+    fn new(old_name: Option<String>, entry: VaultEntry) -> Self {
+        Self {
+            old_name,
+            entry,
+            show_password: false,
+            show_passphrase: false,
+            error: None,
+            focused: false,
+        }
+    }
 }
 
 struct ChangeMaster {
@@ -66,6 +81,11 @@ pub struct VaultUi {
     /// An entry waiting for "really delete?", and how many files use it.
     delete: Option<(String, usize)>,
     change: Option<ChangeMaster>,
+    /// What the entry list is narrowed to.
+    search: String,
+    /// How many session and folder files use each entry; worked out again
+    /// after a change.
+    usage: Option<std::collections::HashMap<String, usize>>,
     /// A message for the status bar.
     pub notice: Option<String>,
 }
@@ -85,6 +105,8 @@ impl VaultUi {
             edit: None,
             delete: None,
             change: None,
+            search: String::new(),
+            usage: None,
             notice: None,
         }
     }
@@ -133,6 +155,7 @@ impl VaultUi {
 
     pub fn open_window(&mut self) {
         self.window = true;
+        self.usage = None;
         self.clear_fields();
     }
 
@@ -148,6 +171,7 @@ impl VaultUi {
     }
 
     fn opened(&mut self, vault: Vault) {
+        self.usage = None;
         self.snapshot = Some(Arc::new(vault.entries.clone()));
         self.vault = Some(vault);
         self.clear_fields();
@@ -155,6 +179,7 @@ impl VaultUi {
 
     fn refresh(&mut self) {
         self.snapshot = self.vault.as_ref().map(|v| Arc::new(v.entries.clone()));
+        self.usage = None;
     }
 
     fn unlock(&mut self, config_dir: &Path) -> bool {
@@ -233,7 +258,7 @@ impl VaultUi {
                     }
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(go).clicked() {
+                            if crate::widgets::primary_button(ui, go).clicked() {
                                 done = Some(true);
                             }
                             if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
@@ -282,7 +307,7 @@ impl VaultUi {
             .collapsible(false)
             .resizable(false);
         window = if unlocked {
-            window.default_width(560.0)
+            window.default_width(620.0)
         } else {
             // As narrow as its field, not egui's default width.
             window.auto_sized()
@@ -291,16 +316,22 @@ impl VaultUi {
             if self.vault.is_some() {
                 self.entries_ui(ui, config_dir);
             } else if exists {
-                ui.set_max_width(260.0);
-                ui.label("The vault is locked.");
-                let field = self.master_field(ui, "Master password", 260.0);
+                ui.set_width(crate::theme::DIALOG_WIDTH);
+                lead(
+                    ui,
+                    crate::icons::Icon::Lock,
+                    "The vault is locked",
+                    "Its master password opens it until PrzmTerm closes or it is locked again.",
+                );
+                let field = self.master_field(ui, "Master password", crate::theme::DIALOG_WIDTH);
                 let mut go = field.lost_focus() && enter;
                 if let Some(err) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, err);
+                    ui.colored_label(crate::theme::p().danger_text, err);
                 }
+                ui.add_space(crate::theme::SPACE_8);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        go |= ui.button("Unlock").clicked();
+                        go |= crate::widgets::primary_button(ui, "Unlock").clicked();
                     });
                 });
                 if go && self.unlock(config_dir) {
@@ -325,41 +356,54 @@ impl VaultUi {
     }
 
     fn create_ui(&mut self, ui: &mut egui::Ui, config_dir: &Path, enter: bool) {
-        ui.label(
-            "The vault keeps user names, passwords and key passphrases in one \
-             encrypted file.",
+        let width = crate::theme::DIALOG_WIDTH + 40.0;
+        ui.set_width(width);
+        lead(
+            ui,
+            crate::icons::Icon::Key,
+            "Create the password vault",
+            "User names, passwords and key passphrases in one encrypted file, which \
+             sessions and folders pick from.",
         );
-        ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Choose a master password. It cannot be recovered: without it the \
-                 vault cannot be opened.",
+                "The master password cannot be recovered: without it the vault cannot \
+                 be opened.",
             )
-            .color(ui.visuals().warn_fg_color),
+            .font(crate::theme::caption_font())
+            .color(crate::theme::p().warning),
         );
-        ui.add_space(4.0);
-        egui::Grid::new("vault-create")
-            .num_columns(2)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("Master password");
-                self.master_field(ui, &format!("at least {MIN_MASTER_LEN} characters"), 260.0);
-                ui.end_row();
-                ui.label("Again");
-                let again = ui.add(
-                    egui::TextEdit::singleline(&mut self.again)
-                        .password(true)
-                        .desired_width(260.0),
-                );
-                ui.end_row();
-                if again.lost_focus() && enter {
-                    self.create(config_dir);
-                }
-            });
+        labelled(
+            ui,
+            "Master password",
+            &format!("At least {MIN_MASTER_LEN} characters"),
+            |ui| {
+                self.master_field(ui, "", width);
+            },
+        );
+        let mut go = false;
+        labelled(
+            ui,
+            "Again",
+            "The same, to be sure it was typed right",
+            |ui| {
+                let again = crate::widgets::Field::new(&mut self.again)
+                    .password(true)
+                    .width(width)
+                    .show(ui);
+                go = again.lost_focus() && enter;
+            },
+        );
         if let Some(err) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, err);
+            ui.colored_label(crate::theme::p().danger_text, err);
         }
-        if ui.button("Create the vault").clicked() {
+        ui.add_space(crate::theme::SPACE_8);
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                go |= crate::widgets::primary_button(ui, "Create Vault").clicked();
+            });
+        });
+        if go {
             self.create(config_dir);
         }
     }
@@ -378,119 +422,186 @@ impl VaultUi {
         }
     }
 
+    /// The open vault: a search and New Entry, the entries (each with what
+    /// it holds, how many sessions use it, and Edit and Delete), then Lock
+    /// and Change Master Password.
     fn entries_ui(&mut self, ui: &mut egui::Ui, config_dir: &Path) {
         let Some(vault) = &self.vault else { return };
-        let mut entries: Vec<&VaultEntry> = vault.entries.iter().collect();
+        let pal = crate::theme::p();
+        let usage = self.usage.get_or_insert_with(|| {
+            vault
+                .entries
+                .iter()
+                .map(|e| (e.name.clone(), files_using(config_dir, &e.name).len()))
+                .collect()
+        });
+        let wanted = self.search.trim().to_lowercase();
+        let mut entries: Vec<&VaultEntry> = vault
+            .entries
+            .iter()
+            .filter(|e| {
+                wanted.is_empty()
+                    || e.name.to_lowercase().contains(&wanted)
+                    || e.username.to_lowercase().contains(&wanted)
+            })
+            .collect();
         entries.sort_by_key(|e| e.name.to_lowercase());
-        if entries.is_empty() {
-            ui.weak("No entries yet.");
-        } else {
-            // Columns share the whole width; the buttons sit at the right edge.
-            let gap = ui.spacing().item_spacing.x;
-            let width = ui.available_width();
-            let share = [0.27, 0.25, 0.14, 0.16];
-            let columns: Vec<f32> = share.iter().map(|s| (width - 4.0 * gap) * s).collect();
-            let last = width - 4.0 * gap - columns.iter().sum::<f32>();
-            let row_height = ui.spacing().interact_size.y;
-            let cell = |ui: &mut egui::Ui, w: f32, add: &mut dyn FnMut(&mut egui::Ui)| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(w, row_height),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.set_min_width(w);
-                        add(ui);
-                    },
-                );
-            };
+        let total = vault.entries.len();
+        let mut new_entry = false;
+        let mut edit: Option<VaultEntry> = None;
+        let mut delete: Option<String> = None;
+
+        // Empty, the list itself offers the first entry.
+        if total > 0 {
             ui.horizontal(|ui| {
-                for (i, title) in ["Entry", "User name", "Password", "Key passphrase"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    cell(ui, columns[i], &mut |ui| {
-                        ui.strong(title);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    new_entry |= crate::widgets::primary_button(ui, "New Entry").clicked();
+                    crate::widgets::Field::new(&mut self.search)
+                        .hint("Find an entry or a user name")
+                        .width(ui.available_width())
+                        .show(ui);
+                });
+            });
+            ui.add_space(crate::theme::SPACE_8);
+        }
+
+        let row_h = 46.0;
+        egui::ScrollArea::vertical()
+            .max_height(row_h * 7.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                if total == 0 {
+                    empty_state(ui, &mut new_entry);
+                    return;
+                }
+                if entries.is_empty() {
+                    ui.add_space(crate::theme::SPACE_16);
+                    ui.vertical_centered(|ui| {
+                        ui.weak(format!("No entry matches “{}”.", self.search.trim()));
                     });
+                    ui.add_space(crate::theme::SPACE_16);
+                    return;
+                }
+                for (i, entry) in entries.iter().enumerate() {
+                    let rect = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), row_h),
+                    );
+                    let row = ui.interact(
+                        rect,
+                        egui::Id::unique(("vault-entry", i)),
+                        egui::Sense::hover(),
+                    );
+                    if row.hovered() {
+                        ui.painter()
+                            .rect_filled(rect, crate::theme::RADIUS_CONTROL, pal.bg_hover);
+                    }
+                    if i > 0 {
+                        ui.painter().hline(
+                            rect.x_range().shrink(crate::theme::SPACE_8),
+                            rect.top(),
+                            egui::Stroke::new(1.0, pal.border_subtle),
+                        );
+                    }
+                    ui.scope_builder(
+                        egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 0.0))),
+                        |ui| {
+                            ui.horizontal_centered(|ui| {
+                                // The key, in the accent: the entry's mark.
+                                let (mark, _) = ui.allocate_exact_size(
+                                    egui::vec2(28.0, 28.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    mark,
+                                    crate::theme::RADIUS_CONTROL,
+                                    pal.primary.gamma_multiply(0.16),
+                                );
+                                crate::icons::draw(
+                                    ui.painter(),
+                                    crate::icons::Icon::Key,
+                                    mark,
+                                    pal.primary_text,
+                                );
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.label(
+                                        egui::RichText::new(&entry.name)
+                                            .font(egui::FontId::new(
+                                                crate::theme::TEXT_BODY,
+                                                crate::theme::semibold(),
+                                            ))
+                                            .color(pal.text_primary),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(holds(entry))
+                                            .font(crate::theme::caption_font())
+                                            .color(pal.text_secondary),
+                                    );
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if crate::icons::tinted_button(
+                                            ui,
+                                            crate::icons::Icon::Delete,
+                                            pal.danger_text,
+                                        )
+                                        .on_hover_text("Delete")
+                                        .clicked()
+                                        {
+                                            delete = Some(entry.name.clone());
+                                        }
+                                        if crate::icons::tinted_button(
+                                            ui,
+                                            crate::icons::Icon::Edit,
+                                            pal.primary_text,
+                                        )
+                                        .on_hover_text("Edit")
+                                        .clicked()
+                                        {
+                                            edit = Some((*entry).clone());
+                                        }
+                                        ui.add_space(crate::theme::SPACE_8);
+                                        let used = usage.get(&entry.name).copied().unwrap_or(0);
+                                        chip(
+                                            ui,
+                                            &match used {
+                                                0 => "Not used".to_string(),
+                                                1 => "1 session or folder".to_string(),
+                                                n => format!("{n} sessions or folders"),
+                                            },
+                                            used > 0,
+                                        );
+                                    },
+                                );
+                            });
+                        },
+                    );
+                    ui.advance_cursor_after_rect(rect);
                 }
             });
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for (row, entry) in entries.into_iter().enumerate() {
-                        let rect = egui::Rect::from_min_size(
-                            ui.cursor().min,
-                            egui::vec2(width, row_height),
-                        );
-                        if row % 2 == 0 {
-                            ui.painter()
-                                .rect_filled(rect, 2.0, ui.visuals().faint_bg_color);
-                        }
-                        ui.horizontal(|ui| {
-                            let hidden = |s: &str| {
-                                if s.is_empty() {
-                                    "—"
-                                } else {
-                                    "••••••"
-                                }
-                            };
-                            cell(ui, columns[0], &mut |ui| {
-                                ui.label(&entry.name);
-                            });
-                            cell(ui, columns[1], &mut |ui| {
-                                ui.label(&entry.username);
-                            });
-                            cell(ui, columns[2], &mut |ui| {
-                                ui.label(hidden(&entry.password));
-                            });
-                            cell(ui, columns[3], &mut |ui| {
-                                ui.label(hidden(&entry.passphrase));
-                            });
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(last, row_height),
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.set_min_width(last);
-                                    if ui.button("Delete…").clicked() {
-                                        let users = files_using(config_dir, &entry.name).len();
-                                        self.delete = Some((entry.name.clone(), users));
-                                    }
-                                    if ui.button("Edit…").clicked() {
-                                        self.edit = Some(EntryEdit {
-                                            old_name: Some(entry.name.clone()),
-                                            entry: entry.clone(),
-                                            show: false,
-                                            error: None,
-                                            focused: false,
-                                        });
-                                    }
-                                },
-                            );
-                        });
-                    }
-                });
-        }
-        ui.add_space(6.0);
-        // Lock on the left; Change master password and New entry on the right.
+
+        ui.add_space(crate::theme::SPACE_8);
+        ui.separator();
         ui.horizontal(|ui| {
-            if ui
-                .button("Lock")
-                .on_hover_text("Forget the entries until the master password is typed again")
-                .clicked()
+            if crate::icons::icon_text_button(
+                ui,
+                crate::icons::Icon::Lock,
+                pal.text_secondary,
+                "Lock",
+                None,
+                None,
+            )
+            .on_hover_text("Forget the entries until the master password is typed again")
+            .clicked()
             {
                 self.lock();
                 self.notice = Some("Vault locked.".into());
+                return;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("New entry…").clicked() {
-                    self.edit = Some(EntryEdit {
-                        old_name: None,
-                        entry: VaultEntry::default(),
-                        show: false,
-                        error: None,
-                        focused: false,
-                    });
-                }
-                if ui.button("Change master password…").clicked() {
+                if crate::widgets::secondary_button(ui, "Change Master Password").clicked() {
                     self.change = Some(ChangeMaster {
                         current: String::new(),
                         new: String::new(),
@@ -500,79 +611,97 @@ impl VaultUi {
                 }
             });
         });
+
+        if new_entry {
+            self.edit = Some(EntryEdit::new(None, VaultEntry::default()));
+        }
+        if let Some(entry) = edit {
+            self.edit = Some(EntryEdit::new(Some(entry.name.clone()), entry));
+        }
+        if let Some(name) = delete {
+            let users = self
+                .usage
+                .as_ref()
+                .and_then(|u| u.get(&name))
+                .copied()
+                .unwrap_or(0);
+            self.delete = Some((name, users));
+        }
     }
 
     fn entry_dialog(&mut self, ctx: &egui::Context, config_dir: &Path, enter: bool, escape: bool) {
         let Some(edit) = &mut self.edit else { return };
         let mut done = None;
-        egui::Window::new(if edit.old_name.is_some() {
-            "Edit entry"
+        let shown = egui::Window::new(if edit.old_name.is_some() {
+            "Edit Entry"
         } else {
-            "New entry"
+            "New Entry"
         })
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(ctx.content_rect().center())
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.set_width(420.0);
-            egui::Grid::new("vault-entry")
-                .num_columns(2)
-                .spacing([12.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label("Name");
-                    let name = ui.add(
-                        egui::TextEdit::singleline(&mut edit.entry.name)
-                            .hint_text("NOC, Lab admin…")
-                            .desired_width(f32::INFINITY),
-                    );
+            let width = 440.0;
+            ui.set_width(width);
+            labelled(
+                ui,
+                "Name",
+                "What sessions and folders pick it by, in Authentication",
+                |ui| {
+                    let name = crate::widgets::Field::new(&mut edit.entry.name)
+                        .hint("NOC, Lab admin…")
+                        .width(width)
+                        .show(ui);
                     if !edit.focused {
                         name.request_focus();
                         edit.focused = true;
                     }
-                    ui.end_row();
-                    ui.label("User name");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut edit.entry.username)
-                            .hint_text("asked at login when empty")
-                            .desired_width(f32::INFINITY),
+                },
+            );
+            labelled(ui, "User name", "Empty: asked when connecting", |ui| {
+                crate::widgets::Field::new(&mut edit.entry.username)
+                    .hint("admin")
+                    .mono()
+                    .width(width)
+                    .show(ui);
+            });
+            labelled(ui, "Password", "Empty: asked when connecting", |ui| {
+                secret(ui, &mut edit.entry.password, &mut edit.show_password, width);
+            });
+            labelled(
+                ui,
+                "Key passphrase",
+                "Only for SSH keys protected by a passphrase: it opens the key file on \
+                 this computer and is never sent to the server. Leave it empty for \
+                 logins with a password.",
+                |ui| {
+                    secret(
+                        ui,
+                        &mut edit.entry.passphrase,
+                        &mut edit.show_passphrase,
+                        width,
                     );
-                    ui.end_row();
-                    ui.label("Password");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut edit.entry.password)
-                            .password(!edit.show)
-                            .hint_text("asked at login when empty")
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.end_row();
-                    ui.label("Key passphrase")
-                        .on_hover_text("Opens encrypted private key files");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut edit.entry.passphrase)
-                            .password(!edit.show)
-                            .hint_text("for encrypted key files")
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.end_row();
-                    ui.label("");
-                    crate::theme::checkbox(ui, &mut edit.show, "Show password and passphrase");
-                    ui.end_row();
-                });
+                },
+            );
             if let Some(err) = &edit.error {
-                ui.colored_label(ui.visuals().error_fg_color, err);
+                ui.colored_label(crate::theme::p().danger_text, err);
             }
+            ui.add_space(crate::theme::SPACE_8);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Save").clicked() || enter {
+                    let save = crate::widgets::primary_button(ui, "Save");
+                    let cancel = crate::widgets::secondary_button(ui, "Cancel");
+                    if save.clicked() || (enter && !cancel.has_focus()) {
                         done = Some(true);
                     }
-                    if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
+                    if cancel.clicked() || escape {
                         done = Some(false);
                     }
-                });
+                })
             });
         });
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         match done {
             Some(true) => {
                 let Some(vault) = &mut self.vault else { return };
@@ -608,7 +737,7 @@ impl VaultUi {
             return;
         };
         let mut done = None;
-        egui::Window::new("Delete entry")
+        let shown = egui::Window::new("Delete entry")
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
@@ -625,16 +754,19 @@ impl VaultUi {
                     );
                 }
                 ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::danger_button(ui, "Delete").clicked() {
-                            done = Some(true);
-                        }
-                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
-                            done = Some(false);
-                        }
-                    });
+                    // It deletes: the keyboard starts on Cancel.
+                    done = crate::widgets::question_buttons(
+                        ui,
+                        ("Delete", crate::widgets::Yes::Danger),
+                        "Cancel",
+                        true,
+                    );
+                    if escape {
+                        done = Some(false);
+                    }
                 });
             });
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
         match done {
             Some(true) => {
                 if let Some(vault) = &mut self.vault {
@@ -691,7 +823,7 @@ impl VaultUi {
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Change").clicked() || enter {
+                        if crate::widgets::primary_button(ui, "Change").clicked() || enter {
                             done = Some(true);
                         }
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
@@ -721,6 +853,151 @@ impl VaultUi {
             None => {}
         }
     }
+}
+
+/// The top of a vault screen: an icon in the accent, a title and a line.
+fn lead(ui: &mut egui::Ui, icon: crate::icons::Icon, title: &str, about: &str) {
+    let pal = crate::theme::p();
+    ui.horizontal(|ui| {
+        let (mark, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+        ui.painter().rect_filled(
+            mark,
+            crate::theme::RADIUS_CONTROL,
+            pal.primary.gamma_multiply(0.16),
+        );
+        crate::icons::draw_scaled(ui.painter(), icon, mark, pal.primary_text, 1.2);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(
+                egui::RichText::new(title)
+                    .font(crate::theme::section_font())
+                    .color(pal.text_primary),
+            );
+            ui.label(
+                egui::RichText::new(about)
+                    .font(crate::theme::caption_font())
+                    .color(pal.text_secondary),
+            );
+        });
+    });
+    ui.add_space(crate::theme::SPACE_8);
+}
+
+/// What an entry holds, in a line: its user name, and whether it has a
+/// password and a key passphrase.
+fn holds(entry: &VaultEntry) -> String {
+    let mut parts = vec![if entry.username.is_empty() {
+        "user name asked".to_string()
+    } else {
+        entry.username.clone()
+    }];
+    parts.push(if entry.password.is_empty() {
+        "password asked".to_string()
+    } else {
+        "password".to_string()
+    });
+    if !entry.passphrase.is_empty() {
+        parts.push("key passphrase".to_string());
+    }
+    parts.join("  ·  ")
+}
+
+/// A small rounded label; `lit` in the accent, otherwise grey.
+fn chip(ui: &mut egui::Ui, text: &str, lit: bool) {
+    let pal = crate::theme::p();
+    let (fill, ink) = if lit {
+        (pal.primary.gamma_multiply(0.16), pal.primary_text)
+    } else {
+        (pal.bg_hover, pal.text_secondary)
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), crate::theme::caption_font(), ink);
+    let size = galley.size() + egui::vec2(16.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, crate::theme::RADIUS_CONTROL, fill);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
+}
+
+/// The list of a vault with no entries: what an entry is for, and the
+/// button to make the first.
+fn empty_state(ui: &mut egui::Ui, new_entry: &mut bool) {
+    let pal = crate::theme::p();
+    ui.add_space(crate::theme::SPACE_16);
+    ui.vertical_centered(|ui| {
+        let (mark, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+        ui.painter().rect_filled(
+            mark,
+            crate::theme::RADIUS_WINDOW,
+            pal.primary.gamma_multiply(0.16),
+        );
+        crate::icons::draw_scaled(
+            ui.painter(),
+            crate::icons::Icon::Key,
+            mark,
+            pal.primary_text,
+            1.4,
+        );
+        ui.add_space(crate::theme::SPACE_8);
+        ui.label(
+            egui::RichText::new("No entries yet")
+                .font(crate::theme::section_font())
+                .color(pal.text_primary),
+        );
+        ui.add_space(crate::theme::SPACE_4);
+        ui.label(
+            egui::RichText::new(
+                "An entry keeps a user name and a password (and, for SSH keys, the \
+                 key's passphrase). Sessions and folders pick one in Authentication, \
+                 so a password changed here changes for all of them.",
+            )
+            .color(pal.text_secondary),
+        );
+        ui.add_space(crate::theme::SPACE_12);
+        *new_entry |= crate::widgets::primary_button(ui, "Add the First Entry").clicked();
+    });
+    ui.add_space(crate::theme::SPACE_16);
+}
+
+/// A field's label and a line about it, then the field.
+fn labelled(ui: &mut egui::Ui, label: &str, about: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(crate::theme::SPACE_4);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.label(egui::RichText::new(label).color(crate::theme::p().text_primary));
+    ui.label(
+        egui::RichText::new(about)
+            .font(crate::theme::caption_font())
+            .color(crate::theme::p().text_secondary),
+    );
+    ui.add_space(2.0);
+    add(ui);
+    ui.spacing_mut().item_spacing.y = 6.0;
+    ui.add_space(crate::theme::SPACE_4);
+}
+
+/// A secret's field, with an eye at its end that shows or hides it.
+fn secret(ui: &mut egui::Ui, value: &mut String, show: &mut bool, width: f32) {
+    ui.horizontal(|ui| {
+        let eye_w = crate::icons::BUTTON.x + ui.spacing().item_spacing.x;
+        crate::widgets::Field::new(value)
+            .password(!*show)
+            .mono()
+            .width(width - eye_w)
+            .show(ui);
+        let (icon, tip) = if *show {
+            (crate::icons::Icon::EyeOff, "Hide")
+        } else {
+            (crate::icons::Icon::Eye, "Show")
+        };
+        if crate::icons::button(ui, icon, false)
+            .on_hover_text(tip)
+            .clicked()
+        {
+            *show = !*show;
+        }
+    });
 }
 
 #[cfg(test)]
