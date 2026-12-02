@@ -693,10 +693,25 @@ impl KeymapEditor {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         ui.set_min_width(last);
-                                        if ui.button("Delete").clicked() {
+                                        let pal = crate::theme::p();
+                                        if crate::icons::tinted_button(
+                                            ui,
+                                            crate::icons::Icon::Delete,
+                                            pal.danger_text,
+                                        )
+                                        .on_hover_text("Delete")
+                                        .clicked()
+                                        {
                                             remove = Some(i);
                                         }
-                                        if ui.button("Change…").clicked() {
+                                        if crate::icons::tinted_button(
+                                            ui,
+                                            crate::icons::Icon::Edit,
+                                            pal.primary_text,
+                                        )
+                                        .on_hover_text("Change")
+                                        .clicked()
+                                        {
                                             change = Some(i);
                                         }
                                     },
@@ -720,8 +735,7 @@ impl KeymapEditor {
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui
-                        .button("Reset to defaults")
+                    if crate::widgets::secondary_button(ui, "Reset to Defaults")
                         .on_hover_text("Go back to the built-in shortcuts")
                         .clicked()
                     {
@@ -729,7 +743,7 @@ impl KeymapEditor {
                         self.changed = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("New shortcut…").clicked() {
+                        if crate::widgets::primary_button(ui, "New Shortcut").clicked() {
                             self.edit = Some(Edit {
                                 index: None,
                                 keys: None,
@@ -742,7 +756,7 @@ impl KeymapEditor {
                                 authorized: false,
                             });
                         }
-                        if ui.button("Close").clicked() {
+                        if crate::widgets::secondary_button(ui, "Close").clicked() {
                             close = true;
                         }
                     });
