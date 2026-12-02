@@ -33,11 +33,20 @@ All notable changes to PrzmTerm are recorded here. The format follows
   form has an eye on each secret instead of one checkbox, and the key
   passphrase under *More* (open when the entry has one), with what it is
   for: only SSH keys protected by one. Its buttons lose their "…".
-- *Keyboard Shortcuts*: each shortcut has the vault's pencil and red bin
-  instead of *Change…* and *Delete*; *New Shortcut* is the window's main
-  button, and the buttons lose their "…".
+- *Keyboard Shortcuts* in two parts: **PrzmTerm commands**, all of them,
+  each with its keys as key caps (or a dash) and a pencil, whose dialog
+  shows the command, its keys and the built-in ones, with *No Shortcut* to
+  take the key off; and **your shortcuts** (text, scripts, buttons), with a
+  pencil and a red bin. *New Shortcut* is the window's main button, and the
+  buttons lose their "…".
 - *Settings* › *Mouse*: the note that the terminal loses its right-click
   menu shows only when *Paste with* is *Right*.
+
+### Fixed
+
+- Find and the zoom shortcuts came back after being deleted (they are
+  added to keymap files from before they existed). A command's key taken
+  off is now kept in the file as `keys = ""`.
 
 ## [1.0.0-rc.13] - 2026-11-30
 

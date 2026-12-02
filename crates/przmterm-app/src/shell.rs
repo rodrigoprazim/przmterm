@@ -361,7 +361,7 @@ const SELECTED_BAR: f32 = 3.0;
 
 /// Scroll bars that show while resting (a page can be longer than the
 /// window), in the text's colour so they read on any background.
-fn scroll_style() -> egui::style::ScrollStyle {
+pub fn scroll_style() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         foreground_color: true,
         dormant_handle_opacity: 0.3,

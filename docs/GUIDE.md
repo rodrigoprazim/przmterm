@@ -496,9 +496,12 @@ description = "Saves the running configuration"
 
 ### Keyboard shortcuts
 
-These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* changes them
-and adds others: a key can send text (`show ip interface brief\r`), run an app
-command, run a script or press a button. They are kept in
+These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* lists
+**PrzmTerm's commands**, each with its keys or none: the pencil changes them
+or, with *No Shortcut*, takes them off (a command is never deleted). Under
+them, **your shortcuts**: *New Shortcut* makes a key send text (`show ip
+interface brief\r`), run an app command, run a script or press a button;
+these have a pencil and a bin. They are kept in
 `<config>/keymap.toml`:
 
 ```toml

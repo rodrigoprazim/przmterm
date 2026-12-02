@@ -370,7 +370,8 @@ button = "Cisco/Interfaces"
 | `button` | text | A button to press, as `Group/Label`. |
 
 Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
-`button`.
+`button`. `keys = ""` with a `command` leaves that command without a key
+(*No Shortcut* in the app): its built-in one is taken off.
 
 | Command | Does | Built-in shortcut |
 | --- | --- | --- |
@@ -407,7 +408,7 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 
 A `keymap.toml` that binds none of the three zoom commands, or not `find`
 (one written before they existed), gets their built-in keys, where no other
-shortcut uses them.
+shortcut uses them, unless it takes their key off with `keys = ""`.
 
 ## Keyword highlighting: `keywords/<name>.toml`
 
