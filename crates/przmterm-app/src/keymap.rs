@@ -741,38 +741,41 @@ impl KeymapEditor {
                         .font(crate::theme::caption_font())
                         .color(pal.text_secondary),
                 );
-                ui.add_space(2.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("keymap-commands")
-                    .max_height(300.0)
-                    .auto_shrink([false, true])
+                ui.add_space(crate::theme::SPACE_4);
+                // A border sets the commands apart from your shortcuts.
+                egui::Frame::new()
+                    .stroke(egui::Stroke::new(1.0, pal.border_strong))
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(6, 2))
                     .show(ui, |ui| {
-                        for (n, c) in COMMANDS.iter().enumerate() {
-                            let keys = self.primary(c.id).map(|i| self.rows[i].0);
-                            list_row(ui, n > 0, |ui| {
-                                ui.label(c.label);
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        // Where the bin of the rows below is.
-                                        ui.add_space(
-                                            crate::icons::BUTTON.x + ui.spacing().item_spacing.x,
+                        egui::ScrollArea::vertical()
+                            .id_salt("keymap-commands")
+                            .max_height(300.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (n, c) in COMMANDS.iter().enumerate() {
+                                    let keys = self.primary(c.id).map(|i| self.rows[i].0);
+                                    list_row(ui, n > 0, |ui| {
+                                        ui.label(c.label);
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if crate::icons::tinted_button(
+                                                    ui,
+                                                    crate::icons::Icon::Edit,
+                                                    pal.primary_text,
+                                                )
+                                                .on_hover_text("Change")
+                                                .clicked()
+                                                {
+                                                    command_edit = Some(c);
+                                                }
+                                                key_caps(ui, keys.as_ref());
+                                            },
                                         );
-                                        if crate::icons::tinted_button(
-                                            ui,
-                                            crate::icons::Icon::Edit,
-                                            pal.primary_text,
-                                        )
-                                        .on_hover_text("Change")
-                                        .clicked()
-                                        {
-                                            command_edit = Some(c);
-                                        }
-                                        key_caps(ui, keys.as_ref());
-                                    },
-                                );
+                                    });
+                                }
                             });
-                        }
                     });
                 ui.add_space(crate::theme::SPACE_16);
                 heading(ui, "Your shortcuts", "text, scripts and buttons");

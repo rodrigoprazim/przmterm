@@ -33,8 +33,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   form has an eye on each secret instead of one checkbox, and the key
   passphrase under *More* (open when the entry has one), with what it is
   for: only SSH keys protected by one. Its buttons lose their "…".
-- *Keyboard Shortcuts* in two parts: **PrzmTerm commands**, all of them,
-  each with its keys as key caps (or a dash) and a pencil, whose dialog
+- *Keyboard Shortcuts* in two parts: **PrzmTerm commands**, all of them
+  in a bordered list, each with its keys as key caps (or a dash) and a
+  pencil, whose dialog
   shows the command, its keys and the built-in ones, with *No Shortcut* to
   take the key off; and **your shortcuts** (text, scripts, buttons), with a
   pencil and a red bin. *New Shortcut* is the window's main button, and the
