@@ -123,7 +123,7 @@ settings (written into each), so they connect as before.
 
 *Tools* › *Settings* (⌘, on macOS) holds PrzmTerm's own settings (*General*:
 updates, the settings folder, backup, the vault, shortcuts and the detailed
-log; *Appearance*; *Mouse*) and, under *Session defaults*, the global
+log; *Appearance*; *Mouse*; *Tabs*) and, under *Session defaults*, the global
 settings every session inherits. The gear above the sessions opens it at
 the session defaults. A session's or folder's settings (right-click ›
 *Edit* or *Folder settings*) have the same pages:
@@ -238,6 +238,13 @@ encrypted. Opening a session that uses the vault asks for the master
 password once per run; *Lock* in the vault window asks again next time.
 Sessions without an entry keep using the system keychain.
 
+The vault window lists the entries with how many sessions and folders use
+each; find one by its name or user name, and change or delete it with the
+pencil and the bin at its end. The **key passphrase**, under *More* in an
+entry, is only for SSH keys protected by a passphrase (*Key file* in a
+session's *Authentication*): it opens the key file on this computer and is
+never sent to the server; leave it empty for logins with a password.
+
 Buttons and shortcuts can type a vault entry's password too: see
 [Buttons](#buttons).
 
@@ -310,6 +317,7 @@ display's cookie from `xauth`; the server only ever sees a random stand-in.
 | Split: grid / side by side / stacked | Ctrl+Shift+G / D / E | ⌘⇧G / D / E |
 | Close tab | Ctrl+Shift+W | ⌘⇧W |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
+| Tab 1 to 9 (when turned on in *Settings* › *Tabs*) | Alt+1 … Alt+9 | ⌘1 … ⌘9 |
 | Copy | Ctrl+Shift+C, or Ctrl+C with a selection | ⌘C |
 | Paste | Ctrl+Shift+V or Ctrl+V | ⌘V |
 | Scroll back | wheel, scroll bar, Shift+PageUp/PageDown, Shift+Home/End | same |
@@ -399,6 +407,24 @@ every pane of the tab (after a warning) until you turn it off.
 In a split tab, drag a pane by its caption onto another to swap them, or
 right-click the caption to move it left or right.
 
+*Settings* › *Tabs* decides:
+
+- what a **double click on a tab** does: nothing (the default), close it,
+  clone it (a new connection of its session in a tab of its own), clone it
+  to a new window, move it to a new window, reconnect it (a disconnected
+  one) or rename it. A double click on the empty bar opens a new tab;
+- whether closing a tab, a pane or the window with a **connected session**
+  asks first (on);
+- whether opening a session that has a **disconnected tab** reconnects in
+  that tab instead of opening another (on);
+- whether a second tab of the same session is **numbered**, *router (2)*,
+  *router (3)* (on);
+- whether **Ctrl+Tab goes to the tab used last**, as Alt+Tab does between
+  programs: press Tab again with Ctrl held to go further back (off: Ctrl+Tab
+  goes to the next tab on the right);
+- whether **Alt+1 to Alt+9** (⌘1 to ⌘9 on a Mac) go to that tab (on on a
+  Mac; off on Windows and Linux, where Alt+number also reaches the shell).
+
 Drag a tab along the tab bar to move it; a line shows where it will go.
 Dropped among the tabs of a group it joins the group; dragged away from
 its group it leaves it.
@@ -470,9 +496,15 @@ description = "Saves the running configuration"
 
 ### Keyboard shortcuts
 
-These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* changes them
-and adds others: a key can send text (`show ip interface brief\r`), run an app
-command, run a script or press a button. They are kept in
+These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* lists
+**PrzmTerm's commands**, each with its keys or none: the pencil changes them
+or, with *No Shortcut*, takes them off (a command is never deleted). Under
+them, **your shortcuts**: *New Shortcut* makes a key send text (`show ip
+interface brief\r`), run an app command, run a script or press a button;
+these have a pencil and a bin. *New Shortcut* starts by asking for the keys:
+press them in the *Record Keys* window (Esc cancels; the dialog then reminds
+you that the shortcut still needs a key). *Record* opens that window again.
+They are kept in
 `<config>/keymap.toml`:
 
 ```toml

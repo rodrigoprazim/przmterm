@@ -13,6 +13,7 @@ pub struct Field<'a> {
     mono: bool,
     width: f32,
     error: Option<&'a str>,
+    password: bool,
 }
 
 impl<'a> Field<'a> {
@@ -23,6 +24,7 @@ impl<'a> Field<'a> {
             mono: false,
             width: FIELD_WIDTH,
             error: None,
+            password: false,
         }
     }
 
@@ -44,6 +46,12 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// Dots instead of the characters (a password), when `hidden`.
+    pub fn password(mut self, hidden: bool) -> Self {
+        self.password = hidden;
+        self
+    }
+
     /// What is wrong with the value, if anything.
     pub fn error(mut self, error: Option<&'a str>) -> Self {
         self.error = error;
@@ -57,6 +65,7 @@ impl<'a> Field<'a> {
             mono,
             width,
             error,
+            password,
         } = self;
         let mut field = |ui: &mut egui::Ui| {
             ui.scope(|ui| {
@@ -70,7 +79,8 @@ impl<'a> Field<'a> {
                 let mut edit = egui::TextEdit::singleline(value)
                     .hint_text(hint)
                     .desired_width(width)
-                    .margin(PADDING);
+                    .margin(PADDING)
+                    .password(password);
                 if mono {
                     edit = edit.font(egui::TextStyle::Monospace);
                 }

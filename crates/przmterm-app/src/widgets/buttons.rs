@@ -1,7 +1,7 @@
 //! Buttons: the main action of a window, the others, and the ones that
 //! destroy something.
 
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Color32, Key, Stroke};
 
 use crate::theme::p;
 
@@ -33,6 +33,91 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         [pal.danger_fill, pal.danger_hover, pal.danger_active],
         pal.on_primary,
     )
+}
+
+/// How a question's main button looks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Yes {
+    /// The accent: what the dialog is for (Close, Quit, Paste…).
+    Primary,
+    /// Red: it deletes or discards for good.
+    Danger,
+}
+
+/// A question's buttons, at the right of its last row: `no` (Cancel…) and
+/// `yes`, the main one, last. The keyboard starts on `yes`, so Enter or
+/// Space answers it, and Tab goes to `no`; when `careful` (the answer
+/// deletes something) it starts on `no` instead. Enter with the keyboard on
+/// nothing (after a click on the dialog's text) presses the button it
+/// started on. (Esc is the caller's: it knows whether the Esc that opened
+/// the question is still being read.) The answer given this frame, if any.
+pub fn question_buttons(
+    ui: &mut egui::Ui,
+    yes: (&str, Yes),
+    no: &str,
+    careful: bool,
+) -> Option<bool> {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let yes_button = match yes.1 {
+            Yes::Primary => primary_button(ui, yes.0),
+            Yes::Danger => danger_button(ui, yes.0),
+        };
+        let no_button = secondary_button(ui, no);
+        focus_when_shown(ui, if careful { &no_button } else { &yes_button });
+        tab_between(ui, &yes_button, &no_button);
+        let nowhere = ui.ctx().memory(|m| m.focused().is_none());
+        let enter = nowhere && ui.input(|i| i.key_pressed(Key::Enter));
+        if no_button.clicked() || (enter && careful) {
+            Some(false)
+        } else if yes_button.clicked() || (enter && !careful) {
+            Some(true)
+        } else {
+            None
+        }
+    })
+    .inner
+}
+
+/// Tab (or Shift+Tab) on one of a question's two buttons goes straight to
+/// the other, not through the window's own parts first. egui moves the
+/// keyboard for Tab as the frame ends, so the move is made on the next one.
+fn tab_between(ui: &egui::Ui, yes: &egui::Response, no: &egui::Response) {
+    let had_key = yes.id.with("had-keyboard");
+    let next_key = yes.id.with("keyboard-next");
+    if let Some(to_yes) = ui.data_mut(|d| d.remove_temp::<bool>(next_key)) {
+        if to_yes { yes } else { no }.request_focus();
+        ui.data_mut(|d| d.insert_temp(had_key, Some(to_yes)));
+        ui.ctx().request_repaint();
+        return;
+    }
+    let had: Option<bool> = ui.data(|d| d.get_temp(had_key)).flatten();
+    if let Some(on_yes) = had
+        && ui.input(|i| i.key_pressed(Key::Tab))
+    {
+        ui.data_mut(|d| d.insert_temp(next_key, !on_yes));
+        ui.ctx().request_repaint();
+    }
+    let now = if yes.has_focus() {
+        Some(true)
+    } else if no.has_focus() {
+        Some(false)
+    } else {
+        None
+    };
+    ui.data_mut(|d| d.insert_temp(had_key, now));
+}
+
+/// Gives `response`'s widget the keyboard on the first frame it is shown
+/// (again), as a dialog opens; after that the keyboard goes where the user
+/// takes it.
+pub fn focus_when_shown(ui: &egui::Ui, response: &egui::Response) {
+    let key = response.id.with("shown-at");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let last: Option<u64> = ui.data(|d| d.get_temp(key));
+    ui.data_mut(|d| d.insert_temp(key, pass));
+    if last.is_none_or(|l| l + 1 < pass) {
+        response.request_focus();
+    }
 }
 
 /// A button filled with a colour of the user's (the button bar's): its

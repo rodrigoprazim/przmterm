@@ -7,7 +7,9 @@ mod choice;
 mod fields;
 mod layout;
 
-pub use buttons::{colored_button, danger_button, primary_button, readable_on, secondary_button};
+pub use buttons::{
+    Yes, colored_button, primary_button, question_buttons, readable_on, secondary_button,
+};
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
 pub use fields::{Field, mono_field, path_field, text_field};
 pub use layout::{

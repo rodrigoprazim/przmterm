@@ -23,6 +23,8 @@ pub struct Preferences {
     pub skipped_version: Option<String>,
     /// What the mouse does in the terminal.
     pub mouse: MouseOptions,
+    /// How tabs open, close and are switched (`[tabs]`).
+    pub tabs: TabOptions,
     /// The log file has PrzmTerm's steps in detail (*Diagnostics…*).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub debug_log: bool,
@@ -72,6 +74,85 @@ pub struct MouseOptions {
     pub triple_click_newline: bool,
 }
 
+/// How tabs open, close and are switched (`[tabs]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabOptions {
+    /// What a double click on a tab does.
+    pub double_click: TabDoubleClick,
+    /// Ask before closing a tab (or the window) with a connected session.
+    pub confirm_close: bool,
+    /// Ctrl+Tab goes to the tab used last, as Alt+Tab does between
+    /// programs; off, to the next one on the right.
+    pub recent_first: bool,
+    /// Alt+1 to Alt+9 (⌘1 to ⌘9 on a Mac) go to that tab. Off by default on
+    /// Windows and Linux, where Alt+number also reaches the shell.
+    pub number_keys: bool,
+    /// Opening a session that has a disconnected tab reconnects in that tab
+    /// instead of opening another.
+    pub reuse_disconnected: bool,
+    /// A second tab of the same session is named "router (2)", the third
+    /// "router (3)"…
+    pub number_duplicates: bool,
+}
+
+impl Default for TabOptions {
+    fn default() -> Self {
+        Self {
+            double_click: TabDoubleClick::Nothing,
+            confirm_close: true,
+            recent_first: false,
+            number_keys: cfg!(target_os = "macos"),
+            reuse_disconnected: true,
+            number_duplicates: true,
+        }
+    }
+}
+
+/// What a double click on a tab does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabDoubleClick {
+    #[default]
+    Nothing,
+    /// Closes it (asking first if it is connected).
+    Close,
+    /// A new connection of its session, in a tab of its own.
+    Clone,
+    /// The same, in a new window.
+    CloneToWindow,
+    /// The tab itself, connection and all, to a new window.
+    MoveToWindow,
+    /// Connects its session again.
+    Reconnect,
+    /// Asks for a new name.
+    Rename,
+}
+
+impl TabDoubleClick {
+    pub const ALL: [TabDoubleClick; 7] = [
+        TabDoubleClick::Nothing,
+        TabDoubleClick::Close,
+        TabDoubleClick::Clone,
+        TabDoubleClick::CloneToWindow,
+        TabDoubleClick::MoveToWindow,
+        TabDoubleClick::Reconnect,
+        TabDoubleClick::Rename,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TabDoubleClick::Nothing => "Nothing",
+            TabDoubleClick::Close => "Close tab",
+            TabDoubleClick::Clone => "Clone tab",
+            TabDoubleClick::CloneToWindow => "Clone tab to a new window",
+            TabDoubleClick::MoveToWindow => "Move tab to a new window",
+            TabDoubleClick::Reconnect => "Reconnect tab",
+            TabDoubleClick::Rename => "Rename tab",
+        }
+    }
+}
+
 /// The mouse button that pastes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -111,6 +192,7 @@ impl Default for Preferences {
             look: Look::Dark,
             skipped_version: None,
             mouse: MouseOptions::default(),
+            tabs: TabOptions::default(),
             debug_log: false,
             closed_folders: Default::default(),
             quick_connect_history: Vec::new(),
@@ -163,6 +245,36 @@ mod tests {
     }
 
     #[test]
+    fn tab_options_default_and_read_back() {
+        // A file from before has no [tabs]: what tabs did then, plus the
+        // new defaults.
+        let old: Preferences = toml::from_str("look = \"light\"\n").unwrap();
+        assert_eq!(old.tabs, TabOptions::default());
+        assert_eq!(old.tabs.double_click, TabDoubleClick::Nothing);
+        assert!(old.tabs.confirm_close && old.tabs.reuse_disconnected);
+        assert!(old.tabs.number_duplicates && !old.tabs.recent_first);
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Preferences {
+            tabs: TabOptions {
+                double_click: TabDoubleClick::CloneToWindow,
+                confirm_close: false,
+                recent_first: true,
+                number_keys: true,
+                reuse_disconnected: false,
+                number_duplicates: false,
+            },
+            ..Preferences::default()
+        };
+        prefs.save(tmp.path()).unwrap();
+        let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
+        assert!(
+            text.contains("double_click = \"clone_to_window\""),
+            "{text}"
+        );
+        assert_eq!(Preferences::load(tmp.path()), prefs);
+    }
+
+    #[test]
     fn saved_and_read_back_with_defaults() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(Preferences::load(tmp.path()).check_for_updates);
@@ -176,6 +288,7 @@ mod tests {
                 paste_button: PasteButton::Right,
                 ..MouseOptions::default()
             },
+            tabs: TabOptions::default(),
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],

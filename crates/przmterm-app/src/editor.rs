@@ -1302,14 +1302,9 @@ impl Editor {
         config_dir: &Path,
     ) -> Option<Result<String, String>> {
         let confirm = self.confirm.as_mut()?;
-        let (enter, escape) = ctx.input(|i| {
-            (
-                i.key_pressed(egui::Key::Enter),
-                i.key_pressed(egui::Key::Escape),
-            )
-        });
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let mut back = escape;
-        let mut go = enter;
+        let mut go = false;
         egui::Modal::new(egui::Id::unique("przm-global-scope"))
             .frame(crate::theme::question_frame(ctx))
             .show(ctx, |ui| {
@@ -1354,10 +1349,16 @@ impl Editor {
                 ui.add_space(crate::theme::SPACE_8);
                 ui.label(egui::RichText::new("This cannot be undone.").strong());
                 ui.add_space(crate::theme::SPACE_8);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    go |= crate::widgets::primary_button(ui, "Save").clicked();
-                    back |= crate::widgets::secondary_button(ui, "Back").clicked();
-                });
+                match crate::widgets::question_buttons(
+                    ui,
+                    ("Save", crate::widgets::Yes::Primary),
+                    "Back",
+                    false,
+                ) {
+                    Some(true) => go = true,
+                    Some(false) => back = true,
+                    None => {}
+                }
             });
         if go {
             let scope = confirm.scope;

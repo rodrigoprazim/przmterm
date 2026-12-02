@@ -246,13 +246,21 @@ impl Shell {
                 ui.add_space(SPACE_4);
                 ui.label("What was changed in this window is not saved.");
                 ui.add_space(SPACE_12);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::danger_button(ui, "Discard").clicked() {
+                // It throws the changes away: the keyboard starts on Keep
+                // editing.
+                match crate::widgets::question_buttons(
+                    ui,
+                    ("Discard", crate::widgets::Yes::Danger),
+                    "Keep editing",
+                    true,
+                ) {
+                    Some(true) => {
                         asked.cancel = true;
                         self.confirm_discard = false;
                     }
-                    keep |= crate::widgets::secondary_button(ui, "Keep editing").clicked();
-                });
+                    Some(false) => keep = true,
+                    None => {}
+                }
             });
         if keep {
             self.confirm_discard = false;
@@ -353,7 +361,7 @@ const SELECTED_BAR: f32 = 3.0;
 
 /// Scroll bars that show while resting (a page can be longer than the
 /// window), in the text's colour so they read on any background.
-fn scroll_style() -> egui::style::ScrollStyle {
+pub fn scroll_style() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         foreground_color: true,
         dormant_handle_opacity: 0.3,

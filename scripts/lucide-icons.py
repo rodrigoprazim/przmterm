@@ -55,6 +55,9 @@ ICONS = [
     "layout-grid",
     "zap",
     "pin",
+    "eye",
+    "eye-off",
+    "key-round",
 ]
 
 
