@@ -40,6 +40,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   take the key off; and **your shortcuts** (text, scripts, buttons), with a
   pencil and a red bin. *New Shortcut* is the window's main button, and the
   buttons lose their "…".
+- Keys are recorded in a *Record Keys* window of their own, which *New
+  Shortcut* opens first; leaving it without keys shows that the shortcut
+  still needs one, and *Record* turns blue until it has.
 - *Settings* › *Mouse*: the note that the terminal loses its right-click
   menu shows only when *Paste with* is *Right*.
 
@@ -48,6 +51,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Find and the zoom shortcuts came back after being deleted (they are
   added to keymap files from before they existed). A command's key taken
   off is now kept in the file as `keys = ""`.
+- In *Keyboard Shortcuts*, Esc in a dialog closed the whole window too, and
+  a dialog opened a second time could open behind the window.
 
 ## [1.0.0-rc.13] - 2026-11-30
 

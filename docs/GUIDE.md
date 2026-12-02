@@ -501,7 +501,10 @@ These are the built-in shortcuts. *Tools* › *Keyboard Shortcuts* lists
 or, with *No Shortcut*, takes them off (a command is never deleted). Under
 them, **your shortcuts**: *New Shortcut* makes a key send text (`show ip
 interface brief\r`), run an app command, run a script or press a button;
-these have a pencil and a bin. They are kept in
+these have a pencil and a bin. *New Shortcut* starts by asking for the keys:
+press them in the *Record Keys* window (Esc cancels; the dialog then reminds
+you that the shortcut still needs a key). *Record* opens that window again.
+They are kept in
 `<config>/keymap.toml`:
 
 ```toml

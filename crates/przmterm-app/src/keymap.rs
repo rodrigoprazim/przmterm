@@ -526,6 +526,8 @@ struct Edit {
     authorized: bool,
     /// One of PrzmTerm's commands, from its pencil: only its keys change.
     fixed: bool,
+    /// The keys window was left without a key: the dialog asks for one.
+    asked: bool,
 }
 
 /// What waits for the master password.
@@ -551,30 +553,19 @@ fn is_modifier(key: Key) -> bool {
     )
 }
 
-/// The modifiers held, as a shortcut shows them, while recording.
-fn held_label(mods: Modifiers) -> String {
-    if cfg!(target_os = "macos") {
-        [
-            (mods.ctrl, "⌃"),
-            (mods.alt, "⌥"),
-            (mods.shift, "⇧"),
-            (mods.mac_cmd, "⌘"),
-        ]
-        .iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, s)| *s)
-        .collect()
-    } else {
-        [
-            (mods.ctrl, "Ctrl+"),
-            (mods.alt, "Alt+"),
-            (mods.shift, "Shift+"),
-        ]
-        .iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, s)| *s)
-        .collect()
-    }
+/// The modifiers held, as key caps, while recording.
+fn held_caps(mods: Modifiers) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    [
+        (mods.ctrl, if mac { "⌃" } else { "Ctrl" }),
+        (mods.alt, if mac { "⌥" } else { "Alt" }),
+        (mods.shift, if mac { "⇧" } else { "Shift" }),
+        (mac && mods.mac_cmd, "⌘"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, s)| s.to_string())
+    .collect()
 }
 
 /// The "Keyboard shortcuts" window.
@@ -691,6 +682,7 @@ impl KeymapEditor {
             error: None,
             authorized,
             fixed: false,
+            asked: false,
         });
     }
 
@@ -713,7 +705,9 @@ impl KeymapEditor {
     ) -> KeymapResult {
         let mut open = true;
         let mut close = false;
-        let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+        // Esc closes the window only when no dialog is open over it: the Esc
+        // that closes a dialog does not close the window too.
+        let escape = self.edit.is_none() && ctx.input(|i| i.key_pressed(Key::Escape));
         let shown = egui::Window::new(crate::theme::window_title(ctx, "Keyboard shortcuts"))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
@@ -864,6 +858,7 @@ impl KeymapEditor {
                         error: None,
                         authorized: false,
                         fixed: true,
+                        asked: false,
                     });
                 }
                 ui.add_space(crate::theme::SPACE_8);
@@ -890,6 +885,7 @@ impl KeymapEditor {
                                 error: None,
                                 authorized: false,
                                 fixed: false,
+                                asked: false,
                             });
                         }
                         if crate::widgets::secondary_button(ui, "Close").clicked() {
@@ -988,17 +984,16 @@ impl KeymapEditor {
                 edit.keys = Some(keys);
                 edit.recording = false;
                 edit.error = None;
-            } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                edit.recording = false;
+                edit.asked = false;
             }
             ctx.request_repaint();
         }
+        // The Esc that stops recording does not cancel the dialog too.
         let escape = !edit.recording && ctx.input(|i| i.key_pressed(Key::Escape));
         let mut done = None;
         // A command's "No Shortcut": its key taken off.
         let mut clear = false;
-        let held = ctx.input(|i| i.modifiers);
-        egui::Window::new(if edit.index.is_some() || edit.fixed {
+        let shown = egui::Window::new(if edit.index.is_some() || edit.fixed {
             "Change Shortcut"
         } else {
             "New Shortcut"
@@ -1009,7 +1004,7 @@ impl KeymapEditor {
         .resizable(false)
         .show(ctx, |ui| {
             if edit.fixed {
-                command_form(ui, edit, held, &mut done, &mut clear, escape);
+                command_form(ui, edit, &mut done, &mut clear, escape);
                 return;
             }
             // One width for the window; every field reaches its right edge.
@@ -1030,13 +1025,7 @@ impl KeymapEditor {
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.set_min_width(field);
-                            if edit.recording {
-                                ui.label(
-                                    egui::RichText::new(format!("{}…", held_label(held)))
-                                        .monospace()
-                                        .italics(),
-                                );
-                            } else if let Some(keys) = &edit.keys {
+                            if let Some(keys) = &edit.keys {
                                 key_caps_in(ui, Some(keys), false);
                             } else {
                                 ui.weak("No key");
@@ -1044,9 +1033,14 @@ impl KeymapEditor {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if edit.recording {
-                                        ui.weak("Press the keys, Esc to stop");
-                                    } else if ui.button("Record").clicked() {
+                                    // With no key yet, recording one is the
+                                    // next thing to do.
+                                    let record = if edit.keys.is_none() {
+                                        crate::widgets::primary_button(ui, "Record")
+                                    } else {
+                                        crate::widgets::secondary_button(ui, "Record")
+                                    };
+                                    if record.clicked() {
                                         edit.recording = true;
                                     }
                                 },
@@ -1054,6 +1048,14 @@ impl KeymapEditor {
                         },
                     );
                     ui.end_row();
+                    if edit.asked && edit.keys.is_none() {
+                        ui.label("");
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            "No key yet: record the keys that will run this shortcut.",
+                        );
+                        ui.end_row();
+                    }
                     if let Some(w) = edit.keys.and_then(|k| k.warning()) {
                         ui.label("");
                         ui.colored_label(ui.visuals().warn_fg_color, w);
@@ -1187,6 +1189,16 @@ cursor (the prompt): the text is sent only when it matches",
                 });
             });
         });
+        // Always over the shortcuts window, even when that one was clicked
+        // last: a dialog seen before would otherwise open behind it.
+        if let Some(shown) = shown {
+            ctx.move_to_top(shown.response.layer_id);
+        }
+        if edit.recording && record_window(ctx, edit) {
+            edit.recording = false;
+            // A new shortcut is nothing without its keys.
+            edit.asked = edit.keys.is_none() && !edit.fixed;
+        }
         if clear {
             if let Some(edit) = self.edit.take() {
                 if let Some(i) = edit.index {
@@ -1211,7 +1223,11 @@ cursor (the prompt): the text is sent only when it matches",
     fn save_edit(&mut self) {
         let Some(edit) = &mut self.edit else { return };
         let Some(keys) = edit.keys else {
-            edit.error = Some("Record the keys first.".into());
+            if edit.fixed {
+                edit.error = Some("Record the keys first.".into());
+            } else {
+                edit.asked = true;
+            }
             return;
         };
         let text = edit.text.trim().to_string();
@@ -1276,7 +1292,6 @@ cursor (the prompt): the text is sent only when it matches",
 fn command_form(
     ui: &mut egui::Ui,
     edit: &mut Edit,
-    held: egui::Modifiers,
     done: &mut Option<bool>,
     clear: &mut bool,
     escape: bool,
@@ -1311,23 +1326,14 @@ fn command_form(
                 ui.set_width(WIDTH - record_w - 12.0 - ui.spacing().item_spacing.x);
                 ui.set_min_height(22.0);
                 ui.horizontal(|ui| {
-                    if edit.recording {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{}…  press the keys, Esc to stop",
-                                held_label(held)
-                            ))
-                            .italics()
-                            .color(pal.text_secondary),
-                        );
-                    } else if let Some(keys) = &edit.keys {
+                    if let Some(keys) = &edit.keys {
                         key_caps_in(ui, Some(keys), false);
                     } else {
                         ui.label(egui::RichText::new("No key").color(pal.text_disabled));
                     }
                 });
             });
-        if !edit.recording && crate::widgets::secondary_button(ui, "Record").clicked() {
+        if crate::widgets::secondary_button(ui, "Record").clicked() {
             edit.recording = true;
         }
     });
@@ -1427,19 +1433,35 @@ fn key_caps_in(ui: &mut egui::Ui, keys: Option<&Keys>, rtl: bool) {
         return;
     };
     ui.add_space(crate::theme::SPACE_4);
-    let font = egui::FontId::monospace(crate::theme::TEXT_MONO);
-    let spacing = ui.spacing().item_spacing.x;
-    ui.spacing_mut().item_spacing.x = 4.0;
     let mut caps = keys.caps();
     if rtl {
         caps.reverse();
     }
-    for cap in &caps {
+    caps_row(ui, &caps);
+}
+
+/// The size of one key cap.
+fn cap_size(ui: &egui::Ui, text: &str) -> egui::Vec2 {
+    let font = egui::FontId::monospace(crate::theme::TEXT_MONO);
+    let width = ui.fonts_mut(|f| {
+        f.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE)
+            .size()
+            .x
+    });
+    egui::vec2((width + 12.0).max(22.0), 20.0)
+}
+
+/// Key caps side by side, 4 points apart.
+fn caps_row(ui: &mut egui::Ui, caps: &[String]) {
+    let pal = crate::theme::p();
+    let font = egui::FontId::monospace(crate::theme::TEXT_MONO);
+    let spacing = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for cap in caps {
         let galley = ui
             .painter()
             .layout_no_wrap(cap.clone(), font.clone(), pal.text_primary);
-        let size = egui::vec2((galley.size().x + 12.0).max(22.0), 20.0);
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(cap_size(ui, cap), egui::Sense::hover());
         let painter = ui.painter();
         // A key: a little deeper at the bottom.
         painter.rect_filled(rect, crate::theme::RADIUS_MARK, pal.border_strong);
@@ -1464,6 +1486,83 @@ fn key_caps_in(ui: &mut egui::Ui, keys: Option<&Keys>, rtl: bool) {
         );
     }
     ui.spacing_mut().item_spacing.x = spacing;
+}
+
+/// The window that records the keys of a shortcut, over its dialog: it
+/// shows the modifiers held until a key comes (the caller takes the key).
+/// True when it is left without one: Cancel or Esc.
+fn record_window(ctx: &egui::Context, edit: &Edit) -> bool {
+    let pal = crate::theme::p();
+    let held = held_caps(ctx.input(|i| i.modifiers));
+    let mut stop = ctx.input(|i| i.key_pressed(Key::Escape));
+    let what = if edit.fixed {
+        command(edit.command).map_or("this command".to_string(), |c| c.label.to_string())
+    } else {
+        "this shortcut".to_string()
+    };
+    egui::Modal::new(egui::Id::unique("keymap-record"))
+        .frame(crate::theme::question_frame(ctx))
+        .show(ctx, |ui| {
+            ui.set_width(crate::theme::DIALOG_WIDTH);
+            ui.label(
+                egui::RichText::new("Record Keys")
+                    .font(crate::theme::section_font())
+                    .color(pal.text_primary),
+            );
+            ui.label(
+                egui::RichText::new(format!("Press the keys for {what}."))
+                    .color(pal.text_secondary),
+            );
+            ui.add_space(crate::theme::SPACE_8);
+            egui::Frame::new()
+                .fill(pal.bg_input)
+                .stroke(egui::Stroke::new(1.0, pal.primary))
+                .corner_radius(crate::theme::RADIUS_CONTROL)
+                .inner_margin(egui::Margin::symmetric(8, 16))
+                .show(ui, |ui| {
+                    let width = ui.available_width();
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(20.0);
+                        if held.is_empty() {
+                            let text = egui::RichText::new("Waiting for the keys…")
+                                .italics()
+                                .color(pal.text_secondary);
+                            let galley = egui::WidgetText::from(text.clone()).into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Extend),
+                                f32::INFINITY,
+                                egui::TextStyle::Body,
+                            );
+                            ui.add_space(((width - galley.size().x) / 2.0).max(0.0));
+                            ui.label(text);
+                        } else {
+                            // The modifiers held, then room for the key.
+                            let mut caps = held.clone();
+                            caps.push("…".into());
+                            let caps_w: f32 = caps.iter().map(|c| cap_size(ui, c).x).sum::<f32>()
+                                + 4.0 * (caps.len() - 1) as f32;
+                            ui.add_space(((width - caps_w) / 2.0).max(0.0));
+                            caps_row(ui, &caps);
+                        }
+                    });
+                });
+            ui.add_space(crate::theme::SPACE_8);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Esc cancels")
+                        .font(crate::theme::caption_font())
+                        .color(pal.text_secondary),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::widgets::secondary_button(ui, "Cancel").clicked() {
+                        stop = true;
+                    }
+                });
+            });
+        });
+    ctx.request_repaint();
+    stop
 }
 
 #[cfg(test)]
