@@ -461,7 +461,12 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
         settings_row(
             ui,
             "Paste with",
-            "With Right, the terminal has no right-click menu",
+            // Only what the chosen button changes.
+            if paste == Some(PasteButton::Right) {
+                "The terminal then has no right-click menu"
+            } else {
+                ""
+            },
             |ui| {
                 segmented_control(
                     ui,

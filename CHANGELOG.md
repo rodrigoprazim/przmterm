@@ -33,6 +33,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   form has an eye on each secret instead of one checkbox, and the key
   passphrase under *More* (open when the entry has one), with what it is
   for: only SSH keys protected by one. Its buttons lose their "…".
+- *Settings* › *Mouse*: the note that the terminal loses its right-click
+  menu shows only when *Paste with* is *Right*.
 
 ## [1.0.0-rc.13] - 2026-11-30
 
