@@ -487,7 +487,7 @@ unless chosen:
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
 
-`[tabs]`, how tabs open, close and are switched (*Settings* › *General* ›
+`[tabs]`, how tabs open, close and are switched (*Settings* ›
 *Tabs*):
 
 | Key | Type | Default | Meaning |

@@ -19,26 +19,29 @@ enum Nav {
     General,
     Appearance,
     Mouse,
+    Tabs,
     Session,
 }
 
 impl Nav {
-    const APP: [Nav; 3] = [Nav::General, Nav::Appearance, Nav::Mouse];
+    const APP: [Nav; 4] = [Nav::General, Nav::Appearance, Nav::Mouse, Nav::Tabs];
 
     fn label(self) -> &'static str {
         match self {
             Nav::General => "General",
             Nav::Appearance => "Appearance",
             Nav::Mouse => "Mouse",
+            Nav::Tabs => "Tabs",
             Nav::Session => "Session defaults",
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            Nav::General => "Updates, tabs, where the settings are kept, passwords and shortcuts.",
+            Nav::General => "Updates, where the settings are kept, passwords and shortcuts.",
             Nav::Appearance => "How PrzmTerm's own window looks.",
             Nav::Mouse => "What the mouse does in the terminal, for the whole app.",
+            Nav::Tabs => "How tabs open, close and are switched.",
             Nav::Session => "",
         }
     }
@@ -123,6 +126,7 @@ impl SettingsWindow {
             }
             Nav::Appearance => self.prefs.look != built_in.look,
             Nav::Mouse => self.prefs.mouse != MouseOptions::default(),
+            Nav::Tabs => self.prefs.tabs != built_in.tabs,
             Nav::Session => false,
         }
     }
@@ -136,6 +140,7 @@ impl SettingsWindow {
             }
             Nav::Appearance => self.prefs.look = built_in.look,
             Nav::Mouse => self.prefs.mouse = MouseOptions::default(),
+            Nav::Tabs => self.prefs.tabs = built_in.tabs,
             Nav::Session => {}
         }
     }
@@ -218,6 +223,10 @@ impl SettingsWindow {
                     shell::page_title(ui, nav.label(), nav.about());
                     mouse_page(ui, &mut self.prefs.mouse);
                 }
+                Nav::Tabs => {
+                    shell::page_title(ui, nav.label(), nav.about());
+                    tabs_page(ui, &mut self.prefs.tabs);
+                }
             },
         );
         if let Some(item) = picked_app {
@@ -272,9 +281,9 @@ impl SettingsWindow {
 
 /// Updates, the settings folder, the vault, shortcuts and the detailed log.
 /// How tabs open, close and are switched.
-fn tabs_section(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOptions) {
+fn tabs_page(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOptions) {
     use przmterm_session::preferences::TabDoubleClick;
-    section(ui, "Tabs", "", |ui| {
+    section(ui, "Mouse", "", |ui| {
         settings_row(
             ui,
             "Double-click on a tab",
@@ -287,6 +296,8 @@ fn tabs_section(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::Tab
                 });
             },
         );
+    });
+    section(ui, "Opening and closing", "", |ui| {
         settings_row(
             ui,
             "Confirm closing connected tabs",
@@ -305,6 +316,8 @@ fn tabs_section(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::Tab
             "A second tab of a session is “router (2)”, a third “router (3)”",
             |ui| toggle_switch(ui, &mut tabs.number_duplicates, ""),
         );
+    });
+    section(ui, "Keyboard", "", |ui| {
         settings_row(
             ui,
             "Ctrl+Tab goes to the tab used last",
@@ -343,7 +356,6 @@ fn general_page(
             |ui| toggle_switch(ui, &mut prefs.check_for_updates, ""),
         );
     });
-    tabs_section(ui, &mut prefs.tabs);
     section(ui, "Settings folder", "", |ui| {
         settings_row(
             ui,

@@ -677,7 +677,7 @@ struct Tab {
     /// tab closes (the session itself keeps its name).
     name: Option<String>,
     /// Another tab of the same session was open when it opened: "(2)", "(3)"…
-    /// after its title (Settings › General › Tabs).
+    /// after its title (Settings › Tabs).
     copy: Option<u32>,
     /// `copy` was worked out.
     numbered: bool,
@@ -2830,7 +2830,7 @@ impl PrzmApp {
             }
             Action::Open(session) => {
                 // A tab of this session left disconnected takes it again
-                // (Settings › General › Tabs).
+                // (Settings › Tabs).
                 let key = (session.name.clone(), session.path.clone());
                 let reuse = self.prefs.tabs.reuse_disconnected.then(|| {
                     self.window_tabs().into_iter().find(|&t| {

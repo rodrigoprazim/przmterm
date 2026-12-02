@@ -123,7 +123,7 @@ settings (written into each), so they connect as before.
 
 *Tools* › *Settings* (⌘, on macOS) holds PrzmTerm's own settings (*General*:
 updates, the settings folder, backup, the vault, shortcuts and the detailed
-log; *Appearance*; *Mouse*) and, under *Session defaults*, the global
+log; *Appearance*; *Mouse*; *Tabs*) and, under *Session defaults*, the global
 settings every session inherits. The gear above the sessions opens it at
 the session defaults. A session's or folder's settings (right-click ›
 *Edit* or *Folder settings*) have the same pages:
@@ -238,13 +238,12 @@ encrypted. Opening a session that uses the vault asks for the master
 password once per run; *Lock* in the vault window asks again next time.
 Sessions without an entry keep using the system keychain.
 
-The vault window lists the entries with what each holds (user name,
-password, key passphrase) and how many sessions and folders use it; find
-one by its name or user name, and change or delete it with the pencil and
-the bin at its end. The **key passphrase** is only for SSH keys protected
-by a passphrase (*Key file* in a session's *Authentication*): it opens the
-key file on this computer and is never sent to the server; leave it empty
-for logins with a password.
+The vault window lists the entries with how many sessions and folders use
+each; find one by its name or user name, and change or delete it with the
+pencil and the bin at its end. The **key passphrase**, under *More* in an
+entry, is only for SSH keys protected by a passphrase (*Key file* in a
+session's *Authentication*): it opens the key file on this computer and is
+never sent to the server; leave it empty for logins with a password.
 
 Buttons and shortcuts can type a vault entry's password too: see
 [Buttons](#buttons).
@@ -318,7 +317,7 @@ display's cookie from `xauth`; the server only ever sees a random stand-in.
 | Split: grid / side by side / stacked | Ctrl+Shift+G / D / E | ⌘⇧G / D / E |
 | Close tab | Ctrl+Shift+W | ⌘⇧W |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
-| Tab 1 to 9 (when turned on in *Settings* › *General* › *Tabs*) | Alt+1 … Alt+9 | ⌘1 … ⌘9 |
+| Tab 1 to 9 (when turned on in *Settings* › *Tabs*) | Alt+1 … Alt+9 | ⌘1 … ⌘9 |
 | Copy | Ctrl+Shift+C, or Ctrl+C with a selection | ⌘C |
 | Paste | Ctrl+Shift+V or Ctrl+V | ⌘V |
 | Scroll back | wheel, scroll bar, Shift+PageUp/PageDown, Shift+Home/End | same |
@@ -408,7 +407,7 @@ every pane of the tab (after a warning) until you turn it off.
 In a split tab, drag a pane by its caption onto another to swap them, or
 right-click the caption to move it left or right.
 
-*Settings* › *General* › *Tabs* decides:
+*Settings* › *Tabs* decides:
 
 - what a **double click on a tab** does: nothing (the default), close it,
   clone it (a new connection of its session in a tab of its own), clone it
