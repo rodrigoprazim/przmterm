@@ -50,6 +50,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
         &[
             Item("toggle_sessions", "Session List"),
             Item("toggle_buttons", "Button Bar"),
+            Item("toggle_keywords", "Keyword Colors"),
             Separator,
             Item("zoom_in", "Zoom In"),
             Item("zoom_out", "Zoom Out"),

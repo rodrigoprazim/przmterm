@@ -397,6 +397,7 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `find` | Find in the session (the find bar) | `Cmd+F` on macOS, `Ctrl+Shift+F` elsewhere |
 | `highlights` | The session's highlights | — |
 | `toggle_buttons` | Hide / show the button bar | — |
+| `toggle_keywords` | Hide / show the keyword colours of the tab in front (for a while) | — |
 | `toggle_log` | Start / stop the log | — |
 | `run_script` | Run a script… | — |
 | `stop_script` | Stop the script | — |

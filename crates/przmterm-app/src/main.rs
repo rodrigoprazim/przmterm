@@ -880,6 +880,8 @@ enum Action {
     Macro(buttonbar::Press),
     ToggleBroadcast,
     ToggleButtons,
+    /// Hides (or shows again) the keyword colours of a tab's panes.
+    ToggleKeywords(usize),
     /// Close these tabs, asking first if any is connected.
     RequestClose(Vec<usize>),
     /// Close the active pane, asking first if it is connected.
@@ -2015,6 +2017,10 @@ impl PrzmApp {
             "toggle_sessions" if self.sessions_hidden => "Show Session List".into(),
             "toggle_sessions" => "Hide Session List".into(),
             "toggle_buttons" if self.buttons.visible => "Hide Button Bar".into(),
+            "toggle_keywords" if self.tab().panes.iter().any(|p| p.view.keywords_off) => {
+                "Show Keyword Colors".into()
+            }
+            "toggle_keywords" => "Hide Keyword Colors".into(),
             "toggle_buttons" => "Show Button Bar".into(),
             "act-broadcast" if self.broadcast => "Stop Sending to All Sessions".into(),
             "act-session-settings"
@@ -2054,6 +2060,8 @@ impl PrzmApp {
                 .iter()
                 .any(|p| p.origin.is_some() && p.transport.is_closed()),
             "disconnect" => tab.connected() > 0,
+            // Only a session with a keyword set has colours to hide.
+            "toggle_keywords" => tab.panes.iter().any(|p| p.view.highlighter.is_some()),
             // One pane: closing it is closing the tab (that entry).
             "close_pane" => tab.panes.len() > 1,
             "clone_session" | "act-session-settings" => session,
@@ -3252,6 +3260,13 @@ impl PrzmApp {
                 }
             }
             Action::ToggleButtons => self.buttons.visible = !self.buttons.visible,
+            Action::ToggleKeywords(t) => {
+                let tab = &mut self.tabs[t];
+                let off = !tab.panes.iter().any(|p| p.view.keywords_off);
+                for pane in &mut tab.panes {
+                    pane.view.keywords_off = off;
+                }
+            }
             Action::Macro(press) if press.script.is_some() => {
                 let name = press.script.unwrap_or_default();
                 let path = przmterm_session::script_path(self.config_dir.as_deref(), &name);
@@ -3686,6 +3701,7 @@ impl PrzmApp {
             "find" => Action::Find(String::new()),
             "highlights" => Action::Highlight(self.tabs[t].active, String::new()),
             "toggle_buttons" => Action::ToggleButtons,
+            "toggle_keywords" => Action::ToggleKeywords(t),
             "toggle_log" => Action::ToggleLog,
             "run_script" => Action::RunScript(t),
             "stop_script" => Action::StopScript(t),
@@ -3924,6 +3940,37 @@ impl PrzmApp {
             .clicked()
         {
             actions.push(Action::Find(String::new()));
+        }
+    }
+
+    /// While the keyword colours of the tab in front are hidden: says so,
+    /// and shows them again when clicked.
+    fn keywords_off_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let tab = self.tab();
+        let hidden = tab
+            .panes
+            .iter()
+            .any(|p| p.view.keywords_off && p.view.highlighter.is_some());
+        if !hidden {
+            return;
+        }
+        let warn = ui.visuals().warn_fg_color;
+        if icons::icon_text_button(
+            ui,
+            icons::Icon::EyeOff,
+            warn,
+            "Keyword colors off",
+            None,
+            Some(warn),
+        )
+        .on_hover_text(format!(
+            "The keyword colours of this tab are hidden until you show them or it \
+             reconnects. Click to show them{}",
+            self.keys_hint("toggle_keywords")
+        ))
+        .clicked()
+        {
+            actions.push(Action::ToggleKeywords(self.active_tab));
         }
     }
 
@@ -7506,6 +7553,7 @@ impl eframe::App for PrzmApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.log_button(ui, &mut actions);
                     self.mark_buttons(ui, &mut actions);
+                    self.keywords_off_button(ui, &mut actions);
                     let split = self.tabs[self.active_tab].panes.len() > 1;
                     let broadcast = split && {
                         let button = if self.broadcast {

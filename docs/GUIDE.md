@@ -559,8 +559,16 @@ edits the sets, with a live preview. *Editing* picks the set to edit (which
 does not choose it for the session) and says which sessions use it; *New
 set* makes one; changes are saved with the settings. *Delete…* asks first;
 deleting a set takes it out of the sessions and folders that chose it, and
-renaming one renames it there. Sets are files in
-`<config>/keywords/<name>.toml`:
+renaming one renames it there.
+
+To read the output plain for a while, *View › Hide Keyword Colors* (it can
+have a key in *Keyboard Shortcuts*) takes the keyword colours off the tab in
+front, its panes and what is already on screen; the colours the device sends
+itself stay. *Keyword colors off* shows in the status bar until you click
+it, choose *Show Keyword Colors*, or the session reconnects. For good, take
+the set off the session in its settings.
+
+Sets are files in `<config>/keywords/<name>.toml`:
 
 ```toml
 [[rule]]

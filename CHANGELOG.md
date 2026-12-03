@@ -14,6 +14,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   has a list of every tab, with their connection icons; the tab you go to is
   scrolled into sight.
 
+- *View › Hide Keyword Colors* takes the keyword colours off the tab in
+  front for a while, to read the output plain (the device's own colours
+  stay); *Keyword colors off* in the status bar shows them again, as does
+  reconnecting. It can be given a key in *Keyboard Shortcuts*.
+
 ### Changed
 
 - The button bar stays one row: the buttons that do not fit are in the list
