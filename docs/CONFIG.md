@@ -397,6 +397,7 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `find` | Find in the session (the find bar) | `Cmd+F` on macOS, `Ctrl+Shift+F` elsewhere |
 | `highlights` | The session's highlights | — |
 | `toggle_buttons` | Hide / show the button bar | — |
+| `toggle_keywords` | Hide / show the keyword colours of the tab in front (for a while) | — |
 | `toggle_log` | Start / stop the log | — |
 | `run_script` | Run a script… | — |
 | `stop_script` | Stop the script | — |
@@ -465,6 +466,11 @@ recent_first = false
 number_keys = false
 reuse_disconnected = true
 number_duplicates = true
+overflow = "scroll"
+
+[session_list]
+pinned = true
+width = 260
 ```
 
 | Key | Type | Default | Meaning |
@@ -488,7 +494,7 @@ unless chosen:
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
 
-`[tabs]`, how tabs open, close and are switched (*Settings* ›
+`[tabs]`, how tabs are shown, opened, closed and switched (*Settings* ›
 *Tabs*):
 
 | Key | Type | Default | Meaning |
@@ -499,6 +505,15 @@ unless chosen:
 | `number_keys` | `true` or `false` | `true` on a Mac, `false` elsewhere | Alt+1 to Alt+9 (⌘1 to ⌘9 on a Mac) go to that tab. Off on Windows and Linux by default: there Alt+number also reaches the shell. |
 | `reuse_disconnected` | `true` or `false` | `true` | Opening a session that has a disconnected tab reconnects in that tab. |
 | `number_duplicates` | `true` or `false` | `true` | A second tab of the same session is "router (2)", a third "router (3)". |
+| `overflow` | `"wrap"` or `"scroll"` | `"wrap"` | Tabs that do not fit: `wrap` gives the bar another row; `scroll` keeps it one row, with arrows and a list of every tab. |
+
+`[session_list]`, the session list as it was left (kept as it is pinned,
+unpinned and resized):
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `pinned` | `true` or `false` | `true` | Pinned beside the terminal; `false`, folded into a strip that opens it over the terminal. |
+| `width` | points | `220` | How wide it is, pinned or open over the terminal. |
 
 A broken file is read as the defaults: preferences never stop PrzmTerm from
 starting.

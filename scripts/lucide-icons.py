@@ -58,6 +58,8 @@ ICONS = [
     "eye",
     "eye-off",
     "key-round",
+    "chevron-left",
+    "chevron-right",
 ]
 
 

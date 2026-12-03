@@ -89,6 +89,54 @@ fn choose(id: &str, ctx: &egui::Context) {
 pub struct MenuBar {
     #[cfg(target_os = "macos")]
     _menu: muda::Menu,
+    /// The entries of [`crate::menubar::MENUS`], to keep up to date.
+    #[cfg(target_os = "macos")]
+    entries: Vec<Live>,
+}
+
+/// An entry of the menu bar, and what it last showed: its text, whether it
+/// could be used, and its tick.
+#[cfg(target_os = "macos")]
+struct Live {
+    id: &'static str,
+    label: &'static str,
+    item: LiveItem,
+    shown: Option<(String, bool, bool)>,
+}
+
+#[cfg(target_os = "macos")]
+enum LiveItem {
+    Plain(muda::MenuItem),
+    Check(muda::CheckMenuItem),
+}
+
+impl MenuBar {
+    /// Brings the entries up to date: `state` gives an entry's text, whether
+    /// it can be used now and whether it is ticked, from its id and label.
+    /// Only what changed is set.
+    pub fn sync(&mut self, state: impl Fn(&'static str, &'static str) -> (String, bool, bool)) {
+        #[cfg(target_os = "macos")]
+        for live in &mut self.entries {
+            let now = state(live.id, live.label);
+            if live.shown.as_ref() == Some(&now) {
+                continue;
+            }
+            match &live.item {
+                LiveItem::Plain(item) => {
+                    item.set_text(&now.0);
+                    item.set_enabled(now.1);
+                }
+                LiveItem::Check(item) => {
+                    item.set_text(&now.0);
+                    item.set_enabled(now.1);
+                    item.set_checked(now.2);
+                }
+            }
+            live.shown = Some(now);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = state;
+    }
 }
 
 /// Puts PrzmTerm's menus in the macOS menu bar, replacing the one winit
@@ -97,7 +145,7 @@ pub struct MenuBar {
 #[cfg(target_os = "macos")]
 pub fn install(ctx: &egui::Context) -> Option<MenuBar> {
     use muda::accelerator::{Accelerator, Code, Modifiers};
-    use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     let item = |command: AppCommand, text: &str, key: Option<Code>| {
         MenuItem::with_id(
@@ -132,29 +180,50 @@ pub fn install(ctx: &egui::Context) -> Option<MenuBar> {
     .ok()?;
     let menu = Menu::with_items(&[&app]).ok()?;
     // The same menus as in the window elsewhere (File, Edit, View…).
-    fn fill(menu: &Submenu, entries: &[crate::menubar::Entry]) -> Option<()> {
+    fn fill(
+        menu: &Submenu,
+        entries: &'static [crate::menubar::Entry],
+        live: &mut Vec<Live>,
+    ) -> Option<()> {
         use crate::menubar::Entry;
         for entry in entries {
             match entry {
                 // Quit is in the PrzmTerm menu.
                 Entry::Item("quit", _) => {}
                 Entry::Item(id, label) => {
-                    menu.append(&MenuItem::with_id(*id, *label, true, None))
-                        .ok()?;
+                    let item = MenuItem::with_id(*id, *label, true, None);
+                    menu.append(&item).ok()?;
+                    live.push(Live {
+                        id,
+                        label,
+                        item: LiveItem::Plain(item),
+                        shown: None,
+                    });
+                }
+                Entry::Check(id, label) => {
+                    let item = CheckMenuItem::with_id(*id, *label, true, false, None);
+                    menu.append(&item).ok()?;
+                    live.push(Live {
+                        id,
+                        label,
+                        item: LiveItem::Check(item),
+                        shown: None,
+                    });
                 }
                 Entry::Separator => menu.append(&PredefinedMenuItem::separator()).ok()?,
                 Entry::Sub(title, inner) => {
                     let sub = Submenu::new(*title, true);
-                    fill(&sub, inner)?;
+                    fill(&sub, inner, live)?;
                     menu.append(&sub).ok()?;
                 }
             }
         }
         Some(())
     }
-    for (title, entries) in crate::menubar::MENUS {
+    let mut entries = Vec::new();
+    for (title, inner) in crate::menubar::MENUS {
         let submenu = Submenu::new(*title, true);
-        fill(&submenu, entries)?;
+        fill(&submenu, inner, &mut entries)?;
         menu.append(&submenu).ok()?;
     }
     menu.init_for_nsapp();
@@ -162,7 +231,10 @@ pub fn install(ctx: &egui::Context) -> Option<MenuBar> {
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         choose(event.id().as_ref(), &ctx)
     }));
-    Some(MenuBar { _menu: menu })
+    Some(MenuBar {
+        _menu: menu,
+        entries,
+    })
 }
 
 #[cfg(not(target_os = "macos"))]

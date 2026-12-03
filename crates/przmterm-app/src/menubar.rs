@@ -7,11 +7,13 @@
 /// One entry of a menu.
 pub enum Entry {
     Item(&'static str, &'static str),
+    /// Something shown or hidden: ticked while it is on.
+    Check(&'static str, &'static str),
     Separator,
     Sub(&'static str, &'static [Entry]),
 }
 
-use Entry::{Item, Separator, Sub};
+use Entry::{Check, Item, Separator, Sub};
 
 /// The menus, left to right.
 pub const MENUS: &[(&str, &[Entry])] = &[
@@ -48,8 +50,9 @@ pub const MENUS: &[(&str, &[Entry])] = &[
     (
         "View",
         &[
-            Item("toggle_sessions", "Session List"),
-            Item("toggle_buttons", "Button Bar"),
+            Check("toggle_sessions", "Session List"),
+            Check("toggle_buttons", "Button Bar"),
+            Check("toggle_keywords", "Keyword Colors"),
             Separator,
             Item("zoom_in", "Zoom In"),
             Item("zoom_out", "Zoom Out"),
@@ -126,7 +129,7 @@ pub fn ids() -> Vec<&'static str> {
     fn walk(entries: &[Entry], out: &mut Vec<&'static str>) {
         for e in entries {
             match e {
-                Item(id, _) => out.push(id),
+                Item(id, _) | Check(id, _) => out.push(id),
                 Sub(_, inner) => walk(inner, out),
                 Separator => {}
             }

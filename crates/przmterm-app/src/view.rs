@@ -303,6 +303,9 @@ pub struct TerminalView {
     pub offer_break: bool,
     /// Keyword highlighting for what is shown.
     pub highlighter: Option<std::rc::Rc<przmterm_term::highlight::Highlighter>>,
+    /// The keyword colours are turned off for now (*View › Hide Keyword
+    /// Colors*), until turned on again or the session reconnects.
+    pub keywords_off: bool,
     /// The session's own highlights and the matches of a search.
     pub marks: crate::marks::Marks,
     focus_requested: bool,
@@ -338,6 +341,7 @@ impl Default for TerminalView {
             blink_from: std::time::Instant::now(),
             offer_break: false,
             highlighter: None,
+            keywords_off: false,
             marks: crate::marks::Marks::default(),
             focus_requested: false,
             selection: None,
@@ -568,7 +572,9 @@ impl TerminalView {
             });
             let origin = Pos2::new(inner.left(), inner.top() + row as f32 * cell_h);
             let mut line = std::borrow::Cow::Borrowed(screen.view_line(row));
-            if let Some(h) = &self.highlighter {
+            if !self.keywords_off
+                && let Some(h) = &self.highlighter
+            {
                 h.apply(line.to_mut());
             }
             for paint in paints.iter().filter(|p| p.index == index) {

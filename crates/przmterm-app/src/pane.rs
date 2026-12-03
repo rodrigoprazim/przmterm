@@ -948,6 +948,8 @@ impl Pane {
             return;
         };
         self.retry = None;
+        // Hidden only for a while: back with the new connection.
+        self.view.keywords_off = false;
         self.term.feed(b"\r\n");
         let _ = self.transport.close();
         tracing::info!(

@@ -17,7 +17,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 30] = [
+pub const COMMANDS: [Command; 31] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -126,6 +126,11 @@ pub const COMMANDS: [Command; 30] = [
     Command {
         id: "highlights",
         label: "Highlights of the session",
+        default: None,
+    },
+    Command {
+        id: "toggle_keywords",
+        label: "Hide / show the keyword colours (this tab)",
         default: None,
     },
     Command {

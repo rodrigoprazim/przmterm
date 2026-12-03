@@ -41,7 +41,7 @@ impl Nav {
             Nav::General => "Updates, where the settings are kept, passwords and shortcuts.",
             Nav::Appearance => "How PrzmTerm's own window looks.",
             Nav::Mouse => "What the mouse does in the terminal, for the whole app.",
-            Nav::Tabs => "How tabs open, close and are switched.",
+            Nav::Tabs => "How tabs are shown, opened, closed and switched.",
             Nav::Session => "",
         }
     }
@@ -67,8 +67,8 @@ pub enum SettingsResult {
     /// changed the rest meanwhile). `sessions`: the session defaults were
     /// saved, with this message.
     Saved {
-        prefs: Preferences,
-        before: Preferences,
+        prefs: Box<Preferences>,
+        before: Box<Preferences>,
         sessions: Option<String>,
     },
 }
@@ -272,17 +272,57 @@ impl SettingsWindow {
 
     fn saved(&self, sessions: Option<String>) -> SettingsResult {
         SettingsResult::Saved {
-            prefs: self.prefs.clone(),
-            before: self.before.clone(),
+            prefs: Box::new(self.prefs.clone()),
+            before: Box::new(self.before.clone()),
             sessions,
         }
+    }
+}
+
+/// Takes into `prefs` what was changed in the Settings window (`saved`
+/// against `before`, as it opened), and keeps what changed elsewhere while
+/// it was open (the Diagnostics and Software Update windows, the session
+/// list). Every preference the window shows is here.
+pub fn apply_saved(prefs: &mut Preferences, saved: &Preferences, before: &Preferences) {
+    if saved.look != before.look {
+        prefs.look = saved.look;
+    }
+    if saved.mouse != before.mouse {
+        prefs.mouse = saved.mouse;
+    }
+    if saved.tabs != before.tabs {
+        prefs.tabs = saved.tabs;
+    }
+    if saved.check_for_updates != before.check_for_updates {
+        prefs.check_for_updates = saved.check_for_updates;
+    }
+    if saved.debug_log != before.debug_log {
+        prefs.debug_log = saved.debug_log;
     }
 }
 
 /// Updates, the settings folder, the vault, shortcuts and the detailed log.
 /// How tabs open, close and are switched.
 fn tabs_page(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOptions) {
-    use przmterm_session::preferences::TabDoubleClick;
+    use przmterm_session::preferences::{TabDoubleClick, TabOverflow};
+    section(ui, "Tab bar", "", |ui| {
+        let why = match tabs.overflow {
+            TabOverflow::Wrap => "The bar takes another row for them",
+            TabOverflow::Scroll => {
+                "The bar stays one row: arrows scroll it, and a list beside them has every tab"
+            }
+        };
+        settings_row(ui, "Tabs that do not fit", why, |ui| {
+            segmented_control(
+                ui,
+                &mut tabs.overflow,
+                &[
+                    (TabOverflow::Wrap, "More rows"),
+                    (TabOverflow::Scroll, "One row"),
+                ],
+            )
+        });
+    });
     section(ui, "Mouse", "", |ui| {
         settings_row(
             ui,
@@ -508,4 +548,29 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
             |ui| toggle_switch(ui, &mut mouse.open_urls, ""),
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use przmterm_session::preferences::TabDoubleClick;
+
+    #[test]
+    fn saving_keeps_every_page() {
+        let before = Preferences::default();
+        let mut saved = before.clone();
+        saved.look = Look::Light;
+        saved.mouse.copy_on_select = true;
+        saved.tabs.double_click = TabDoubleClick::Rename;
+        saved.tabs.confirm_close = false;
+        saved.check_for_updates = !before.check_for_updates;
+        saved.debug_log = true;
+        // Changed elsewhere while the window was open.
+        let mut prefs = before.clone();
+        prefs.quick_connect_history = vec!["10.0.0.1".into()];
+        apply_saved(&mut prefs, &saved, &before);
+        let mut expected = saved.clone();
+        expected.quick_connect_history = vec!["10.0.0.1".into()];
+        assert_eq!(prefs, expected);
+    }
 }

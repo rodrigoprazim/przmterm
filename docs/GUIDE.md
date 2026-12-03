@@ -31,7 +31,9 @@ bar** at the bottom. The pin above the session list (lit while pinned)
 lets it hide: it folds to a narrow *Sessions* strip at the edge, opens over
 the terminal while the pointer is on the strip, and folds again a moment
 after the pointer leaves (the terminal keeps its size); its pin, or *View ›
-Session List*, pins it again. **Quick connect** takes `user@host:port` (also
+Session List*, pins it again. Drag its right edge, pinned or open over the
+terminal, to make it wider or narrower; PrzmTerm opens with it as it was
+left, pinned or not and as wide. **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
 after a ⚡ (a click on it puts the keyboard in the field), takes the width
 the row leaves, and what is wrong with a target shows under
@@ -61,7 +63,7 @@ macOS) hold every command, with its keyboard shortcut beside it:
 | --- | --- |
 | File | New session, folder and tabs; import from SecureCRT; restore and back up; close the tab |
 | Edit | Copy, paste, select all; find and highlights |
-| View | Session list, button bar, zoom, splitting (and closing one pane of a split tab), next and previous tab |
+| View | Session list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
 | Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
@@ -409,6 +411,10 @@ right-click the caption to move it left or right.
 
 *Settings* › *Tabs* decides:
 
+- what the bar does with **tabs that do not fit**: *More rows* (the
+  default) gives it another row; *One row* keeps it to a row that scrolls,
+  with the mouse wheel or the **‹ ›** arrows at its end, and a **⌄** list of
+  every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
 - what a **double click on a tab** does: nothing (the default), close it,
   clone it (a new connection of its session in a tab of its own), clone it
   to a new window, move it to a new window, reconnect it (a disconnected
@@ -454,8 +460,9 @@ The password is only kept in memory (as an Argon2 hash).
 **▤ Buttons** in the status bar shows the button bar: groups of buttons (one
 per device type, say) that send commands. The list at the left of the bar
 picks the group; **⋯** next to it renames,
-adds or deletes groups, or shows or hides all the group's tooltips. **+** on
-the bar adds a button; right-click a button to edit, move or delete it, give
+adds or deletes groups, or shows or hides all the group's tooltips. The bar
+is one row: buttons that do not fit are in the list of the **›** at its
+end, each with a square of its colour. **+** on the bar adds a button; right-click a button to edit, move or delete it, give
 it a colour (*Color*, also in its editor, with any other colour from the
 picker), or turn its tooltip off. A coloured button's text is black or white,
 whichever reads. A button sends to the current session. In
@@ -552,8 +559,17 @@ edits the sets, with a live preview. *Editing* picks the set to edit (which
 does not choose it for the session) and says which sessions use it; *New
 set* makes one; changes are saved with the settings. *Delete…* asks first;
 deleting a set takes it out of the sessions and folders that chose it, and
-renaming one renames it there. Sets are files in
-`<config>/keywords/<name>.toml`:
+renaming one renames it there.
+
+To read the output plain for a while, *View › Keyword Colors* (ticked while
+they show; it can have a key in *Keyboard Shortcuts*) takes the keyword
+colours off the tab in front, its panes and what is already on screen; the
+colours the device sends itself stay. *Keyword colors off* shows in the
+status bar until you click it, choose the entry again, or the session
+reconnects. For good, take
+the set off the session in its settings.
+
+Sets are files in `<config>/keywords/<name>.toml`:
 
 ```toml
 [[rule]]
