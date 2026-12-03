@@ -7,6 +7,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- macOS: the system's own window tabs are off, and with them *Show Tab Bar*
+  and *Show All Tabs* in the View menu, which had nothing to do with
+  PrzmTerm's tabs.
+
 ## [1.0.0-rc.15] - 2026-12-03
 
 ### Added

@@ -78,6 +78,18 @@ fn plain_menus() {
     use objc2_foundation::{NSString, NSUserDefaults};
     NSUserDefaults::standardUserDefaults()
         .setBool_forKey(false, &NSString::from_str("NSMenuEnableActionImages"));
+    no_system_tabs();
+}
+
+/// macOS can put windows together as tabs of its own, and adds *Show Tab
+/// Bar* and *Show All Tabs* to the View menu for it: confusing beside
+/// PrzmTerm's tabs, so it is turned off (the windows PrzmTerm opens itself
+/// are not affected).
+#[cfg(target_os = "macos")]
+fn no_system_tabs() {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
+    }
 }
 
 fn main() -> eframe::Result {
