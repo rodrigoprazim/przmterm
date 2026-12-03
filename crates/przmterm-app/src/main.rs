@@ -4843,7 +4843,8 @@ impl PrzmApp {
         }
         let list = icons::button(ui, icons::Icon::ChevronDown, false).on_hover_text("Every tab");
         egui::Popup::menu(&list).show(|ui| {
-            crate::theme::menu(ui);
+            // As wide as the longest title.
+            crate::theme::compact_menu(ui);
             for (i, tab) in self.tabs.iter().enumerate() {
                 if tab.window != self.cur_window {
                     continue;
@@ -4852,7 +4853,17 @@ impl PrzmApp {
                 if title.chars().count() > 40 {
                     title = title.chars().take(39).collect::<String>() + "…";
                 }
-                if ui.selectable_label(i == self.active_tab, title).clicked() {
+                // Its connection's icon in front, as on the tab.
+                let mark = egui::IdSalt::new("tab-list-status");
+                let shown = egui::Button::selectable(
+                    i == self.active_tab,
+                    (egui::Atom::custom(mark, egui::vec2(12.0, 12.0)), title),
+                )
+                .atom_ui(ui);
+                if let (Some(rect), Some(status)) = (shown.rect(mark), Status::of_tab(tab)) {
+                    status.draw(ui.painter(), rect);
+                }
+                if shown.clicked() {
                     actions.push(Action::SelectTab(i));
                     ui.close();
                 }

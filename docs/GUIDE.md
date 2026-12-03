@@ -414,7 +414,7 @@ right-click the caption to move it left or right.
 - what the bar does with **tabs that do not fit**: *More rows* (the
   default) gives it another row; *One row* keeps it to a row that scrolls,
   with the mouse wheel or the **‹ ›** arrows at its end, and a **⌄** list of
-  every tab beside them. The tab you go to is scrolled into sight;
+  every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
 - what a **double click on a tab** does: nothing (the default), close it,
   clone it (a new connection of its session in a tab of its own), clone it
   to a new window, move it to a new window, reconnect it (a disconnected
@@ -462,7 +462,7 @@ per device type, say) that send commands. The list at the left of the bar
 picks the group; **⋯** next to it renames,
 adds or deletes groups, or shows or hides all the group's tooltips. The bar
 is one row: buttons that do not fit are in the list of the **›** at its
-end. **+** on the bar adds a button; right-click a button to edit, move or delete it, give
+end, each with a square of its colour. **+** on the bar adds a button; right-click a button to edit, move or delete it, give
 it a colour (*Color*, also in its editor, with any other colour from the
 picker), or turn its tooltip off. A coloured button's text is black or white,
 whichever reads. A button sends to the current session. In

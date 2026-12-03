@@ -290,15 +290,7 @@ impl ButtonBarUi {
                     Some(fill) => crate::widgets::colored_button(ui, &button.label, fill),
                     None => ui.button(&button.label),
                 };
-                // The description, else what the button sends or runs;
-                // nothing at all when the button has none of them.
-                let tip = if !button.description.trim().is_empty() {
-                    button.description.trim().to_string()
-                } else if !button.script.trim().is_empty() {
-                    format!("Runs {}", button.script.trim())
-                } else {
-                    button.send.trim().to_string()
-                };
+                let tip = tip_of(button);
                 if button.tooltip && !tip.is_empty() {
                     response = response.on_hover_text(tip);
                 }
@@ -362,9 +354,30 @@ impl ButtonBarUi {
                 let rest = crate::icons::button(ui, crate::icons::Icon::ChevronRight, false)
                     .on_hover_text(format!("{} more", count - fits));
                 egui::Popup::menu(&rest).show(|ui| {
-                    crate::theme::menu(ui);
+                    // As wide as the longest name.
+                    crate::theme::compact_menu(ui);
                     for button in &self.bar.tabs[tab].buttons[fits..] {
-                        if ui.button(&button.label).clicked() {
+                        // Its colour as a square in front; room kept for
+                        // one without, so the names line up.
+                        let mark = egui::IdSalt::new("button-colour");
+                        let shown = egui::Button::new((
+                            egui::Atom::custom(mark, egui::vec2(10.0, 10.0)),
+                            button.label.as_str(),
+                        ))
+                        .atom_ui(ui);
+                        if let (Some(rect), Some(fill)) = (
+                            shown.rect(mark),
+                            crate::theme::folder_color(button.color.as_deref()),
+                        ) {
+                            ui.painter().rect_filled(rect, 2.0, fill);
+                        }
+                        let tip = tip_of(button);
+                        let shown = if button.tooltip && !tip.is_empty() {
+                            shown.response.on_hover_text(tip)
+                        } else {
+                            shown.response
+                        };
+                        if shown.clicked() {
                             press = Some(Press::of(button));
                             ui.close();
                         }
@@ -797,6 +810,18 @@ pub fn pick_script(config_dir: Option<&Path>) -> Option<String> {
             None => path.display().to_string(),
         },
     )
+}
+
+/// A button's tooltip: its description, else what it sends or runs;
+/// empty when it has none of them.
+fn tip_of(button: &MacroButton) -> String {
+    if !button.description.trim().is_empty() {
+        button.description.trim().to_string()
+    } else if !button.script.trim().is_empty() {
+        format!("Runs {}", button.script.trim())
+    } else {
+        button.send.trim().to_string()
+    }
 }
 
 /// How many of `buttons` fit in what is left of the row, with + after them
