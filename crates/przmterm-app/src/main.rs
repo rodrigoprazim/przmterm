@@ -515,9 +515,9 @@ fn pane_target(pane: &Pane) -> Option<String> {
 /// The room around the words of the window's menus.
 const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 
-/// The session list's width at first, and the narrowest it opens over the
-/// terminal when unpinned.
-const SESSIONS_WIDTH: f32 = 220.0;
+/// The narrowest the session list is made, and the narrowest it opens over
+/// the terminal when unpinned.
+const SESSIONS_NARROWEST: f32 = 120.0;
 const SESSIONS_MIN_PEEK: f32 = 180.0;
 /// The strip the unpinned session list folds to (half the old one).
 const FOLDED_WIDTH: f32 = 15.0;
@@ -962,10 +962,17 @@ struct PrzmApp {
     /// Unpinned, the list is open over the terminal; with when the pointer
     /// left it, while it is away.
     sessions_peek: Option<Option<f64>>,
-    /// How wide the pinned list was, for the one opened over the terminal.
+    /// How wide the list is, pinned or opened over the terminal.
     sessions_width: f32,
+    /// Counts the times the list was pinned: each time is a new panel,
+    /// which opens at `sessions_width` (maybe changed while unpinned).
+    sessions_pinnings: u32,
     /// Text the session list is filtered by (name, host or IP).
     session_filter: String,
+    /// Where the one-row tab bar is scrolled to next (by its arrows).
+    tab_scroll: Option<f32>,
+    /// The tab last scrolled into view in the tab bar.
+    tab_revealed: Option<usize>,
     /// A message for the status bar, set anywhere during a frame.
     notice: Option<String>,
     /// The message the status bar shows, and since when.
@@ -1169,10 +1176,13 @@ impl PrzmApp {
             confirm_delete: None,
             name_dialog: None,
             drag_unlocked: false,
-            sessions_hidden: false,
+            sessions_hidden: !prefs.session_list.pinned,
             sessions_peek: None,
-            sessions_width: SESSIONS_WIDTH,
+            sessions_width: (prefs.session_list.width as f32).max(SESSIONS_NARROWEST),
+            sessions_pinnings: 0,
             session_filter: String::new(),
+            tab_scroll: None,
+            tab_revealed: None,
             notice: None,
             status: None,
             import_result: None,
@@ -2611,11 +2621,12 @@ impl PrzmApp {
             return;
         }
         let width = self.sessions_width.max(SESSIONS_MIN_PEEK);
+        let mut resized = None;
         let shown = egui::Area::new(egui::Id::unique("sessions-peek"))
             .order(egui::Order::Middle)
             .fixed_pos(strip.left_top())
             .show(&ctx, |ui| {
-                theme::sidebar(ui.style())
+                let list = theme::sidebar(ui.style())
                     .shadow(ui.style().visuals.popup_shadow)
                     .show(ui, |ui| {
                         let size = egui::vec2(width, strip.height())
@@ -2624,7 +2635,36 @@ impl PrzmApp {
                         ui.set_max_size(size);
                         self.sessions_ui(ui, actions, false);
                     });
+                // Its right edge widens or narrows it, as the pinned list's.
+                let rect = list.response.rect;
+                let edge =
+                    egui::Rect::from_x_y_ranges(rect.right() - 6.0..=rect.right(), rect.y_range());
+                let handle = ui
+                    .interact(
+                        edge,
+                        egui::Id::unique("sessions-peek-edge"),
+                        egui::Sense::drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                if handle.hovered() || handle.dragged() {
+                    let stroke = if handle.dragged() {
+                        ui.visuals().widgets.active.fg_stroke
+                    } else {
+                        ui.visuals().widgets.hovered.fg_stroke
+                    };
+                    ui.painter()
+                        .vline(rect.right() - 0.5, rect.y_range(), stroke);
+                }
+                if handle.dragged() {
+                    ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    let most = (ctx.content_rect().width() * 0.6).max(SESSIONS_MIN_PEEK);
+                    resized = Some((width + handle.drag_delta().x).clamp(SESSIONS_MIN_PEEK, most));
+                }
             });
+        if let Some(width) = resized {
+            self.sessions_width = width;
+        }
+        self.keep_sessions_width(&ctx);
         // Kept open while the pointer is on the strip or the list, a menu
         // or a dialog of it is open, or something is being dragged; closed a
         // moment after the pointer leaves.
@@ -2649,6 +2689,16 @@ impl PrzmApp {
                 self.sessions_peek = Some(Some(left));
                 check_again(PEEK_CLOSE_DELAY - (now - left));
             }
+        }
+    }
+
+    /// Keeps the session list's width for the next start, once the mouse
+    /// that resized it is let go.
+    fn keep_sessions_width(&mut self, ctx: &egui::Context) {
+        let width = self.sessions_width.round() as u32;
+        if width != self.prefs.session_list.width && ctx.input(|i| i.pointer.any_released()) {
+            self.prefs.session_list.width = width;
+            self.save_prefs();
         }
     }
 
@@ -2978,7 +3028,13 @@ impl PrzmApp {
                     tab.active = b;
                 }
             }
-            Action::ToggleSessions => self.sessions_hidden = !self.sessions_hidden,
+            Action::ToggleSessions => {
+                self.sessions_hidden = !self.sessions_hidden;
+                self.sessions_pinnings += 1;
+                // Kept for the next start.
+                self.prefs.session_list.pinned = !self.sessions_hidden;
+                self.save_prefs();
+            }
             Action::Zoom(points) => self.tab_mut().pane_mut().view.zoom(points),
             Action::ZoomReset => self.tab_mut().pane_mut().view.reset_zoom(),
             Action::Find(text) => self.tab_mut().find.open_with(&text),
@@ -4104,24 +4160,16 @@ impl PrzmApp {
                 self.settings_window = None;
                 // What changed in the window; the rest may have changed
                 // meanwhile (Diagnostics, Software Update).
-                if prefs.look != before.look {
-                    self.prefs.look = prefs.look;
-                }
-                if prefs.mouse != before.mouse {
-                    self.prefs.mouse = prefs.mouse;
-                }
-                if prefs.check_for_updates != before.check_for_updates {
-                    self.prefs.check_for_updates = prefs.check_for_updates;
-                }
+                settings::apply_saved(&mut self.prefs, &prefs, &before);
                 if prefs.debug_log != before.debug_log {
-                    self.prefs.debug_log = prefs.debug_log;
                     diagnostics::set_detailed(prefs.debug_log);
                 }
                 theme::set_look(ctx, self.prefs.look);
                 tracing::info!(
-                    "settings: look {:?}, mouse {:?}, updates {}, detailed log {}",
+                    "settings: look {:?}, mouse {:?}, tabs {:?}, updates {}, detailed log {}",
                     self.prefs.look,
                     self.prefs.mouse,
+                    self.prefs.tabs,
                     self.prefs.check_for_updates,
                     self.prefs.debug_log
                 );
@@ -4712,172 +4760,281 @@ impl PrzmApp {
                 pane.alert = None;
             }
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
-            let mut last_group = None;
-            // Where each tab is, and the one being dragged or let go.
-            let mut placed: Vec<(usize, egui::Rect)> = Vec::new();
-            let mut dragged = None;
-            let mut dropped = None;
+        use przmterm_session::preferences::TabOverflow;
+        match self.prefs.tabs.overflow {
+            TabOverflow::Wrap => {
+                // Every tab is on screen: the one row, if chosen later,
+                // starts at the active one.
+                self.tab_revealed = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
+                    self.tab_items(ui, actions);
+                    self.new_tab_button(ui, actions);
+                });
+            }
+            TabOverflow::Scroll => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
+                    self.scrolled_tabs(ui, actions);
+                    self.new_tab_button(ui, actions);
+                });
+            }
+        }
+    }
+
+    /// The tabs in one row that scrolls: the arrows and the list of every
+    /// tab show once they do not all fit.
+    fn scrolled_tabs(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let id = egui::Id::unique("tab-scroll-overflows");
+        let overflows = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let gap = ui.spacing().item_spacing.x;
+        let icon = icons::BUTTON.x + gap;
+        // The arrows and the list, and + after them.
+        let controls = if overflows { 3.0 * icon + 6.0 } else { 0.0 } + icon;
+        let room = (ui.available_width() - controls).max(icon);
+        let mut area = egui::ScrollArea::horizontal()
+            .id_salt("tab-scroll")
+            .max_width(room)
+            .auto_shrink([true, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        if let Some(x) = self.tab_scroll.take() {
+            area = area.horizontal_scroll_offset(x);
+        }
+        let shown = area.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
+                self.tab_items(ui, actions);
+            });
+        });
+        let inner = shown.inner_rect.width();
+        let most = (shown.content_size.x - inner).max(0.0);
+        let now = most > 0.5;
+        if now != overflows {
+            ui.data_mut(|d| d.insert_temp(id, now));
+            // Some tabs just went out of sight: not the active one.
+            self.tab_revealed = None;
+            ui.ctx().request_repaint();
+        }
+        if !now {
+            return;
+        }
+        let offset = shown.state.clamped_offset().x;
+        let step = (inner * 0.7).max(80.0);
+        ui.add_space(6.0);
+        if ui
+            .add_enabled_ui(offset > 0.5, |ui| {
+                icons::button(ui, icons::Icon::ChevronLeft, false)
+            })
+            .inner
+            .on_hover_text("Earlier tabs")
+            .clicked()
+        {
+            self.tab_scroll = Some((offset - step).max(0.0));
+        }
+        if ui
+            .add_enabled_ui(offset < most - 0.5, |ui| {
+                icons::button(ui, icons::Icon::ChevronRight, false)
+            })
+            .inner
+            .on_hover_text("Later tabs")
+            .clicked()
+        {
+            self.tab_scroll = Some((offset + step).min(most));
+        }
+        let list = icons::button(ui, icons::Icon::ChevronDown, false).on_hover_text("Every tab");
+        egui::Popup::menu(&list).show(|ui| {
+            crate::theme::menu(ui);
             for (i, tab) in self.tabs.iter().enumerate() {
                 if tab.window != self.cur_window {
                     continue;
                 }
-                // A group starts with its label.
-                if tab.group != last_group
-                    && let Some(group) = tab
-                        .group
-                        .and_then(|g| self.groups.iter().find(|x| x.id == g))
-                {
-                    group_label(ui, group, actions);
-                }
-                last_group = tab.group;
                 let mut title = tab.title();
-                if title.chars().count() > 28 {
-                    title = title.chars().take(27).collect::<String>() + "…";
+                if title.chars().count() > 40 {
+                    title = title.chars().take(39).collect::<String>() + "…";
                 }
-                // A connection's tab: green while connected (busy, done),
-                // red once ended.
-                let status = Status::of_tab(tab);
-                if status.is_some_and(|s| s != Status::Disconnected)
-                    && !tab.pane().transport.weak_algorithms().is_empty()
-                {
-                    title = format!("⚠ {title}");
-                }
-                if status == Some(Status::Busy) {
-                    // To turn into Done when the output stops.
-                    ui.ctx().request_repaint_after(BUSY_FOR / 3);
-                }
-                // The session and where it is connected; a split tab
-                // lists each of its sessions.
-                let describe = |p: &Pane| match pane_target(p) {
-                    Some(target) => format!("{}\n{target}", pane_name(p)),
-                    None => pane_name(p),
-                };
-                let hover = if tab.panes.len() > 1 {
-                    let names: Vec<String> = tab
-                        .panes
-                        .iter()
-                        .map(|p| format!("• {}", describe(p).replace('\n', "\n   ")))
-                        .collect();
-                    format!("{}\nRight-click for more", names.join("\n"))
-                } else {
-                    format!("{}\nRight-click for more", describe(tab.pane()))
-                };
-                let hover = match status {
-                    Some(s) => format!("{}\n{hover}", s.hint()),
-                    None => hover,
-                };
-                let color = tab
-                    .group
-                    .and_then(|g| self.groups.iter().find(|x| x.id == g))
-                    .map(|g| g.color);
-                // Logged: the log icon on the tab, the file in its tooltip.
-                let logs: Vec<String> = tab
-                    .panes
-                    .iter()
-                    .filter(|p| p.log.is_some())
-                    .filter_map(|p| p.log_path.as_ref())
-                    .map(|p| p.display().to_string())
-                    .collect();
-                let hover = if logs.is_empty() {
-                    hover
-                } else {
-                    format!("{hover}\nLogging to {}", logs.join(", "))
-                };
-                let (tab_button, close) = tab_widget(
-                    ui,
-                    &title,
-                    i == self.active_tab,
-                    (tab.lock.is_some(), !logs.is_empty()),
-                    status,
-                    color,
-                    tab.pane().view.ink(),
-                );
-                placed.push((i, tab_button.rect));
-                if tab_button.dragged() {
-                    dragged = Some(i);
-                }
-                if tab_button.drag_stopped() {
-                    dropped = Some(i);
-                }
-                let tab_button = if dragged.is_some() {
-                    tab_button
-                } else {
-                    tab_button.on_hover_text(hover)
-                };
-                if tab_button.clicked() {
+                if ui.selectable_label(i == self.active_tab, title).clicked() {
                     actions.push(Action::SelectTab(i));
+                    ui.close();
                 }
-                if tab_button.double_clicked() {
-                    use przmterm_session::preferences::TabDoubleClick as Do;
-                    match self.prefs.tabs.double_click {
-                        Do::Nothing => {}
-                        Do::Close => actions.push(Action::RequestClose(vec![i])),
-                        Do::Clone => actions.push(Action::CloneTab(i)),
-                        Do::CloneToWindow => actions.push(Action::NewWindow(i, true)),
-                        Do::MoveToWindow => actions.push(Action::NewWindow(i, false)),
-                        Do::Reconnect => actions.push(Action::ReconnectTab(i)),
-                        Do::Rename => actions.push(Action::RenameTab(i)),
-                    }
-                }
-                if tab_button.middle_clicked() || close {
-                    actions.push(Action::RequestClose(vec![i]));
-                }
-                tab_button.context_menu(|ui| {
-                    crate::theme::menu(ui);
-                    tab_menu(
-                        ui,
-                        &self.tabs,
-                        &self.groups,
-                        i,
-                        (self.active_tab, self.broadcast),
-                        &|id| self.shortcuts.label_for(id).unwrap_or_default(),
-                        actions,
-                    );
-                });
-            }
-            // A tab being dragged: a line where it would go; let go, it
-            // moves there.
-            if let (Some(from), Some(at)) = (dragged.or(dropped), ui.ctx().pointer_latest_pos()) {
-                let slot = drop_slot(&placed, at);
-                if dragged.is_some() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    if let Some((_, x, rows)) = slot {
-                        ui.painter().vline(
-                            x,
-                            rows,
-                            egui::Stroke::new(3.0, ui.visuals().selection.bg_fill),
-                        );
-                    }
-                }
-                if dropped.is_some()
-                    && let Some((to, _, _)) = slot
-                    && to != from
-                    && to != from + 1
-                {
-                    actions.push(Action::MoveTab(from, to));
-                }
-            }
-            if icons::button(ui, icons::Icon::Plus, false)
-                .on_hover_text(format!(
-                    "New PrzmTerm tab{}\nAlso: double-click the empty bar",
-                    self.keys_hint("new_shell_tab")
-                ))
-                .clicked()
-            {
-                actions.push(Action::NewShellTab);
-            }
-            // A double click on the free part of the bar does the same.
-            let free = ui.available_rect_before_wrap();
-            if free.width() > 0.0
-                && ui
-                    .interact(free, egui::Id::unique("tab-bar-free"), egui::Sense::click())
-                    .double_clicked()
-            {
-                actions.push(Action::NewShellTab);
             }
         });
+    }
+
+    /// + for a new PrzmTerm tab, and the free part of the bar.
+    fn new_tab_button(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        if icons::button(ui, icons::Icon::Plus, false)
+            .on_hover_text(format!(
+                "New PrzmTerm tab{}\nAlso: double-click the empty bar",
+                self.keys_hint("new_shell_tab")
+            ))
+            .clicked()
+        {
+            actions.push(Action::NewShellTab);
+        }
+        // A double click on the free part of the bar does the same.
+        let free = ui.available_rect_before_wrap();
+        if free.width() > 0.0
+            && ui
+                .interact(free, egui::Id::unique("tab-bar-free"), egui::Sense::click())
+                .double_clicked()
+        {
+            actions.push(Action::NewShellTab);
+        }
+    }
+
+    /// The current window's tabs, in the row (or rows) they are given; the
+    /// active one is scrolled to when it changes.
+    fn tab_items(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        let reveal = self.tab_revealed != Some(self.active_tab);
+        self.tab_revealed = Some(self.active_tab);
+        let mut last_group = None;
+        // Where each tab is, and the one being dragged or let go.
+        let mut placed: Vec<(usize, egui::Rect)> = Vec::new();
+        let mut dragged = None;
+        let mut dropped = None;
+        for (i, tab) in self.tabs.iter().enumerate() {
+            if tab.window != self.cur_window {
+                continue;
+            }
+            // A group starts with its label.
+            if tab.group != last_group
+                && let Some(group) = tab
+                    .group
+                    .and_then(|g| self.groups.iter().find(|x| x.id == g))
+            {
+                group_label(ui, group, actions);
+            }
+            last_group = tab.group;
+            let mut title = tab.title();
+            if title.chars().count() > 28 {
+                title = title.chars().take(27).collect::<String>() + "…";
+            }
+            // A connection's tab: green while connected (busy, done),
+            // red once ended.
+            let status = Status::of_tab(tab);
+            if status.is_some_and(|s| s != Status::Disconnected)
+                && !tab.pane().transport.weak_algorithms().is_empty()
+            {
+                title = format!("⚠ {title}");
+            }
+            if status == Some(Status::Busy) {
+                // To turn into Done when the output stops.
+                ui.ctx().request_repaint_after(BUSY_FOR / 3);
+            }
+            // The session and where it is connected; a split tab
+            // lists each of its sessions.
+            let describe = |p: &Pane| match pane_target(p) {
+                Some(target) => format!("{}\n{target}", pane_name(p)),
+                None => pane_name(p),
+            };
+            let hover = if tab.panes.len() > 1 {
+                let names: Vec<String> = tab
+                    .panes
+                    .iter()
+                    .map(|p| format!("• {}", describe(p).replace('\n', "\n   ")))
+                    .collect();
+                format!("{}\nRight-click for more", names.join("\n"))
+            } else {
+                format!("{}\nRight-click for more", describe(tab.pane()))
+            };
+            let hover = match status {
+                Some(s) => format!("{}\n{hover}", s.hint()),
+                None => hover,
+            };
+            let color = tab
+                .group
+                .and_then(|g| self.groups.iter().find(|x| x.id == g))
+                .map(|g| g.color);
+            // Logged: the log icon on the tab, the file in its tooltip.
+            let logs: Vec<String> = tab
+                .panes
+                .iter()
+                .filter(|p| p.log.is_some())
+                .filter_map(|p| p.log_path.as_ref())
+                .map(|p| p.display().to_string())
+                .collect();
+            let hover = if logs.is_empty() {
+                hover
+            } else {
+                format!("{hover}\nLogging to {}", logs.join(", "))
+            };
+            let (tab_button, close) = tab_widget(
+                ui,
+                &title,
+                i == self.active_tab,
+                (tab.lock.is_some(), !logs.is_empty()),
+                status,
+                color,
+                tab.pane().view.ink(),
+            );
+            placed.push((i, tab_button.rect));
+            if reveal && i == self.active_tab {
+                tab_button.scroll_to_me(None);
+            }
+            if tab_button.dragged() {
+                dragged = Some(i);
+            }
+            if tab_button.drag_stopped() {
+                dropped = Some(i);
+            }
+            let tab_button = if dragged.is_some() {
+                tab_button
+            } else {
+                tab_button.on_hover_text(hover)
+            };
+            if tab_button.clicked() {
+                actions.push(Action::SelectTab(i));
+            }
+            if tab_button.double_clicked() {
+                use przmterm_session::preferences::TabDoubleClick as Do;
+                match self.prefs.tabs.double_click {
+                    Do::Nothing => {}
+                    Do::Close => actions.push(Action::RequestClose(vec![i])),
+                    Do::Clone => actions.push(Action::CloneTab(i)),
+                    Do::CloneToWindow => actions.push(Action::NewWindow(i, true)),
+                    Do::MoveToWindow => actions.push(Action::NewWindow(i, false)),
+                    Do::Reconnect => actions.push(Action::ReconnectTab(i)),
+                    Do::Rename => actions.push(Action::RenameTab(i)),
+                }
+            }
+            if tab_button.middle_clicked() || close {
+                actions.push(Action::RequestClose(vec![i]));
+            }
+            tab_button.context_menu(|ui| {
+                crate::theme::menu(ui);
+                tab_menu(
+                    ui,
+                    &self.tabs,
+                    &self.groups,
+                    i,
+                    (self.active_tab, self.broadcast),
+                    &|id| self.shortcuts.label_for(id).unwrap_or_default(),
+                    actions,
+                );
+            });
+        }
+        // A tab being dragged: a line where it would go; let go, it
+        // moves there.
+        if let (Some(from), Some(at)) = (dragged.or(dropped), ui.ctx().pointer_latest_pos()) {
+            let slot = drop_slot(&placed, at);
+            if dragged.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some((_, x, rows)) = slot {
+                    ui.painter().vline(
+                        x,
+                        rows,
+                        egui::Stroke::new(3.0, ui.visuals().selection.bg_fill),
+                    );
+                }
+            }
+            if dropped.is_some()
+                && let Some((to, _, _)) = slot
+                && to != from
+                && to != from + 1
+            {
+                actions.push(Action::MoveTab(from, to));
+            }
+        }
     }
 
     /// The current window's active tab: its panes, typing, pasting, and
@@ -7465,12 +7622,14 @@ impl eframe::App for PrzmApp {
             self.sessions_folded(ui, &mut actions);
         } else {
             self.sessions_peek = None;
-            let shown = egui::Panel::left("sessions")
+            let shown = egui::Panel::left(("sessions", self.sessions_pinnings))
                 .frame(theme::sidebar(ui.style()))
                 .resizable(true)
-                .default_size(SESSIONS_WIDTH)
+                .min_size(SESSIONS_NARROWEST)
+                .default_size(self.sessions_width)
                 .show(ui, |ui| self.sessions_ui(ui, &mut actions, true));
             self.sessions_width = shown.response.rect.width();
+            self.keep_sessions_width(&ctx);
         }
 
         // Added after the session list: the tabs and buttons span the

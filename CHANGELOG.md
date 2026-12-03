@@ -7,6 +7,25 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- *Settings* › *Tabs* › *Tabs that do not fit*: *More rows*, as before, or
+  *One row*, which scrolls (mouse wheel or the ‹ › arrows at its end) and
+  has a list of every tab; the tab you go to is scrolled into sight.
+
+### Changed
+
+- The button bar stays one row: the buttons that do not fit are in the list
+  of a › at its end.
+- The session list opens as it was left: pinned or not, and as wide.
+- The session list open over the terminal (unpinned) can be made wider or
+  narrower by its right edge, as the pinned one.
+
+### Fixed
+
+- *Settings* › *Tabs* was not saved: its options went back to the defaults
+  and did not take effect.
+
 ## [1.0.0-rc.14] - 2026-12-02
 
 ### Added

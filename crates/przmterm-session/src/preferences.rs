@@ -25,6 +25,9 @@ pub struct Preferences {
     pub mouse: MouseOptions,
     /// How tabs open, close and are switched (`[tabs]`).
     pub tabs: TabOptions,
+    /// The session list: pinned or folded away, and how wide
+    /// (`[session_list]`).
+    pub session_list: SessionList,
     /// The log file has PrzmTerm's steps in detail (*Diagnostics…*).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub debug_log: bool,
@@ -74,6 +77,26 @@ pub struct MouseOptions {
     pub triple_click_newline: bool,
 }
 
+/// The session list at the side (`[session_list]`), as it was left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionList {
+    /// Pinned beside the terminal; off, folded into a strip that opens it
+    /// over the terminal.
+    pub pinned: bool,
+    /// Its width, in points.
+    pub width: u32,
+}
+
+impl Default for SessionList {
+    fn default() -> Self {
+        Self {
+            pinned: true,
+            width: 220,
+        }
+    }
+}
+
 /// How tabs open, close and are switched (`[tabs]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -94,6 +117,8 @@ pub struct TabOptions {
     /// A second tab of the same session is named "router (2)", the third
     /// "router (3)"…
     pub number_duplicates: bool,
+    /// What the bar does with tabs that do not fit in it.
+    pub overflow: TabOverflow,
 }
 
 impl Default for TabOptions {
@@ -105,8 +130,21 @@ impl Default for TabOptions {
             number_keys: cfg!(target_os = "macos"),
             reuse_disconnected: true,
             number_duplicates: true,
+            overflow: TabOverflow::Wrap,
         }
     }
+}
+
+/// What the tab bar does with tabs that do not fit in it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabOverflow {
+    /// The bar takes another row.
+    #[default]
+    Wrap,
+    /// The bar stays one row, scrolled with arrows, with a list of every
+    /// tab.
+    Scroll,
 }
 
 /// What a double click on a tab does.
@@ -193,6 +231,7 @@ impl Default for Preferences {
             skipped_version: None,
             mouse: MouseOptions::default(),
             tabs: TabOptions::default(),
+            session_list: SessionList::default(),
             debug_log: false,
             closed_folders: Default::default(),
             quick_connect_history: Vec::new(),
@@ -253,6 +292,7 @@ mod tests {
         assert_eq!(old.tabs.double_click, TabDoubleClick::Nothing);
         assert!(old.tabs.confirm_close && old.tabs.reuse_disconnected);
         assert!(old.tabs.number_duplicates && !old.tabs.recent_first);
+        assert_eq!(old.tabs.overflow, TabOverflow::Wrap);
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Preferences {
             tabs: TabOptions {
@@ -262,15 +302,36 @@ mod tests {
                 number_keys: true,
                 reuse_disconnected: false,
                 number_duplicates: false,
+                overflow: TabOverflow::Scroll,
             },
             ..Preferences::default()
         };
         prefs.save(tmp.path()).unwrap();
         let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
         assert!(
-            text.contains("double_click = \"clone_to_window\""),
+            text.contains("double_click = \"clone_to_window\"")
+                && text.contains("overflow = \"scroll\""),
             "{text}"
         );
+        assert_eq!(Preferences::load(tmp.path()), prefs);
+    }
+
+    #[test]
+    fn session_list_kept() {
+        let old: Preferences = toml::from_str("look = \"light\"\n").unwrap();
+        assert!(old.session_list.pinned);
+        assert_eq!(old.session_list.width, 220);
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Preferences {
+            session_list: SessionList {
+                pinned: false,
+                width: 310,
+            },
+            ..Preferences::default()
+        };
+        prefs.save(tmp.path()).unwrap();
+        let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
+        assert!(text.contains("[session_list]"), "{text}");
         assert_eq!(Preferences::load(tmp.path()), prefs);
     }
 
@@ -289,6 +350,7 @@ mod tests {
                 ..MouseOptions::default()
             },
             tabs: TabOptions::default(),
+            session_list: SessionList::default(),
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],

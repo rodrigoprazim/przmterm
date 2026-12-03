@@ -99,6 +99,10 @@ pub enum Icon {
     EyeOff,
     /// A vault entry.
     Key,
+    /// Scrolls back (the tab bar).
+    ChevronLeft,
+    /// Scrolls on; more of something (the button bar).
+    ChevronRight,
 }
 
 impl Icon {
@@ -147,6 +151,8 @@ impl Icon {
             Icon::Eye => 0xE0BA,
             Icon::EyeOff => 0xE0BB,
             Icon::Key => 0xE4A3,
+            Icon::ChevronLeft => 0xE06E,
+            Icon::ChevronRight => 0xE06F,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -162,7 +168,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 42] = [
+    const ALL: [Icon; 44] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -205,6 +211,8 @@ impl Icon {
         Icon::Eye,
         Icon::EyeOff,
         Icon::Key,
+        Icon::ChevronLeft,
+        Icon::ChevronRight,
     ];
 }
 

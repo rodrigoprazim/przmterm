@@ -235,7 +235,8 @@ impl ButtonBarUi {
     pub fn show(&mut self, ui: &mut egui::Ui, config_dir: Option<&Path>) -> Option<Press> {
         let mut press = None;
         let mut changed = false;
-        ui.horizontal_wrapped(|ui| {
+        // One row: the buttons that do not fit are in a list at its end.
+        ui.horizontal(|ui| {
             if self.bar.tabs.is_empty() {
                 ui.weak("No buttons yet.");
                 if ui.button("+ Add a group of buttons").clicked() {
@@ -283,7 +284,8 @@ impl ButtonBarUi {
             let mut removed = None;
             let mut tooltip = None;
             let mut recolor = None;
-            for (i, button) in self.bar.tabs[tab].buttons.iter().enumerate() {
+            let fits = buttons_that_fit(ui, &self.bar.tabs[tab].buttons);
+            for (i, button) in self.bar.tabs[tab].buttons.iter().enumerate().take(fits) {
                 let mut response = match crate::theme::folder_color(button.color.as_deref()) {
                     Some(fill) => crate::widgets::colored_button(ui, &button.label, fill),
                     None => ui.button(&button.label),
@@ -353,6 +355,19 @@ impl ButtonBarUi {
                     let mut on = button.tooltip;
                     if crate::theme::checkbox(ui, &mut on, "Show tooltip").changed() {
                         tooltip = Some((i, on));
+                    }
+                });
+            }
+            if fits < count {
+                let rest = crate::icons::button(ui, crate::icons::Icon::ChevronRight, false)
+                    .on_hover_text(format!("{} more", count - fits));
+                egui::Popup::menu(&rest).show(|ui| {
+                    crate::theme::menu(ui);
+                    for button in &self.bar.tabs[tab].buttons[fits..] {
+                        if ui.button(&button.label).clicked() {
+                            press = Some(Press::of(button));
+                            ui.close();
+                        }
                     }
                 });
             }
@@ -782,6 +797,38 @@ pub fn pick_script(config_dir: Option<&Path>) -> Option<String> {
             None => path.display().to_string(),
         },
     )
+}
+
+/// How many of `buttons` fit in what is left of the row, with + after them
+/// (and, when not all of them fit, the arrow to the rest).
+fn buttons_that_fit(ui: &egui::Ui, buttons: &[MacroButton]) -> usize {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let pad = 2.0 * ui.spacing().button_padding.x;
+    let gap = ui.spacing().item_spacing.x;
+    let icon = crate::icons::BUTTON.x + gap;
+    let widths: Vec<f32> = buttons
+        .iter()
+        .map(|b| {
+            let text = ui.fonts_mut(|f| {
+                f.layout_no_wrap(b.label.clone(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            });
+            text + pad + gap
+        })
+        .collect();
+    let room = ui.available_width() - icon;
+    if widths.iter().sum::<f32>() <= room {
+        return widths.len();
+    }
+    let mut used = icon;
+    widths
+        .iter()
+        .take_while(|w| {
+            used += **w;
+            used <= room
+        })
+        .count()
 }
 
 #[cfg(test)]
