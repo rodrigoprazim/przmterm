@@ -2014,14 +2014,6 @@ impl PrzmApp {
         let pane = self.tab().pane();
         match id {
             "toggle_log" if pane.log.is_some() => "Stop Logging".into(),
-            "toggle_sessions" if self.sessions_hidden => "Show Session List".into(),
-            "toggle_sessions" => "Hide Session List".into(),
-            "toggle_buttons" if self.buttons.visible => "Hide Button Bar".into(),
-            "toggle_keywords" if self.tab().panes.iter().any(|p| p.view.keywords_off) => {
-                "Show Keyword Colors".into()
-            }
-            "toggle_keywords" => "Hide Keyword Colors".into(),
-            "toggle_buttons" => "Show Button Bar".into(),
             "act-broadcast" if self.broadcast => "Stop Sending to All Sessions".into(),
             "act-session-settings"
                 if pane
@@ -2032,6 +2024,20 @@ impl PrzmApp {
                 "Save Session".into()
             }
             _ => label.into(),
+        }
+    }
+
+    /// Whether a ticked menu entry (`menubar::Entry::Check`) is on.
+    fn menu_checked(&self, id: &str) -> bool {
+        let tab = self.tab();
+        match id {
+            "toggle_sessions" => !self.sessions_hidden,
+            "toggle_buttons" => self.buttons.visible,
+            "toggle_keywords" => {
+                tab.panes.iter().any(|p| p.view.highlighter.is_some())
+                    && !tab.panes.iter().any(|p| p.view.keywords_off)
+            }
+            _ => false,
         }
     }
 
@@ -2768,15 +2774,44 @@ impl PrzmApp {
         entries: &'static [menubar::Entry],
         picked: &mut Option<&'static str>,
     ) {
+        // A menu with ticks keeps their room on every entry, so the words
+        // line up.
+        let ticks = entries
+            .iter()
+            .any(|e| matches!(e, menubar::Entry::Check(..)));
         for entry in entries {
             match entry {
                 menubar::Entry::Separator => {
                     ui.separator();
                 }
-                menubar::Entry::Item(id, label) => {
+                menubar::Entry::Item(id, label) | menubar::Entry::Check(id, label) => {
                     let keys = self.shortcuts.label_for(id).unwrap_or_default();
-                    let button = egui::Button::new(self.menu_label(id, label)).shortcut_text(keys);
-                    if ui.add_enabled(self.menu_enabled(id), button).clicked() {
+                    let text = self.menu_label(id, label);
+                    let ticked =
+                        matches!(entry, menubar::Entry::Check(..)) && self.menu_checked(id);
+                    let enabled = self.menu_enabled(id);
+                    let clicked = if ticks {
+                        let mark = egui::IdSalt::new("menu-tick");
+                        let shown = ui
+                            .add_enabled_ui(enabled, |ui| {
+                                egui::Button::new((
+                                    egui::Atom::custom(mark, egui::vec2(12.0, 12.0)),
+                                    text,
+                                ))
+                                .shortcut_text(keys)
+                                .atom_ui(ui)
+                            })
+                            .inner;
+                        if ticked && let Some(rect) = shown.rect(mark) {
+                            let color = ui.style().interact(&shown.response).text_color();
+                            paint_tick(ui.painter(), rect, color);
+                        }
+                        shown.response.clicked()
+                    } else {
+                        let button = egui::Button::new(text).shortcut_text(keys);
+                        ui.add_enabled(enabled, button).clicked()
+                    };
+                    if clicked {
                         *picked = Some(id);
                         ui.close();
                     }
@@ -7272,6 +7307,17 @@ impl eframe::App for PrzmApp {
         for id in appmenu::take() {
             self.menu_pick(&ctx, &id, &mut actions);
         }
+        // The macOS menu bar follows what its entries would do now.
+        if let Some(mut bar) = self.menu_bar.take() {
+            bar.sync(|id, label| {
+                (
+                    self.menu_label(id, label),
+                    self.menu_enabled(id),
+                    self.menu_checked(id),
+                )
+            });
+            self.menu_bar = Some(bar);
+        }
         // Closing the window (or ⌘Q) with sessions open asks first.
         if ctx.input(|i| i.viewport().close_requested())
             && !self.quitting
@@ -7866,6 +7912,15 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
             }
         }
     }
+}
+
+/// A tick (a menu entry that is on), in `rect`.
+fn paint_tick(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let at = |x: f32, y: f32| rect.min + egui::vec2(x * rect.width(), y * rect.height());
+    painter.add(egui::Shape::line(
+        vec![at(0.15, 0.55), at(0.42, 0.8), at(0.88, 0.22)],
+        egui::Stroke::new(1.6, color),
+    ));
 }
 
 #[cfg(test)]
