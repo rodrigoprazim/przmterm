@@ -37,6 +37,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- *About PrzmTerm* and *Help › Website* lead to the new site,
+  rodrigoprazim.github.io/przmterm, instead of the repository.
 - Every icon is Lucide's, none drawn by hand or taken from a font's
   symbols: the arrows of folders, drop-down lists, submenus and sections;
   ticks and check boxes; windows' close cross; the help mark; the no-colour
