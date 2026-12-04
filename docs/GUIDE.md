@@ -719,7 +719,7 @@ script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
 connects. **■ Stop** in the status bar stops it.
 
-The **Scripts** tab (*Tools › Script Manager* shows it) lists the scripts
+The **Scripts** tab (*View › Script List*) lists the scripts
 folder as the session list does: open
 and close folders, *Find a script*, **+** for a new script or folder, the
 lock to drag scripts and folders between folders, and right-click for the
@@ -728,11 +728,14 @@ the session list (kept in `scripts/.colors.toml`). Pointing at a script shows �
 (edit) and the bin. Moving or renaming a script updates the buttons that run
 it; sessions that run it as their logon script are named, to change by hand.
 
-The pencil (or **+** › *New script*) opens the **script editor**: name,
+The pencil (or **+** › *New script*, or *Tools › Script Manager*) opens the
+**script editor**. Its *Script* list, at the top, opens any other script (or
+a new one) in the same window, asking first if there are unsaved changes.
+Then the name,
 folder and the script, checked as you type (an error is shown with its line,
 in red). **Test**, beside it, runs the script without a device: it asks the
 script's questions (the answers stay listed above), and **Result** shows
-what it would type at the prompt, each Enter as ⏎, with what it waits for or
+what it would type at the prompt, each Enter marked with an arrow (↵), with what it waits for or
 reads in italics (taken as seen at once in a test, and read as nothing) and
 its `log` lines. *As session* lends it the name, host and user name of a session open in a
 tab.

@@ -2178,7 +2178,13 @@ impl PrzmApp {
                 None
             }
             "act-script-manager" => {
-                self.show_scripts();
+                // The editor, on the first script (or a new one).
+                let first = self.scripts.all_scripts().first().map(|s| s.path.clone());
+                let root = self.scripts.dir.clone();
+                self.open_script_editor(match first {
+                    Some(path) => scripteditor::ScriptEditor::edit(&path),
+                    None => Ok(scripteditor::ScriptEditor::new(&root, "", "")),
+                });
                 None
             }
             "act-new-script" => {

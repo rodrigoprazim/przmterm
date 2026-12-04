@@ -59,20 +59,6 @@ fn all_folder_keys(folder: &ScriptFolder, keys: &mut std::collections::BTreeSet<
 }
 
 impl PrzmApp {
-    /// The script manager: the Scripts tab on the side panel's edge, shown
-    /// and pinned.
-    pub(crate) fn show_scripts(&mut self) {
-        let list = &mut self.prefs.session_list;
-        list.scripts_tab = true;
-        list.page = przmterm_session::preferences::SidePage::Scripts;
-        if self.sessions_hidden {
-            self.sessions_hidden = false;
-            self.sessions_pinnings += 1;
-            list.pinned = true;
-        }
-        self.save_prefs();
-    }
-
     /// Reads the scripts folder again.
     pub(crate) fn reload_scripts(&mut self) {
         if let Some(dir) = &self.config_dir {

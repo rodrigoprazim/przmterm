@@ -80,6 +80,9 @@ pub struct ScriptEditor {
     /// Which session the test plays (its name in the list given), or none.
     test_as: Option<String>,
     confirm_discard: bool,
+    /// Another script chosen in the list over unsaved changes (none: a new
+    /// one): opened once the changes are discarded.
+    switch_to: Option<Option<PathBuf>>,
 }
 
 /// The session of the test, from its name.
@@ -139,6 +142,24 @@ impl ScriptEditor {
             test: None,
             test_as: None,
             confirm_discard: false,
+            switch_to: None,
+        }
+    }
+
+    /// Opens another script (none: a new one in `root`) in this window,
+    /// which keeps its place and the session its test plays.
+    fn switch(&mut self, to: Option<PathBuf>, root: &Path) {
+        let next = match &to {
+            Some(path) => Self::edit(path),
+            None => Ok(Self::new(root, "", "")),
+        };
+        match next {
+            Ok(mut next) => {
+                next.id = self.id;
+                next.test_as = self.test_as.take();
+                *self = next;
+            }
+            Err(e) => self.error = Some(format!("Cannot open the script: {e}")),
         }
     }
 
@@ -310,7 +331,15 @@ impl ScriptEditor {
         }
         // Asked from the next frame: the Esc that asks does not answer too.
         if asking && self.confirm_discard && self.discard_question(ctx) {
+            // Discarded to open another script, or to close.
+            if let Some(to) = self.switch_to.take() {
+                self.switch(to, &folders.dir);
+                return EditorResult::Open;
+            }
             return EditorResult::Closed;
+        }
+        if !self.confirm_discard {
+            self.switch_to = None;
         }
         if self.confirm_discard && !asking {
             ctx.request_repaint();
@@ -402,6 +431,45 @@ impl ScriptEditor {
 
     /// Name, folder and the script, with its check.
     fn script_side(&mut self, ui: &mut egui::Ui, folders: &ScriptFolder) {
+        // Every script, to open another here.
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Script").color(p().text_secondary));
+            let shown = match &self.path {
+                Some(path) => scripts_reference(folders, path),
+                None => "New script".to_string(),
+            };
+            let mut picked: Option<Option<PathBuf>> = None;
+            egui::ComboBox::from_id_salt(self.id.with("pick"))
+                .selected_text(shown)
+                .width(ui.available_width())
+                .height(360.0)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(self.path.is_none(), "New script")
+                        .clicked()
+                    {
+                        picked = Some(None);
+                    }
+                    ui.separator();
+                    for script in folders.all_scripts() {
+                        let on = self.path.as_deref() == Some(script.path.as_path());
+                        if ui.selectable_label(on, &script.reference).clicked() && !on {
+                            picked = Some(Some(script.path.clone()));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Open another script here");
+            if let Some(to) = picked {
+                if self.dirty() {
+                    self.switch_to = Some(to);
+                    self.confirm_discard = true;
+                } else {
+                    self.switch(to, &folders.dir);
+                }
+            }
+        });
+        ui.add_space(SPACE_4);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("Name").color(p().text_secondary));
@@ -762,6 +830,12 @@ fn result_lines(ui: &mut egui::Ui, lines: &[Line], done: bool, asked: &[Asked]) 
             .italics()
             .color(p().text_secondary),
     );
+}
+
+/// How a script is named in the list of scripts: its path under the
+/// scripts folder.
+fn scripts_reference(root: &ScriptFolder, path: &Path) -> String {
+    przmterm_session::scripts::reference_of(&root.dir, path)
 }
 
 /// How a folder is shown in the folder list: "Scripts" for the top, else
