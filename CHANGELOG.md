@@ -12,6 +12,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Sessions can have a colour, as scripts do: right-click a session ›
   *Color* colours its icon in the session list (`color` in its file). A
   session open in a tab keeps its green icon.
+- The colours offered for folders, sessions and scripts leave out the
+  app's own (green for connected, red, orange and amber for disconnected,
+  warnings and folders, teal for logging): brown, sky, blue, indigo,
+  purple, pink and slate. Colours already chosen stay. Buttons keep their
+  palette.
 - Backups and restores by part: *Back Up Settings* and *Restore or import*
   list the parts (sessions, session defaults, app settings, keyword sets,
   buttons, scripts, shortcuts, vault, known hosts) to tick.

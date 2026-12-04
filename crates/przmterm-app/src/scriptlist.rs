@@ -655,7 +655,9 @@ fn script_folder_ui(
                 ScriptAction::RenameFolder(f.dir.clone(), f.name.clone()),
             );
             crate::theme::menu_button(ui, "Color", |ui| {
-                if let Some(color) = crate::theme::color_swatches(ui, f.color.as_deref()) {
+                if let Some(color) =
+                    crate::theme::color_swatches(ui, &crate::theme::LIST_COLORS, f.color.as_deref())
+                {
                     picked.push(ScriptAction::Color(f.dir.clone(), color));
                     ui.close();
                 }
@@ -763,7 +765,9 @@ fn script_folder_ui(
                 ScriptAction::Duplicate(s.path.clone()),
             );
             crate::theme::menu_button(ui, "Color", |ui| {
-                if let Some(color) = crate::theme::color_swatches(ui, s.color.as_deref()) {
+                if let Some(color) =
+                    crate::theme::color_swatches(ui, &crate::theme::LIST_COLORS, s.color.as_deref())
+                {
                     picked.push(ScriptAction::Color(s.path.clone(), color));
                     ui.close();
                 }

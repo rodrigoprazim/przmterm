@@ -369,9 +369,11 @@ impl ButtonBarUi {
                         ui.close();
                     }
                     crate::theme::menu_button(ui, "Color", |ui| {
-                        if let Some(picked) =
-                            crate::theme::color_swatches(ui, button.color.as_deref())
-                        {
+                        if let Some(picked) = crate::theme::color_swatches(
+                            ui,
+                            &crate::theme::BUTTON_COLORS,
+                            button.color.as_deref(),
+                        ) {
                             recolor = Some((i, picked));
                             ui.close();
                         }
@@ -577,9 +579,11 @@ the prompt it answers, so a stray press does not show it on screen.",
                         ui.end_row();
                         ui.label("Color");
                         ui.horizontal(|ui| {
-                            if let Some(picked) =
-                                crate::theme::color_swatches(ui, edit.button.color.as_deref())
-                            {
+                            if let Some(picked) = crate::theme::color_swatches(
+                                ui,
+                                &crate::theme::BUTTON_COLORS,
+                                edit.button.color.as_deref(),
+                            ) {
                                 edit.button.color = picked;
                             }
                             // Any other colour.

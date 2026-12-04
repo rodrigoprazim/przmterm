@@ -6702,8 +6702,11 @@ impl PrzmApp {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.label("Color");
-                            if let Some(color) = theme::color_swatches(ui, dialog.color.as_deref())
-                            {
+                            if let Some(color) = theme::color_swatches(
+                                ui,
+                                &theme::LIST_COLORS,
+                                dialog.color.as_deref(),
+                            ) {
                                 dialog.color = color;
                             }
                         });
@@ -7555,7 +7558,9 @@ fn folder_ui(
                 ui.close();
             }
             crate::theme::menu_button(ui, "Color", |ui| {
-                if let Some(color) = theme::color_swatches(ui, f.own.color.as_deref()) {
+                if let Some(color) =
+                    theme::color_swatches(ui, &theme::LIST_COLORS, f.own.color.as_deref())
+                {
                     picked.push(TreeAction::FolderColor(f.dir.clone(), color));
                     ui.close();
                 }
@@ -7631,7 +7636,9 @@ fn folder_ui(
                 ui.close();
             }
             crate::theme::menu_button(ui, "Color", |ui| {
-                if let Some(color) = theme::color_swatches(ui, s.color.as_deref()) {
+                if let Some(color) =
+                    theme::color_swatches(ui, &theme::LIST_COLORS, s.color.as_deref())
+                {
                     picked.push(TreeAction::SessionColor(s.path.clone(), color));
                     ui.close();
                 }

@@ -1565,9 +1565,11 @@ impl Editor {
                         "Color",
                         "The folder's colour in the session list",
                         |ui| {
-                            if let Some(color) =
-                                crate::theme::color_swatches(ui, self.color.as_deref())
-                            {
+                            if let Some(color) = crate::theme::color_swatches(
+                                ui,
+                                &crate::theme::LIST_COLORS,
+                                self.color.as_deref(),
+                            ) {
                                 self.color = color;
                             }
                         },

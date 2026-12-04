@@ -787,8 +787,23 @@ pub fn question_frame(ctx: &egui::Context) -> egui::Frame {
 /// fields reach the dialog's edge and longer messages wrap inside it.
 pub const DIALOG_WIDTH: f32 = 360.0;
 
-/// The colours a folder can have in the session list, by name.
-pub const FOLDER_COLORS: [(&str, &str); 8] = [
+/// The colours of folders, sessions and scripts in the side panel, by
+/// name. None of the app's own, which would read as a state: no green
+/// (connected), red (disconnected, errors), orange or amber (reconnecting,
+/// warnings, a folder's own colour) or teal (logging).
+pub const LIST_COLORS: [(&str, &str); 7] = [
+    ("Brown", "#a8795a"),
+    ("Sky", "#3db4dc"),
+    ("Blue", "#4a7ee0"),
+    ("Indigo", "#7a73f0"),
+    ("Purple", "#b062d9"),
+    ("Pink", "#d6609f"),
+    ("Slate", "#8494b0"),
+];
+
+/// The colours of the button bar's buttons, by name: a button's fill says
+/// nothing about a session's state, so green and red are among them.
+pub const BUTTON_COLORS: [(&str, &str); 8] = [
     ("Red", "#e5534b"),
     ("Orange", "#e0823d"),
     ("Yellow", "#c9a227"),
@@ -805,14 +820,18 @@ pub fn folder_color(hex: Option<&str>) -> Option<Color32> {
     Some(Color32::from_rgb(r, g, b))
 }
 
-/// A row of colour swatches, "none" first; returns the one clicked:
-/// `Some(None)` for none, `Some(Some(hex))` for a colour.
-pub fn color_swatches(ui: &mut egui::Ui, current: Option<&str>) -> Option<Option<String>> {
+/// A row of colour swatches of `palette`, "none" first; returns the one
+/// clicked: `Some(None)` for none, `Some(Some(hex))` for a colour.
+pub fn color_swatches(
+    ui: &mut egui::Ui,
+    palette: &[(&str, &str)],
+    current: Option<&str>,
+) -> Option<Option<String>> {
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let none = std::iter::once(("None", None));
-        let colors = FOLDER_COLORS.iter().map(|(name, hex)| (*name, Some(*hex)));
+        let colors = palette.iter().map(|(name, hex)| (*name, Some(*hex)));
         for (name, hex) in none.chain(colors) {
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
