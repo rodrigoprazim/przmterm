@@ -649,44 +649,62 @@ fn script_folder_ui(
         if drag {
             drag_item(ui, &response, &s.path, &s.name);
         }
-        // Under the pointer: run, edit and delete at the row's end.
+        // Under the pointer: run, edit and delete at the row's end, drawn
+        // over the row (taking no room of their own, so nothing moves) and
+        // centred on it.
         if !drag && ui.rect_contains_pointer(response.rect) {
-            let size = icons::BUTTON;
+            let row = response.rect;
+            let size = egui::vec2(icons::BUTTON.x, row.height());
             let right = ui.clip_rect().right() - 2.0;
-            let y = response.rect.center().y - size.y / 2.0;
-            let at =
-                |n: f32| egui::Rect::from_min_size(egui::pos2(right - n * (size.x + 2.0), y), size);
+            let at = |n: f32| {
+                egui::Rect::from_min_size(egui::pos2(right - n * (size.x + 2.0), row.top()), size)
+            };
             let pal = crate::theme::p();
             // Over the end of a long name: on the row's own colour.
-            let area = at(3.0).union(at(1.0)).expand2(egui::vec2(4.0, 1.0));
             ui.painter().rect_filled(
-                area.with_max_x(right + 2.0),
+                at(3.0).union(at(1.0)).expand2(egui::vec2(4.0, 0.0)),
                 egui::CornerRadius::same(3),
                 ui.visuals().widgets.hovered.weak_bg_fill,
             );
-            let run = ui
-                .put(at(3.0), |ui: &mut egui::Ui| {
-                    icons::tinted_button(ui, icons::Icon::Run, pal.success)
-                })
-                .on_hover_text("Run in the tab in front");
-            let edit = ui
-                .put(at(2.0), |ui: &mut egui::Ui| {
-                    icons::tinted_button(ui, icons::Icon::Edit, pal.primary_text)
-                })
-                .on_hover_text("Edit and test");
-            let delete = ui
-                .put(at(1.0), |ui: &mut egui::Ui| {
-                    icons::tinted_button(ui, icons::Icon::Delete, pal.danger_text)
-                })
-                .on_hover_text("Delete");
-            if run.clicked() {
-                picked.push(ScriptAction::Run(s.path.clone()));
-            }
-            if edit.clicked() {
-                picked.push(ScriptAction::Edit(s.path.clone()));
-            }
-            if delete.clicked() {
-                picked.push(ScriptAction::Delete(s.path.clone()));
+            let buttons = [
+                (
+                    3.0,
+                    icons::Icon::Run,
+                    pal.success,
+                    "Run in the tab in front",
+                ),
+                (2.0, icons::Icon::Edit, pal.primary_text, "Edit and test"),
+                (1.0, icons::Icon::Delete, pal.danger_text, "Delete"),
+            ];
+            for (n, icon, color, hint) in buttons {
+                let rect = at(n);
+                let hit = ui
+                    .interact(
+                        rect,
+                        egui::Id::unique(("script-row-button", &s.path, n as u8)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(hint);
+                if hit.hovered() {
+                    let wash = if hit.is_pointer_button_down_on() {
+                        0.28
+                    } else {
+                        0.16
+                    };
+                    ui.painter().rect_filled(
+                        rect.shrink2(egui::vec2(0.0, 1.0)),
+                        crate::theme::RADIUS_MARK,
+                        color.gamma_multiply(wash),
+                    );
+                }
+                icons::draw(ui.painter(), icon, rect, color);
+                if hit.clicked() {
+                    picked.push(match icon {
+                        icons::Icon::Run => ScriptAction::Run(s.path.clone()),
+                        icons::Icon::Edit => ScriptAction::Edit(s.path.clone()),
+                        _ => ScriptAction::Delete(s.path.clone()),
+                    });
+                }
             }
         }
         let response = response.on_hover_text(if drag {
