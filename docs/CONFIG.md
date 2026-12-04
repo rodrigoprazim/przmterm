@@ -160,7 +160,7 @@ send = ' '
 | `jump_host` | text | none | SSH: connect through this server first. Either the name of another session or `user@host:port`. That session's own jump host is used too. |
 | `legacy_algorithms` | `true` or `false` | `true` | SSH: also offer old algorithms (SHA-1 key exchange, CBC, HMAC-SHA1, DSA) for old equipment, after the modern ones. `false` offers only modern ones. |
 | `x11_forwarding` | `true` or `false` | `false` | SSH: show remote graphical programs on this screen (`ssh -X`). |
-| `color` | `#rrggbb` | none | `folder.toml` only: the folder's colour in the session list (its icon and name). Not passed down to what is inside. |
+| `color` | `#rrggbb` | none | In `folder.toml`, the folder's colour in the session list (its icon and name); in a session's file, its icon's colour. Not passed down to what is inside. |
 | `description` | text | none | What the session or folder is (several lines are fine); shown in the session list. Not passed down to what is inside. |
 | `debug` | `true` or `false` | `false` | SSH: show each step of the connection and login (like `ssh -v`). |
 

@@ -114,7 +114,8 @@ names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
 *Sessions* (or *File* › *New Session*), or right-click a session for
-*Edit*, *Duplicate* and *Delete*. Right-click
+*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's; green
+still shows it open in a tab) and *Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or

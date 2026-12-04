@@ -1148,6 +1148,8 @@ enum TreeAction {
     Export(PathBuf, String),
     /// Set or take away a folder's colour.
     FolderColor(PathBuf, Option<String>),
+    /// A session's icon colour, or none.
+    SessionColor(PathBuf, Option<String>),
     /// Open (`true`) or close every folder.
     ExpandAll(bool),
     /// A folder opened (`true`) or closed, by its path in the list: kept
@@ -2686,6 +2688,14 @@ impl PrzmApp {
                             TreeAction::FolderColor(dir, color) => {
                                 if let Err(e) =
                                     przmterm_session::set_folder_color(&dir, color.as_deref())
+                                {
+                                    self.notice = Some(format!("Cannot set the colour: {e}"));
+                                }
+                                self.reload_sessions();
+                            }
+                            TreeAction::SessionColor(path, color) => {
+                                if let Err(e) =
+                                    przmterm_session::set_session_color(&path, color.as_deref())
                                 {
                                     self.notice = Some(format!("Cannot set the colour: {e}"));
                                 }
@@ -7267,11 +7277,12 @@ fn session_matches(s: &Session, filter: &str) -> bool {
 enum RowKind {
     /// A folder, in its colour if it has one.
     Folder(Option<egui::Color32>),
-    /// A session of this protocol; `open`: connected in a tab, its icon
-    /// green.
+    /// A session of this protocol, its icon in its colour if it has one;
+    /// `open`: connected in a tab, its icon green.
     Session {
         protocol: przmterm_core::Protocol,
         open: bool,
+        color: Option<egui::Color32>,
     },
     /// A script, its icon in its colour if it has one.
     Script(Option<egui::Color32>),
@@ -7355,11 +7366,15 @@ fn tree_row(
                 icon_rect(x),
                 color.unwrap_or_else(|| ui.visuals().weak_text_color()),
             ),
-            RowKind::Session { protocol, open } => {
+            RowKind::Session {
+                protocol,
+                open,
+                color,
+            } => {
                 let icon_color = if open {
                     status_color(true)
                 } else {
-                    ui.visuals().weak_text_color()
+                    color.unwrap_or_else(|| ui.visuals().weak_text_color())
                 };
                 icons::draw(
                     painter,
@@ -7573,6 +7588,7 @@ fn folder_ui(
         let kind = RowKind::Session {
             protocol: s.protocol,
             open: is_open,
+            color: theme::folder_color(s.color.as_deref()),
         };
         let response = tree_row(ui, drag, kind, s.name.clone().into());
         if drag {
@@ -7614,6 +7630,12 @@ fn folder_ui(
                 picked.push(TreeAction::Duplicate(s.clone()));
                 ui.close();
             }
+            crate::theme::menu_button(ui, "Color", |ui| {
+                if let Some(color) = theme::color_swatches(ui, s.color.as_deref()) {
+                    picked.push(TreeAction::SessionColor(s.path.clone(), color));
+                    ui.close();
+                }
+            });
             if s.password_account().is_some() && ui.button("Forget saved password").clicked() {
                 picked.push(TreeAction::ForgetPassword(s.clone()));
                 ui.close();

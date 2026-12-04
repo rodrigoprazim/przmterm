@@ -9,6 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Sessions can have a colour, as scripts do: right-click a session ›
+  *Color* colours its icon in the session list (`color` in its file). A
+  session open in a tab keeps its green icon.
 - Backups and restores by part: *Back Up Settings* and *Restore or import*
   list the parts (sessions, session defaults, app settings, keyword sets,
   buttons, scripts, shortcuts, vault, known hosts) to tick.
