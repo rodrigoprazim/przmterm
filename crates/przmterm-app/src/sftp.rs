@@ -41,6 +41,8 @@ enum State {
 
 struct Transfer {
     id: u64,
+    /// An upload (else a download).
+    up: bool,
     label: String,
     done: u64,
     total: u64,
@@ -275,16 +277,14 @@ impl SftpBrowser {
     fn start_upload(&mut self, local: PathBuf) {
         let id = self.next_id;
         self.next_id += 1;
-        let label = format!(
-            "↑ {}",
-            local
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        );
+        let label = local
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         self.client.upload(id, local, &self.dir);
         self.transfers.push(Transfer {
             id,
+            up: true,
             label,
             done: 0,
             total: 0,
@@ -321,7 +321,8 @@ impl SftpBrowser {
             self.client.download(id, &join(&self.dir, &name), target);
             self.transfers.push(Transfer {
                 id,
-                label: format!("↓ {name}"),
+                up: false,
+                label: name.clone(),
                 done: 0,
                 total: 0,
                 state: State::Running,
@@ -600,9 +601,9 @@ impl SftpBrowser {
         let mut sort_by = None;
         let mut header = |ui: &mut egui::Ui, w: f32, text: &str, by: SortBy| {
             let arrow = match sort {
-                (s, true) if s == by => " ▲",
-                (s, false) if s == by => " ▼",
-                _ => "",
+                (s, true) if s == by => Some(crate::icons::Icon::ChevronUp),
+                (s, false) if s == by => Some(crate::icons::Icon::ChevronDown),
+                _ => None,
             };
             // Under the text: the highlight, once hovering is known.
             let highlight = ui.painter().add(egui::Shape::Noop);
@@ -616,10 +617,11 @@ impl SftpBrowser {
                 .allocate_ui_with_layout(egui::vec2(w, row_h), layout, |ui| {
                     ui.set_min_width(w);
                     ui.add_space(if by == SortBy::Size { 12.0 } else { 4.0 });
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(format!("{text}{arrow}")).strong())
-                            .truncate(),
-                    );
+                    ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
+                    if let Some(arrow) = arrow {
+                        let color = ui.visuals().strong_text_color();
+                        crate::icons::label(ui, arrow, color);
+                    }
                 })
                 .response;
             let click = ui
@@ -700,12 +702,15 @@ impl SftpBrowser {
                     .filter(|e| self.hidden || !e.name.starts_with('.'))
                 {
                     let on = self.selected.contains(&e.name);
-                    let icon = if e.is_dir { "📁" } else { "📄" };
-                    let name = if e.is_link {
-                        format!("{icon} {} ↗", e.name)
+                    let icon = crate::icons::rich(if e.is_dir {
+                        crate::icons::Icon::Folder
                     } else {
-                        format!("{icon} {}", e.name)
-                    };
+                        crate::icons::Icon::File
+                    });
+                    let link = e
+                        .is_link
+                        .then(|| crate::icons::rich(crate::icons::Icon::Link));
+                    let name = (icon, e.name.as_str());
                     let line = ui.horizontal(|ui| {
                         // The name fills its column and is left-aligned, so
                         // the whole cell selects the row.
@@ -718,7 +723,7 @@ impl SftpBrowser {
                                     ui.add(
                                         // The empty right text pushes the name to the left.
                                         egui::Button::selectable(on, name)
-                                            .right_text("")
+                                            .right_text(link.unwrap_or_default())
                                             .truncate(),
                                     )
                                 },
@@ -969,7 +974,18 @@ impl SftpBrowser {
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.set_min_width(220.0);
-                                    ui.add(egui::Label::new(&t.label).truncate());
+                                    let arrow = if t.up {
+                                        crate::icons::Icon::Up
+                                    } else {
+                                        crate::icons::Icon::Down
+                                    };
+                                    let color = ui.visuals().text_color();
+                                    ui.add(
+                                        egui::Label::new(crate::icons::text_line(
+                                            ui, arrow, &t.label, color,
+                                        ))
+                                        .truncate(),
+                                    );
                                 },
                             );
                             match &t.state {

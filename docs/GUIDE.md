@@ -26,12 +26,15 @@ How to use PrzmTerm, task by task. Two references go with it: the
 ## First steps
 
 The window has the **menus** and **Quick connect** at the top, the
-**session list** on the left, the **tabs** on the right and the **status
-bar** at the bottom. The pin above the session list (lit while pinned)
-lets it hide: it folds to a narrow *Sessions* strip at the edge, opens over
-the terminal while the pointer is on the strip, and folds again a moment
-after the pointer leaves (the terminal keeps its size); its pin, or *View ›
-Session List*, pins it again. Drag its right edge, pinned or open over the
+**side panel** on the left, the **tabs** on the right and the **status
+bar** at the bottom. The side panel shows the sessions or the scripts: its
+edge has a tab for each, *Sessions* above *Scripts*, and a click on a tab
+shows it. *View › Session List* and *Script List* take a tab off the edge
+or put it back, as *Button Bar* does the button bar; with both off there is
+no side panel. The pin above the panel (lit while pinned) lets it hide: it
+folds to its edge, opens over the terminal while the pointer is on a tab,
+and folds again a moment after the pointer leaves (the terminal keeps its
+size); its pin pins it again. Drag its right edge, pinned or open over the
 terminal, to make it wider or narrower; PrzmTerm opens with it as it was
 left, pinned or not and as wide. **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
@@ -63,9 +66,9 @@ macOS) hold every command, with its keyboard shortcut beside it:
 | --- | --- |
 | File | New session, folder and tabs; import from SecureCRT; restore and back up; close the tab |
 | Edit | Copy, paste, select all; find and highlights |
-| View | Session list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
+| View | Session list, script list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
-| Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
+| Tools | Settings, password vault, keyboard shortcuts; the script manager, a new script, run and stop a script; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
 
 The **+** above the session list makes a session or a folder, or imports from
@@ -111,7 +114,8 @@ names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
 *Sessions* (or *File* › *New Session*), or right-click a session for
-*Edit*, *Duplicate* and *Delete*. Right-click
+*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's; green
+still shows it open in a tab) and *Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
@@ -273,7 +277,7 @@ Switches and routers that only know old SSH algorithms connect as they are:
 so SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1 and DSA host keys are
 offered after the modern ones, which a modern server always picks. A
 connection that ends up on old ones shows a **legacy** badge in the status
-bar and ⚠ on its tab. With the option off, the error names the algorithms
+bar and a warning sign on its tab. With the option off, the error names the algorithms
 the server offers.
 
 ## Tunnels, jump hosts and X11
@@ -403,7 +407,7 @@ at tells you when output comes: a green pulse while it is coming in, then a
 green bell once it stops (the command you left running has finished, say)
 until you open the tab. Split panes show the same icon in their caption.
 
-In a split tab, **⇶ Send to all** in the status bar sends what you type to
+In a split tab, **Send to all** in the status bar sends what you type to
 every pane of the tab (after a warning) until you turn it off.
 
 In a split tab, drag a pane by its caption onto another to swap them, or
@@ -689,7 +693,7 @@ If the shell cannot start (`sudo su -` on a host without sudo, say), the
 browser says why and offers *Open without the SCP shell*: it then works as
 the user logged in, with that user's permissions, and says so at its top;
 closing the window gives up.
-**⇅ Transfer** › protocol *SCP* sends or fetches files the same way, beside
+**Transfer** › protocol *SCP* sends or fetches files the same way, beside
 the terminal, with the progress in the status bar. The other side needs
 `scp`; with the *Default* shell nothing else is typed, so routers and
 switches with an SCP server work too.
@@ -701,7 +705,7 @@ the file arrives in your Downloads folder; run `rz` and PrzmTerm asks which
 files to send. `rz` and `sz` come from the lrzsz package (`dnf install
 lrzsz`, `apt install lrzsz`); without it, use SFTP. Routers, switches and
 OLTs do not have it. For a device (a bootloader waiting for firmware, say) use
-**⇅ Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and
+**Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and
 the files, with *Start the other side for me* off. The status bar shows the
 progress and *Cancel*. Zmodem streams and is much faster over a network;
 Xmodem and Ymodem wait for an answer after each block.
@@ -710,9 +714,34 @@ Xmodem and Ymodem wait for an answer after each block.
 
 Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
-in `<config>/scripts/`. Run one with *Run Script* in the tab menu, put it on a
-button or a shortcut, or give a session a **Logon script** that runs each time
-it connects. **■ Stop** in the status bar stops it.
+in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
+tab of the side panel (below *Sessions* on the panel's edge: double-click a
+script, or its run button), with *Run Script* in the tab menu, put it on a button or a
+shortcut, or give a session a **Logon script** that runs each time it
+connects. **Stop** in the status bar stops it.
+
+The **Scripts** tab (*View › Script List*) lists the scripts
+folder as the session list does: open
+and close folders, *Find a script*, **+** for a new script or folder, the
+lock to drag scripts and folders between folders, and right-click for the
+rest: *Color* gives a script's icon a colour, or a folder its colour, as in
+the session list (kept in `scripts/.colors.toml`). Pointing at a script shows the run button (run it in the tab in front), the pencil
+(edit) and the bin. Moving or renaming a script updates the buttons that run
+it; sessions that run it as their logon script are named, to change by hand.
+
+The pencil (or **+** › *New script*, or *Tools › Script Manager*) opens the
+**script editor**. Its *Script* list, at the top, opens any other script (or
+a new one) in the same window, asking first if there are unsaved changes.
+Then the name,
+folder and the script, checked as you type (an error is shown with its line,
+in red). **Test**, beside it, runs the script without a device: it asks the
+script's questions (the answers stay listed above), and **Result** shows
+what it would type at the prompt, each Enter marked with an arrow (↵), with what it waits for or
+reads in italics (taken as seen at once in a test, and read as nothing) and
+its `log` lines. *As session* lends it the name, host and user name of a session open in a
+tab.
+A script that never ends (one that watches until stopped) stops by itself
+in a test. ⌘S or Ctrl+S saves.
 
 ```rhai
 session.send("terminal length 0\r");
@@ -724,8 +753,8 @@ log("version: " + version.len() + " characters");
 ```
 
 *Help* › *Script Guide* teaches scripting in the app, with a snippet per
-topic and ready examples ([`examples/scripts/`](../examples/scripts/)) that
-can be edited, checked and saved as your own. Every function, how waiting
+topic and ready examples ([`examples/scripts/`](../examples/scripts/)); *Open
+in the Editor* makes any of them a new script of your own. Every function, how waiting
 works, errors and the examples are in the
 [scripting reference](SCRIPTING.md).
 
@@ -830,11 +859,14 @@ What a script run this way may do is in the
 
 ## Backup, sharing and sync
 
-*File* › *Back Up Settings* (or *Settings* › *General*) writes one `.przm` file with
-everything: global settings, folders, sessions, keyword sets, buttons, known
-hosts and the password vault (still encrypted). *Restore or import* takes it
-back, on this or another machine; files with the same name are replaced, and
-the settings in use are first saved in `<config>/backups/`.
+*File* › *Back Up Settings* (or *Settings* › *General*) writes one `.przm` file
+with the parts you tick, all of them at first: sessions and folders, session
+defaults, the app's settings (appearance, mouse, tabs, the side panel…),
+keyword sets, the button bar, scripts, keyboard shortcuts, the password vault
+(still encrypted) and known hosts. *Restore or import* takes it back, on this
+or another machine, with the parts it holds ticked: untick what should stay
+as it is here. Files with the same name are replaced, and all the settings in
+use are first saved in `<config>/backups/`.
 
 To share sessions, right-click a folder or session › *Export folder* or
 *Export session*. Whoever gets the file picks *Restore or import* and the
@@ -934,7 +966,11 @@ in an issue or a message.
 
 PrzmTerm writes a log every time it runs: what it opened and closed,
 imports, keyword sets not found, the graphics chosen, graphics errors and
-crashes. It has no passwords. Each start keeps the run before as
+crashes; the window minimized, restored (with its size) and maximized;
+frames slower than a quarter of a second; and typing that waited or took
+long to go out to the session. The detailed log adds the window's size as
+it settles and replies that came more than a second after typing. Only
+times are written, never what was typed or shown. It has no passwords. Each start keeps the run before as
 `przmterm.previous.log` (*Open last run's log*), so a problem that went
 away after a restart can still be looked at. The logs are in:
 

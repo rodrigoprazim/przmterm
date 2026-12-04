@@ -31,6 +31,9 @@ pub enum Request {
     Send(String),
     /// Show this line in the terminal (not sent).
     Log(String),
+    /// A test run ([`Script::rehearse`]) passed by something that would wait
+    /// for the device: what it would have waited for.
+    Note(String),
     /// Ask the user; the answer goes back on `reply` (`None` = cancelled).
     Prompt {
         question: String,
@@ -86,7 +89,18 @@ struct Api {
     requests: Sender<Request>,
     waker: Waker,
     info: SessionInfo,
+    /// A test run: nothing waits for a device (see [`Script::rehearse`]).
+    rehearsal: bool,
+    /// Requests made, counted in a test run.
+    steps: Arc<std::sync::atomic::AtomicUsize>,
 }
+
+/// A test run stops after this many requests: the script seems to go on
+/// forever (as one that watches until stopped does).
+const REHEARSAL_STEPS: usize = 1000;
+/// And after this many operations without any (a loop that only counts).
+const REHEARSAL_OPERATIONS: u64 = 5_000_000;
+const FOREVER: &str = "the test stopped here: the script seems to go on forever";
 
 const CANCELLED: &str = "the script was stopped";
 
@@ -116,6 +130,14 @@ impl Api {
         if self.shared.lock().cancelled {
             return Err(stop());
         }
+        if self.rehearsal
+            && self
+                .steps
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                >= REHEARSAL_STEPS
+        {
+            return Err(error(FOREVER));
+        }
         self.requests.send(request).map_err(|_| stop())?;
         (self.waker)();
         Ok(())
@@ -130,6 +152,23 @@ impl Api {
     ) -> Result<Found, Box<EvalAltResult>> {
         if needles.iter().all(|n| n.is_empty()) {
             return Err(error("wait_for needs some text to wait for"));
+        }
+        if self.rehearsal {
+            // No device: what it waits for is taken as seen (the first of
+            // several), with nothing before it.
+            let what = match needles {
+                [one] => format!("waits for {one:?}"),
+                _ => format!(
+                    "waits for one of {}",
+                    needles
+                        .iter()
+                        .map(|n| format!("{n:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            };
+            self.ask(Request::Note(format!("{what} — taken as seen")))?;
+            return Ok(Found::Match(0, String::new()));
         }
         let deadline = timeout.map(|t| Instant::now() + t);
         let mut inbox = self.shared.lock();
@@ -187,6 +226,10 @@ impl Api {
     }
 
     fn sleep(&self, ms: i64) -> Result<(), Box<EvalAltResult>> {
+        if self.rehearsal {
+            let seconds = ms.max(0) as f64 / 1000.0;
+            return self.ask(Request::Note(format!("pauses {seconds} s")));
+        }
         let deadline = Instant::now() + Duration::from_millis(ms.max(0) as u64);
         let mut inbox = self.shared.lock();
         loop {
@@ -225,6 +268,9 @@ fn strings(list: &Array) -> Result<Vec<String>, Box<EvalAltResult>> {
 
 fn engine(api: &Api) -> Engine {
     let mut engine = Engine::new();
+    if api.rehearsal {
+        engine.set_max_operations(REHEARSAL_OPERATIONS);
+    }
     engine
         .register_type_with_name::<Api>("Session")
         .register_get("name", |s: &mut Api| s.info.name.clone())
@@ -326,6 +372,12 @@ fn read_until(
     text: &str,
     timeout: Option<Duration>,
 ) -> Result<String, Box<EvalAltResult>> {
+    if s.rehearsal {
+        s.ask(Request::Note(format!(
+            "reads the output up to {text:?} — nothing in a test"
+        )))?;
+        return Ok(String::new());
+    }
     match s.wait(&[text.to_string()], timeout)? {
         Found::Match(_, before) => Ok(before),
         Found::TimedOut => Err(error(format!("timed out waiting for {text:?}"))),
@@ -372,6 +424,25 @@ impl Script {
 
     /// Runs `source`.
     pub fn run(name: String, source: String, info: SessionInfo, waker: Waker) -> Script {
+        Script::start(name, source, info, waker, false)
+    }
+
+    /// Tries `source` out with no device: it asks its questions and its
+    /// sends and logs come as usual, but what it waits for is taken as seen
+    /// at once ([`Request::Note`] says what), what it reads is empty and its
+    /// pauses take no time. It stops after a while if it seems to go on
+    /// forever.
+    pub fn rehearse(name: String, source: String, info: SessionInfo, waker: Waker) -> Script {
+        Script::start(name, source, info, waker, true)
+    }
+
+    fn start(
+        name: String,
+        source: String,
+        info: SessionInfo,
+        waker: Waker,
+        rehearsal: bool,
+    ) -> Script {
         let shared = Arc::new(Shared {
             inbox: Mutex::new(Inbox::default()),
             changed: Condvar::new(),
@@ -382,6 +453,8 @@ impl Script {
             requests: tx.clone(),
             waker: waker.clone(),
             info,
+            rehearsal,
+            steps: Arc::default(),
         };
         let thread = std::thread::Builder::new()
             .name(format!("script {name}"))
@@ -393,6 +466,9 @@ impl Script {
                     Ok(()) => Outcome::Finished,
                     Err(e) if matches!(*e, EvalAltResult::ErrorTerminated(..)) => {
                         Outcome::Cancelled
+                    }
+                    Err(e) if matches!(*e, EvalAltResult::ErrorTooManyOperations(..)) => {
+                        Outcome::Failed(FOREVER.into())
                     }
                     Err(e) => Outcome::Failed(e.to_string()),
                 };
@@ -506,6 +582,22 @@ pub const EXAMPLES: [Example; 6] = [
     },
 ];
 
+/// A syntax error in a script, and its line (from 1) when known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub message: String,
+    pub line: Option<usize>,
+}
+
+/// The first syntax error in `source`, if any.
+pub fn problem(source: &str) -> Option<Problem> {
+    let e = Engine::new().compile(source).err()?;
+    Some(Problem {
+        message: e.0.to_string(),
+        line: e.1.line(),
+    })
+}
+
 /// Checks a script for syntax errors without running it.
 pub fn check(source: &str) -> Result<(), String> {
     Engine::new()
@@ -547,6 +639,7 @@ mod tests {
                         on_send(&t, script);
                     }
                     Request::Log(t) => log.push(format!("log {t}")),
+                    Request::Note(t) => log.push(format!("note {t}")),
                     Request::Prompt {
                         question,
                         secret,
@@ -561,6 +654,74 @@ mod tests {
             assert!(Instant::now() < deadline, "script did not end: {log:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn rehearse(source: &str) -> Script {
+        Script::rehearse(
+            "test".into(),
+            source.into(),
+            SessionInfo {
+                name: "olt-1".into(),
+                host: "192.0.2.1".into(),
+                username: "ops".into(),
+            },
+            Arc::new(|| {}),
+        )
+    }
+
+    #[test]
+    fn a_test_run_waits_for_nothing() {
+        let mut s = rehearse(
+            r##"
+            let ont = prompt("ONT");
+            session.send("show ont " + ont + "\r");
+            if session.wait_for("#", 60) { log("on " + session.name); }
+            let which = session.wait_for(["denied", "#"]);
+            let text = session.read_until("#");
+            sleep(60000);
+            log("which " + which + ", read '" + text + "'");
+            "##,
+        );
+        let started = Instant::now();
+        let (log, outcome) = drive(&mut s, |_, _| {});
+        assert_eq!(outcome, Outcome::Finished, "{log:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            log,
+            [
+                "prompt ONT false",
+                "send show ont answer\r",
+                "note waits for \"#\" — taken as seen",
+                "log on olt-1",
+                "note waits for one of \"denied\", \"#\" — taken as seen",
+                "note reads the output up to \"#\" — nothing in a test",
+                "note pauses 60 s",
+                "log which 0, read ''",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_test_run_of_a_script_that_never_ends_stops() {
+        for source in [
+            r##"loop { session.send("ping\r"); session.wait_for("#"); }"##,
+            "let n = 0; loop { n += 1; }",
+        ] {
+            let mut s = rehearse(source);
+            let (_, outcome) = drive(&mut s, |_, _| {});
+            match outcome {
+                Outcome::Failed(e) => assert!(e.contains("forever"), "{e}"),
+                o => panic!("{o:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn problems_have_their_line() {
+        assert_eq!(problem("let a = 1;\nlog(a);"), None);
+        let p = problem("let a = 1;\nlet b = ;\n").unwrap();
+        assert_eq!(p.line, Some(2));
+        assert!(!p.message.is_empty());
     }
 
     #[test]

@@ -159,10 +159,7 @@ pub fn help_icon(ui: &mut egui::Ui, text: &str) -> egui::Response {
         } else {
             pal.text_secondary
         };
-        let painter = ui.painter();
-        painter.circle_stroke(rect.center(), side / 2.0 - 1.5, Stroke::new(1.2, color));
-        let mark = painter.layout_no_wrap("?".to_owned(), caption_font(), color);
-        painter.galley(rect.center() - mark.size() / 2.0, mark, color);
+        crate::icons::draw(ui.painter(), crate::icons::Icon::Help, rect, color);
     }
     if response.has_focus() {
         response.clone().show_tooltip_text(text);

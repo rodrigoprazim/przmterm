@@ -51,6 +51,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
         "View",
         &[
             Check("toggle_sessions", "Session List"),
+            Check("toggle_scripts", "Script List"),
             Check("toggle_buttons", "Button Bar"),
             Check("toggle_keywords", "Keyword Colors"),
             Separator,
@@ -105,6 +106,8 @@ pub const MENUS: &[(&str, &[Entry])] = &[
             Item("vault", "Password Vault"),
             Item("shortcuts", "Keyboard Shortcuts"),
             Separator,
+            Item("act-script-manager", "Script Manager"),
+            Item("act-new-script", "New Script"),
             Item("run_script", "Run Script"),
             Item("stop_script", "Stop Script"),
             Separator,

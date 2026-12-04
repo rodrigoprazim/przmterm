@@ -709,7 +709,25 @@ impl Pane {
     ) {
         self.stop_script();
         tracing::info!("script {} started", path.display());
-        let info = match &self.origin {
+        let info = self.script_info(credentials);
+        let script = Script::run_file(path, info, waker);
+        self.term
+            .feed(format!("\x1b[2m[Script {} started]\x1b[0m\r\n", script.name).as_bytes());
+        if self.transport.is_closed() {
+            script.session_closed();
+        }
+        self.plain.reset();
+        self.script = Some(script);
+    }
+
+    /// What a script run in this pane reads as `session.name`, `host` and
+    /// `username`: the session's, the user name as the login uses it (the
+    /// vault entry's first).
+    pub fn script_info(
+        &self,
+        credentials: Option<&[przmterm_session::vault::VaultEntry]>,
+    ) -> SessionInfo {
+        match &self.origin {
             Some(s) => SessionInfo {
                 name: s.name.clone(),
                 host: match &s.target {
@@ -734,15 +752,7 @@ impl Pane {
                 name: self.label.clone(),
                 ..SessionInfo::default()
             },
-        };
-        let script = Script::run_file(path, info, waker);
-        self.term
-            .feed(format!("\x1b[2m[Script {} started]\x1b[0m\r\n", script.name).as_bytes());
-        if self.transport.is_closed() {
-            script.session_closed();
         }
-        self.plain.reset();
-        self.script = Some(script);
     }
 
     /// The name of the running script, if any.
@@ -785,6 +795,8 @@ impl Pane {
                     self.term
                         .feed(format!("{start}\x1b[36m[{name}] {text}\x1b[0m\r\n").as_bytes());
                 }
+                // Only a test run makes notes.
+                Request::Note(_) => {}
                 Request::Prompt {
                     question,
                     secret,

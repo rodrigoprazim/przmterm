@@ -17,7 +17,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 31] = [
+pub const COMMANDS: [Command; 32] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -97,6 +97,11 @@ pub const COMMANDS: [Command; 31] = [
         id: "toggle_sessions",
         label: "Hide / show the session list",
         default: Some("Cmd+Shift+S"),
+    },
+    Command {
+        id: "toggle_scripts",
+        label: "Hide / show the script list",
+        default: None,
     },
     Command {
         id: "zoom_in",
@@ -1082,7 +1087,7 @@ impl KeymapEditor {
                         Kind::Command => {
                             let label = command(edit.command).map_or("", |c| c.label);
                             crate::theme::sunken_combos(ui);
-                            egui::ComboBox::from_id_salt("keymap-command")
+                            crate::theme::combo("keymap-command")
                                 .width(field)
                                 .selected_text(label)
                                 .show_ui(ui, |ui| {
@@ -1142,7 +1147,7 @@ impl KeymapEditor {
                         }
                         Kind::Button => {
                             crate::theme::sunken_combos(ui);
-                            egui::ComboBox::from_id_salt("keymap-button")
+                            crate::theme::combo("keymap-button")
                                 .width(field)
                                 .selected_text(if edit.text.is_empty() {
                                     "choose a button"
@@ -1150,7 +1155,7 @@ impl KeymapEditor {
                                     edit.text.as_str()
                                 })
                                 .show_ui(ui, |ui| {
-                                    crate::theme::menu(ui);
+                                    crate::theme::compact_menu(ui);
                                     if buttons.is_empty() {
                                         ui.weak("No buttons yet");
                                     }

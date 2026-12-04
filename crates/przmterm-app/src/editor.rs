@@ -1565,9 +1565,11 @@ impl Editor {
                         "Color",
                         "The folder's colour in the session list",
                         |ui| {
-                            if let Some(color) =
-                                crate::theme::color_swatches(ui, self.color.as_deref())
-                            {
+                            if let Some(color) = crate::theme::color_swatches(
+                                ui,
+                                &crate::theme::LIST_COLORS,
+                                self.color.as_deref(),
+                            ) {
                                 self.color = color;
                             }
                         },
@@ -1746,7 +1748,7 @@ impl Editor {
                             crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
                                 .on_hover_text("Your SSH sessions");
                         egui::Popup::menu(&pick_jump).show(|ui| {
-                            crate::theme::menu(ui);
+                            crate::theme::compact_menu(ui);
                             egui::ScrollArea::vertical()
                                 .max_height(240.0)
                                 .show(ui, |ui| {
@@ -1838,7 +1840,7 @@ impl Editor {
                                 crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
                                     .on_hover_text("Common shells");
                             egui::Popup::menu(&pick_shell).show(|ui| {
-                                crate::theme::menu(ui);
+                                crate::theme::compact_menu(ui);
                                 for shell in przmterm_transport::scp::SHELLS {
                                     let current = if shell == "Default" {
                                         self.scp_shell.is_empty()
@@ -1896,7 +1898,7 @@ impl Editor {
                     );
                     crate::theme::checkbox(ui, &mut t.regex, "regex")
                         .on_hover_text("The text is a regular expression");
-                    ui.label("→");
+                    crate::icons::label(ui, crate::icons::Icon::Right, ui.visuals().text_color());
                     ui.add(
                         egui::TextEdit::singleline(&mut t.send)
                             .hint_text("\\r or text")
@@ -1962,7 +1964,7 @@ impl Editor {
             let buttons = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
             for (i, f) in list.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt(("tunnel-kind", i))
+                    crate::theme::combo(("tunnel-kind", i))
                         .width(90.0)
                         .selected_text(match f.kind {
                             ForwardKind::Local => "local",
@@ -1986,7 +1988,11 @@ impl Editor {
                     if f.kind == ForwardKind::Dynamic {
                         ui.weak("SOCKS proxy");
                     } else {
-                        ui.label("→");
+                        crate::icons::label(
+                            ui,
+                            crate::icons::Icon::Right,
+                            ui.visuals().text_color(),
+                        );
                         // The rest of the row: an address shows whole.
                         let width = (ui.available_width() - buttons).max(110.0);
                         ui.add(
@@ -2035,31 +2041,38 @@ impl Editor {
                         .mono()
                         .width(200.0)
                         .show(ui);
-                    ui.menu_button("Ports ▾", |ui| {
-                        crate::theme::menu(ui);
-                        let ports = self.ports.get_or_insert_with(available_ports);
-                        if ports.is_empty() {
-                            ui.weak("No serial ports found.");
-                        }
-                        for p in ports.iter() {
-                            let text = if p.description.is_empty() {
-                                p.name.clone()
-                            } else {
-                                format!("{}  —  {}", p.name, p.description)
-                            };
+                    crate::theme::menu_button(
+                        ui,
+                        ("Ports", crate::icons::rich(crate::icons::Icon::ChevronDown)),
+                        |ui| {
+                            crate::theme::compact_menu(ui);
+                            let ports = self.ports.get_or_insert_with(available_ports);
+                            if ports.is_empty() {
+                                ui.weak("No serial ports found.");
+                            }
+                            for p in ports.iter() {
+                                let text = if p.description.is_empty() {
+                                    p.name.clone()
+                                } else {
+                                    format!("{}  —  {}", p.name, p.description)
+                                };
+                                if ui
+                                    .selectable_label(self.serial_port == p.name, text)
+                                    .clicked()
+                                {
+                                    self.serial_port = p.name.clone();
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
                             if ui
-                                .selectable_label(self.serial_port == p.name, text)
+                                .button((crate::icons::rich(crate::icons::Icon::Reload), "Refresh"))
                                 .clicked()
                             {
-                                self.serial_port = p.name.clone();
-                                ui.close();
+                                self.ports = None;
                             }
-                        }
-                        ui.separator();
-                        if ui.button("↻ Refresh").clicked() {
-                            self.ports = None;
-                        }
-                    });
+                        },
+                    );
                 });
                 error_line(ui, errors.get("serial_port"));
             });
@@ -2071,16 +2084,20 @@ impl Editor {
                     .mono()
                     .width(200.0)
                     .show(ui);
-                ui.menu_button("Rates ▾", |ui| {
-                    crate::theme::menu(ui);
-                    for rate in COMMON_BAUD_RATES {
-                        let rate = rate.to_string();
-                        if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
-                            self.baud_rate = rate;
-                            ui.close();
+                crate::theme::menu_button(
+                    ui,
+                    ("Rates", crate::icons::rich(crate::icons::Icon::ChevronDown)),
+                    |ui| {
+                        crate::theme::compact_menu(ui);
+                        for rate in COMMON_BAUD_RATES {
+                            let rate = rate.to_string();
+                            if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
+                                self.baud_rate = rate;
+                                ui.close();
+                            }
                         }
-                    }
-                });
+                    },
+                );
             });
             error_line(ui, errors.get("baud_rate"));
         });
@@ -2139,7 +2156,7 @@ impl Editor {
                             c.clone()
                         }
                     });
-                    egui::ComboBox::from_id_salt("credential")
+                    crate::theme::combo("credential")
                         .width(FIELD_WIDTH - 76.0)
                         .selected_text(shown(shown_name, cx.hint("credential")))
                         .show_ui(ui, |ui| {
@@ -2353,7 +2370,7 @@ impl Editor {
                             f.clone()
                         }
                     });
-                    egui::ComboBox::from_id_salt("terminal-font")
+                    crate::theme::combo("terminal-font")
                         .width(FIELD_WIDTH)
                         .height(320.0)
                         .selected_text(shown(shown_name, cx.hint("terminal.font")))
@@ -2945,6 +2962,7 @@ fn advanced(ui: &mut egui::Ui, id: &str, open: bool, add: impl FnOnce(&mut egui:
             .color(crate::theme::p().text_primary),
     )
     .id_salt(id)
+    .icon(crate::icons::toggle_arrow)
     .default_open(open)
     .show_unindented(ui, add);
 }
@@ -3068,7 +3086,7 @@ fn folder_picker(ui: &mut egui::Ui, root: &Folder, trail: &mut Vec<String>, pick
     let new_here = !trail.is_empty() && root.find(trail).is_none();
     crate::theme::sunken_combos(ui);
     let mut showing = false;
-    egui::ComboBox::from_id_salt("session-folder")
+    crate::theme::combo("session-folder")
         .width(crate::theme::combo_width(ui))
         .height(400.0)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

@@ -186,6 +186,39 @@ impl ButtonBarUi {
         self.save(config_dir);
     }
 
+    /// How many buttons run a script that `uses` says yes to.
+    pub fn scripts_used(&self, uses: &dyn Fn(&str) -> bool) -> usize {
+        self.bar
+            .tabs
+            .iter()
+            .flat_map(|t| &t.buttons)
+            .filter(|b| !b.script.trim().is_empty() && uses(&b.script))
+            .count()
+    }
+
+    /// Buttons whose script moved or was renamed: `follow` gives a script's
+    /// new name (or none when it stays). Saved; returns how many changed.
+    pub fn follow_scripts(
+        &mut self,
+        config_dir: Option<&Path>,
+        follow: &dyn Fn(&str) -> Option<String>,
+    ) -> usize {
+        let mut changed = 0;
+        for button in self.bar.tabs.iter_mut().flat_map(|t| &mut t.buttons) {
+            if button.script.trim().is_empty() {
+                continue;
+            }
+            if let Some(new) = follow(&button.script) {
+                button.script = new;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.save(config_dir);
+        }
+        changed
+    }
+
     fn save(&mut self, config_dir: Option<&Path>) {
         if let Some(dir) = config_dir {
             self.error = write_buttons(dir, &self.bar).err().map(|e| e.to_string());
@@ -254,7 +287,7 @@ impl ButtonBarUi {
             let mut chosen = self.active;
             let combo = ui.scope(|ui| {
                 crate::theme::sunken_combos(ui);
-                egui::ComboBox::from_id_salt("button-groups")
+                crate::theme::combo("button-groups")
                     .selected_text(egui::RichText::new(&self.bar.tabs[self.active].name).strong())
                     .width(75.0)
                     .height(400.0)
@@ -274,7 +307,7 @@ impl ButtonBarUi {
             let more = crate::icons::button(ui, crate::icons::Icon::More, false)
                 .on_hover_text("Group actions");
             egui::Popup::menu(&more).show(|ui| {
-                crate::theme::menu(ui);
+                crate::theme::compact_menu(ui);
                 self.group_menu(ui, &mut changed);
             });
             ui.separator();
@@ -335,10 +368,12 @@ impl ButtonBarUi {
                         removed = Some(i);
                         ui.close();
                     }
-                    ui.menu_button("Color", |ui| {
-                        if let Some(picked) =
-                            crate::theme::color_swatches(ui, button.color.as_deref())
-                        {
+                    crate::theme::menu_button(ui, "Color", |ui| {
+                        if let Some(picked) = crate::theme::color_swatches(
+                            ui,
+                            &crate::theme::BUTTON_COLORS,
+                            button.color.as_deref(),
+                        ) {
                             recolor = Some((i, picked));
                             ui.close();
                         }
@@ -544,9 +579,11 @@ the prompt it answers, so a stray press does not show it on screen.",
                         ui.end_row();
                         ui.label("Color");
                         ui.horizontal(|ui| {
-                            if let Some(picked) =
-                                crate::theme::color_swatches(ui, edit.button.color.as_deref())
-                            {
+                            if let Some(picked) = crate::theme::color_swatches(
+                                ui,
+                                &crate::theme::BUTTON_COLORS,
+                                edit.button.color.as_deref(),
+                            ) {
                                 edit.button.color = picked;
                             }
                             // Any other colour.
@@ -720,7 +757,7 @@ the prompt it answers, so a stray press does not show it on screen.",
 
 /// Picks a script file: a file in `<config>/scripts` is kept by name, any
 /// other by its full path.
-/// A Vault ▾ menu that adds a `{vault:…}` reference to `text`: the entry's
+/// A Vault menu that adds a `{vault:…}` reference to `text`: the entry's
 /// password, user name or key passphrase is typed when the button or
 /// shortcut is used, and only the entry's name is kept. Returns whether
 /// the vault should be unlocked to list its entries.
@@ -754,38 +791,42 @@ pub fn guard_allows(pattern: &str, line: &str) -> Result<bool, String> {
 pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>) -> bool {
     use przmterm_session::buttons::{VaultField, vault_reference};
     let mut unlock = false;
-    ui.menu_button("Vault ▾", |ui| {
-        crate::theme::menu(ui);
-        match names {
-            None => {
-                ui.weak("The vault is locked.");
-                if ui.button("Unlock the vault").clicked() {
-                    unlock = true;
-                    ui.close();
+    crate::theme::menu_button(
+        ui,
+        ("Vault", crate::icons::rich(crate::icons::Icon::ChevronDown)),
+        |ui| {
+            crate::theme::compact_menu(ui);
+            match names {
+                None => {
+                    ui.weak("The vault is locked.");
+                    if ui.button("Unlock the vault").clicked() {
+                        unlock = true;
+                        ui.close();
+                    }
                 }
-            }
-            Some([]) => {
-                ui.weak("The vault has no entries yet.");
-            }
-            Some(names) => {
-                for name in names {
-                    ui.menu_button(name, |ui| {
-                        crate::theme::menu(ui);
-                        for (label, field) in [
-                            ("Password", VaultField::Password),
-                            ("User name", VaultField::Username),
-                            ("Key passphrase", VaultField::Passphrase),
-                        ] {
-                            if ui.button(label).clicked() {
-                                text.push_str(&vault_reference(name, field));
-                                ui.close();
+                Some([]) => {
+                    ui.weak("The vault has no entries yet.");
+                }
+                Some(names) => {
+                    for name in names {
+                        crate::theme::menu_button(ui, name, |ui| {
+                            crate::theme::compact_menu(ui);
+                            for (label, field) in [
+                                ("Password", VaultField::Password),
+                                ("User name", VaultField::Username),
+                                ("Key passphrase", VaultField::Passphrase),
+                            ] {
+                                if ui.button(label).clicked() {
+                                    text.push_str(&vault_reference(name, field));
+                                    ui.close();
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                 }
             }
-        }
-    })
+        },
+    )
     .response
     .on_hover_text(
         "Type a password or user name from the vault. Only the entry's name is \

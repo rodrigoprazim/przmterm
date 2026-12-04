@@ -97,7 +97,8 @@ impl Transport for SerialTransport {
     }
 
     fn write(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        self.pipe.send(Cmd::Data(data.to_vec()))
+        self.pipe
+            .send(Cmd::Data(data.to_vec(), std::time::Instant::now()))
     }
 
     /// A serial line has no window size.
@@ -218,7 +219,13 @@ fn writer(line: SerialLine, end: TaskEnd) {
             break;
         }
         let result = match cmd {
-            Cmd::Data(bytes) => port.write_all(&bytes).and_then(|()| port.flush()),
+            Cmd::Data(bytes, at) => {
+                crate::pipe::picked_up(at);
+                let start = std::time::Instant::now();
+                let done = port.write_all(&bytes).and_then(|()| port.flush());
+                crate::pipe::sent(start);
+                done
+            }
             Cmd::Break => send_break(port.as_ref()),
             Cmd::Resize(_) => Ok(()),
             Cmd::Close => break,

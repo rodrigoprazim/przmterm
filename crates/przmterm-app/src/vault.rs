@@ -665,6 +665,7 @@ impl VaultUi {
                 egui::RichText::new("More").color(crate::theme::p().text_primary),
             )
             .id_salt(("vault-entry-more", edit.old_name.clone()))
+            .icon(crate::icons::toggle_arrow)
             .default_open(!edit.entry.passphrase.is_empty())
             .show_unindented(ui, |ui| {
                 labelled(

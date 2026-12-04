@@ -238,6 +238,123 @@ pub fn report(ctx: &egui::Context, config_dir: Option<&std::path::Path>, detaile
     lines.join("\n")
 }
 
+/// A frame (or the sessions' work before it) slower than this is logged.
+const SLOW_FRAME: std::time::Duration = std::time::Duration::from_millis(250);
+/// How long the window's size stays still before it is logged.
+const SIZE_SETTLED: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Logs, when dropped, a piece of work that took longer than a frame should:
+/// `Slow::start("frame")` at the top of it.
+pub struct Slow(&'static str, std::time::Instant);
+
+impl Slow {
+    pub fn start(what: &'static str) -> Self {
+        Self(what, std::time::Instant::now())
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        let took = self.1.elapsed();
+        if took >= SLOW_FRAME {
+            tracing::warn!("slow {}: {} ms", self.0, took.as_millis());
+        }
+    }
+}
+
+/// What the log was last told about the window, to write down its changes:
+/// minimized and restored, maximized, in front or not, and its size (in
+/// pixels, with what egui draws and the screen's), once it settles.
+#[derive(Default)]
+pub struct WindowWatch {
+    minimized: Option<bool>,
+    maximized: Option<bool>,
+    focused: Option<bool>,
+    size: Option<String>,
+    /// A size not logged yet, and since when it holds.
+    unsettled: Option<(String, std::time::Instant)>,
+}
+
+impl WindowWatch {
+    /// Called every frame, also while minimized.
+    pub fn look(&mut self, ctx: &egui::Context) {
+        let (minimized, maximized, focused, inner, monitor, drawn, ppp) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.minimized,
+                v.maximized,
+                v.focused,
+                v.inner_rect,
+                v.monitor_size,
+                i.content_rect(),
+                i.pixels_per_point,
+            )
+        });
+        let px = |v: egui::Vec2| format!("{}×{}", (v.x * ppp).round(), (v.y * ppp).round());
+        let size = format!(
+            "window {} px, drawn {} px, screen {} px, scale {ppp:.2}",
+            inner.map_or("?".into(), |r| px(r.size())),
+            px(drawn.size()),
+            monitor.map_or("?".into(), px),
+        );
+        if minimized.is_some() && minimized != self.minimized {
+            let was = self.minimized.replace(minimized == Some(true));
+            if minimized == Some(true) {
+                tracing::info!("window minimized");
+            } else if was.is_some() {
+                // What it comes back as: a size gone wrong shows here.
+                tracing::info!("window restored: {size}");
+                self.size = Some(size.clone());
+                self.unsettled = None;
+            }
+        }
+        if maximized.is_some() && maximized != self.maximized {
+            let was = self.maximized.replace(maximized == Some(true));
+            if was.is_some() {
+                tracing::info!(
+                    "window {}",
+                    if maximized == Some(true) {
+                        "maximized"
+                    } else {
+                        "no longer maximized"
+                    }
+                );
+            }
+        }
+        if focused.is_some() && focused != self.focused {
+            self.focused = focused;
+            tracing::debug!(
+                "window {}",
+                if focused == Some(true) {
+                    "in front"
+                } else {
+                    "in the background"
+                }
+            );
+        }
+        // Minimized, the window has no size worth writing down.
+        if minimized == Some(true) || self.size.as_ref() == Some(&size) {
+            self.unsettled = None;
+            return;
+        }
+        match &self.unsettled {
+            Some((pending, since)) if *pending == size => {
+                if since.elapsed() >= SIZE_SETTLED {
+                    tracing::debug!("{size}");
+                    self.size = Some(size);
+                    self.unsettled = None;
+                } else {
+                    ctx.request_repaint_after(SIZE_SETTLED);
+                }
+            }
+            _ => {
+                self.unsettled = Some((size, std::time::Instant::now()));
+                ctx.request_repaint_after(SIZE_SETTLED);
+            }
+        }
+    }
+}
+
 /// The previous run's log, beside this one's.
 pub fn previous_log() -> Option<PathBuf> {
     let path = log_path()?.with_file_name(PREVIOUS_NAME);

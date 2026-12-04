@@ -7,6 +7,63 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Sessions can have a colour, as scripts do: right-click a session ›
+  *Color* colours its icon in the session list (`color` in its file). A
+  session open in a tab keeps its green icon.
+- The colours offered for folders, sessions and scripts leave out the
+  app's own (green for connected, red, orange and amber for disconnected,
+  warnings and folders, teal for logging): brown, sky, blue, indigo,
+  purple, pink and slate. Colours already chosen stay. Buttons keep their
+  palette.
+- Backups and restores by part: *Back Up Settings* and *Restore or import*
+  list the parts (sessions, session defaults, app settings, keyword sets,
+  buttons, scripts, shortcuts, vault, known hosts) to tick.
+- A script manager: the side panel has a **Scripts** tab, below *Sessions*
+  on its edge, that lists the scripts folder in folders like the sessions
+  (search, new, drag between folders, right-click for more; run, edit and
+  delete on the row). The script editor checks the script as it is typed
+  and has a **Test** that runs it without a device: it asks the script's
+  questions and shows what it would type at the prompt. Moving or renaming
+  a script updates the buttons that run it. Scripts (their icons) and their
+  folders can have colours. *Tools › Script Manager* opens the editor, whose
+  *Script* list opens any script, and *Tools › New Script* a new one.
+- The log writes down, to find what goes wrong on one computer: the window
+  minimized, restored (with its size) and maximized; frames slower than a
+  quarter of a second; and typing that waited or took long to go out. The
+  detailed log adds the window's size and replies that came more than a
+  second after typing. Only times, never what was typed or shown.
+
+### Changed
+
+- *About PrzmTerm* and *Help › Website* lead to the new site,
+  rodrigoprazim.github.io/przmterm, instead of the repository.
+- Every icon is Lucide's, none drawn by hand or taken from a font's
+  symbols: the arrows of folders, drop-down lists, submenus and sections;
+  ticks and check boxes; windows' close cross; the help mark; the no-colour
+  swatch; search fields; the weak-algorithm warning on a tab; the status
+  bar's Stop, running script, Send to all, Transfer and Separate; transfer
+  arrows; the file browser's files, folders, links and sort order.
+- Menus of short entries are narrower: the button editor's *Vault* menu
+  and its entries, the terminal's right-click menu, the **+** of the
+  session list, the button groups' and tab groups' menus, and the pickers
+  of shells, jump hosts, serial ports and rates. *Vault*, *Ports* and
+  *Rates* show Lucide's chevron.
+- The side panel's edge has a tab for the sessions and one for the scripts,
+  pinned or not, each opening when the pointer is on it; it shows the one
+  chosen, kept for the next start. *View › Session List* and *Script List*
+  take a tab off the edge or put it back, as *Button Bar* does the button
+  bar; the pin pins the panel on whichever is shown.
+- The Script Guide's examples and snippets open in the script editor
+  (*Open in the Editor*) instead of being saved from the guide.
+
+### Fixed
+
+- A backup left out the app's settings (*Settings*: appearance, mouse,
+  tabs…), and after a restore the app wrote its settings, shortcuts and
+  scripts from before back over the restored ones.
+
 ## [1.0.0-rc.16] - 2026-12-03
 
 ### Changed

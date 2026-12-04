@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use eframe::egui;
 
 /// The project's page, shown in About and opened from the Help menu.
-pub const WEBSITE: &str = "https://github.com/rodrigoprazim/przmterm";
+pub const WEBSITE: &str = "https://rodrigoprazim.github.io/przmterm/";
 /// The developer's page, shown in About.
 pub const DEVELOPER_PAGE: &str = "https://github.com/rodrigoprazim";
 pub const DEVELOPER: &str = "Rodrigo Prazim";
@@ -258,7 +258,7 @@ pub fn about(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
         ui.add_space(6.0);
         ui.label(format!("Developed by {DEVELOPER}"));
         ui.hyperlink_to("github.com/rodrigoprazim", DEVELOPER_PAGE);
-        ui.hyperlink_to("github.com/rodrigoprazim/przmterm", WEBSITE);
+        ui.hyperlink_to("rodrigoprazim.github.io/przmterm", WEBSITE);
         ui.add_space(6.0);
         ui.weak("MIT OR Apache-2.0");
     });

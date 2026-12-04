@@ -225,7 +225,7 @@ impl TransferDialog {
             let pick_shell = crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
                 .on_hover_text("Common shells");
             egui::Popup::menu(&pick_shell).show(|ui| {
-                crate::theme::menu(ui);
+                crate::theme::compact_menu(ui);
                 for shell in scp::SHELLS {
                     let pick = if shell == "Default" { "" } else { shell };
                     if ui.selectable_label(self.shell == pick, shell).clicked() {
@@ -337,7 +337,7 @@ impl TransferDialog {
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
                         ui.label("Protocol");
-                        egui::ComboBox::from_id_salt("transfer-protocol")
+                        crate::theme::combo("transfer-protocol")
                             .width(160.0)
                             .selected_text(self.protocol_label())
                             .show_ui(ui, |ui| {

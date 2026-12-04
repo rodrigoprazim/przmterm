@@ -4,8 +4,8 @@ PrzmTerm scripts drive a session for you. A script types commands, waits
 for the answers, reads them and reacts. Scripts are written in
 [Rhai](https://rhai.rs), a small language that looks like JavaScript or
 Rust. This page lists everything a script can use. *Script guide* (in the
-**+** menu, or *Help* on macOS) teaches the same with snippets you can edit,
-check and save.
+*Help* menu) teaches the same with snippets that open in the script editor,
+where a script is checked as you type and tested without a device.
 
 - [Running a script](#running-a-script)
 - [A first script](#a-first-script)
@@ -34,7 +34,7 @@ full path (or `~/…`) is used as it is.
 
 A script runs in the pane where it was started, one at a time: starting
 another stops the one that was running. While it runs, the status bar
-shows its name and **■ Stop**. The terminal shows where it starts, and
+shows its name and **Stop**. The terminal shows where it starts, and
 also what it logs (in cyan) and why it failed (in red). None of these
 lines reach the session.
 
@@ -165,8 +165,8 @@ script* in the box stops the script.
   it in red, and the status bar says the script failed.
 - A mistake in the script (a typo, a wrong type, calling something that
   does not exist) stops it the same way, with Rhai's message and where it
-  happened. *Check* in the script guide finds the typing mistakes without
-  running the script.
+  happened. The script editor finds the typing mistakes as you type, and
+  its *Test* runs the script without a device.
 - `try { … } catch (e) { … }` catches errors, `read_until`'s time-outs
   among them:
 
@@ -179,7 +179,7 @@ script* in the box stops the script.
   }
   ```
 
-- **■ Stop**, *Stop script* in a prompt, starting another script in the
+- **Stop**, *Stop script* in a prompt, starting another script in the
   same pane, or closing the pane stops a running script at once, even in
   the middle of a wait or a `sleep`. Stopping is not an error.
 - Scripts cannot read or write files or start programs on your computer:
@@ -236,7 +236,8 @@ The whole language is described in [the Rhai book](https://rhai.rs/book/).
 ## Examples
 
 These come with PrzmTerm, in [`examples/scripts`](../examples/scripts) and in
-the script guide, which can save a copy to your scripts folder:
+the script guide, which opens any of them in the script editor to save as
+your own:
 
 | Script | Does |
 | --- | --- |

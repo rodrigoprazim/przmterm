@@ -60,6 +60,22 @@ ICONS = [
     "key-round",
     "chevron-left",
     "chevron-right",
+    "file-code",
+    "play",
+    "check",
+    "corner-down-left",
+    "square",
+    "arrow-down",
+    "arrow-right",
+    "arrow-up-right",
+    "arrow-up-down",
+    "arrow-left-right",
+    "ban",
+    "circle-question-mark",
+    "circle-alert",
+    "dot",
+    "ungroup",
+    "radio-tower",
 ]
 
 

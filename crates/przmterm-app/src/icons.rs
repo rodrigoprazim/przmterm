@@ -103,6 +103,40 @@ pub enum Icon {
     ChevronLeft,
     /// Scrolls on; more of something (the button bar).
     ChevronRight,
+    /// A script.
+    Script,
+    /// Runs something (a script).
+    Run,
+    /// Ticked; no errors.
+    Check,
+    /// The Enter key.
+    Enter,
+    /// Stops something (a script).
+    Stop,
+    /// Down; received.
+    Down,
+    /// To; leads to.
+    Right,
+    /// A link to somewhere else.
+    Link,
+    /// Sending and receiving files.
+    Transfer,
+    /// Changes places with another.
+    Swap,
+    /// No colour.
+    NoColor,
+    /// Help: a question mark in a circle.
+    Help,
+    /// An error.
+    Error,
+    /// A dot: something to note (unsaved changes).
+    Dot,
+    /// Takes things apart (a split tab's panes).
+    Separate,
+    /// Typing to every session at once.
+    Broadcast,
+    /// A file.
+    File,
 }
 
 impl Icon {
@@ -153,6 +187,23 @@ impl Icon {
             Icon::Key => 0xE4A3,
             Icon::ChevronLeft => 0xE06E,
             Icon::ChevronRight => 0xE06F,
+            Icon::Script => 0xE0C3,
+            Icon::Run => 0xE13C,
+            Icon::Check => 0xE06C,
+            Icon::Enter => 0xE0A1,
+            Icon::Stop => 0xE167,
+            Icon::Down => 0xE042,
+            Icon::Right => 0xE049,
+            Icon::Link => 0xE04D,
+            Icon::Transfer => 0xE37D,
+            Icon::Swap => 0xE24A,
+            Icon::NoColor => 0xE051,
+            Icon::Help => 0xE082,
+            Icon::Error => 0xE077,
+            Icon::Dot => 0xE44F,
+            Icon::Separate => 0xE467,
+            Icon::Broadcast => 0xE404,
+            Icon::File => 0xE0C0,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -168,7 +219,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 44] = [
+    const ALL: [Icon; 61] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -213,6 +264,23 @@ impl Icon {
         Icon::Key,
         Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::Script,
+        Icon::Run,
+        Icon::Check,
+        Icon::Enter,
+        Icon::Stop,
+        Icon::Down,
+        Icon::Right,
+        Icon::Link,
+        Icon::Transfer,
+        Icon::Swap,
+        Icon::NoColor,
+        Icon::Help,
+        Icon::Error,
+        Icon::Dot,
+        Icon::Separate,
+        Icon::Broadcast,
+        Icon::File,
     ];
 }
 
@@ -261,6 +329,94 @@ pub fn tinted_button(ui: &mut egui::Ui, icon: Icon, color: Color32) -> egui::Res
     }
     crate::widgets::focus_ring_with(ui, &response, crate::theme::RADIUS_MARK);
     response
+}
+
+/// `icon` as text of `size` points, to put in a label or a line of text.
+pub fn text(icon: Icon, size: f32) -> (String, FontId) {
+    (
+        icon.glyph().to_string(),
+        FontId::new(size, FontFamily::Name(FAMILY.into())),
+    )
+}
+
+/// `icon` as rich text, about 12 points big, in the text's colour: to put
+/// in a button beside its words (a menu's chevron).
+pub fn rich(icon: Icon) -> egui::RichText {
+    let (glyph, font) = text(icon, 12.0);
+    egui::RichText::new(glyph).font(font)
+}
+
+/// `icon`, then `text`, in `font` and `color`: a line of text led by an
+/// icon, for a label or a painter.
+pub fn line(icon: Icon, text: &str, font: FontId, color: Color32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let glyph = FontId::new(font.size, FontFamily::Name(FAMILY.into()));
+    job.append(
+        &icon.glyph().to_string(),
+        0.0,
+        egui::TextFormat::simple(glyph, color),
+    );
+    if !text.is_empty() {
+        job.append(
+            text,
+            font.size * 0.35,
+            egui::TextFormat::simple(font, color),
+        );
+    }
+    job
+}
+
+/// [`line`] in the body's font: an icon before a label's text.
+pub fn text_line(ui: &egui::Ui, icon: Icon, text: &str, color: Color32) -> egui::text::LayoutJob {
+    line(icon, text, egui::TextStyle::Body.resolve(ui.style()), color)
+}
+
+/// A search field's hint: the magnifier, then `text`, greyed.
+pub fn hint(ui: &egui::Ui, text: &str) -> egui::text::LayoutJob {
+    text_line(ui, Icon::Search, text, ui.visuals().weak_text_color())
+}
+
+/// `icon` alone as a label, in `color`.
+pub fn label(ui: &mut egui::Ui, icon: Icon, color: Color32) -> egui::Response {
+    ui.label(text_line(ui, icon, "", color))
+}
+
+/// Paints [`line`] at `pos`, placed by `align`; returns where it went.
+pub fn paint_line(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: egui::Align2,
+    (icon, text): (Icon, &str),
+    font: FontId,
+    color: Color32,
+) -> Rect {
+    let galley = painter.layout_job(line(icon, text, font, color));
+    let rect = align.anchor_size(pos, galley.size());
+    painter.galley(rect.min, galley, color);
+    rect
+}
+
+/// The open and close arrow of a folder or a collapsing section: Lucide's
+/// chevron, right when closed and down when open.
+pub fn toggle_arrow(ui: &mut egui::Ui, openness: f32, response: &egui::Response) {
+    let color = ui.style().interact(response).fg_stroke.color;
+    let icon = if openness < 0.5 {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronDown
+    };
+    draw_scaled(ui.painter(), icon, response.rect, color, 0.9);
+}
+
+/// A drop-down list's arrow: Lucide's chevron.
+pub fn combo_arrow(ui: &egui::Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
+    draw_scaled(
+        ui.painter(),
+        Icon::ChevronDown,
+        rect,
+        visuals.fg_stroke.color,
+        0.9,
+    );
 }
 
 /// Draws `icon` centred in `rect` in `color`, about 12 points big

@@ -269,7 +269,7 @@ impl KeywordEditor {
             crate::theme::sunken_combos(ui);
             let mut pick = None;
             ui.add_enabled_ui(!self.sets.is_empty(), |ui| {
-                egui::ComboBox::from_id_salt("keyword-set-pick")
+                crate::theme::combo("keyword-set-pick")
                     .width(200.0)
                     .selected_text(shown)
                     .show_ui(ui, |ui| {
@@ -467,7 +467,7 @@ impl KeywordEditor {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("🔍 Find a rule")
+                        .hint_text(crate::icons::hint(ui, "Find a rule"))
                         .desired_width(150.0),
                 );
             });
@@ -746,7 +746,7 @@ fn rule_row(
         };
         let mut kind = is_regex;
         cell(ui, KIND_W, |ui| {
-            egui::ComboBox::from_id_salt(("keyword-kind", i))
+            crate::theme::combo(("keyword-kind", i))
                 .width(KIND_W - 4.0)
                 .selected_text(if kind { "regex" } else { "word" })
                 .show_ui(ui, |ui| {

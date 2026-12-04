@@ -23,6 +23,7 @@ pub mod commands;
 pub mod keymap;
 pub mod location;
 pub mod preferences;
+pub mod scripts;
 pub mod securecrt;
 pub mod vault;
 
@@ -391,8 +392,8 @@ pub struct SessionSettings {
     /// SSH: forward X11 to the local display (`ssh -X`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub x11_forwarding: Option<bool>,
-    /// `folder.toml` only: the folder's colour in the session list,
-    /// `#rrggbb`. Not passed down to what is inside.
+    /// The colour of a folder (in `folder.toml`) or of a session's icon in
+    /// the session list, `#rrggbb`. Not passed down to what is inside.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// Free text about the session (or folder): what it is, who to call…
@@ -787,6 +788,8 @@ pub struct Session {
     pub name: String,
     /// See [`SessionSettings::description`].
     pub description: Option<String>,
+    /// Its icon's colour in the session list ([`SessionSettings::color`]).
+    pub color: Option<String>,
     /// Folder names from the root to the session's folder.
     pub folder: Vec<String>,
     pub path: PathBuf,
@@ -910,6 +913,7 @@ impl Session {
         };
         Ok(Session {
             name: name.into(),
+            color: settings.color.clone().filter(|c| !c.trim().is_empty()),
             description: settings
                 .description
                 .as_deref()
@@ -1679,6 +1683,17 @@ pub fn set_folder_color(dir: &Path, color: Option<&str>) -> Result<(), SessionEr
     write_folder_settings(dir, &own)
 }
 
+/// Sets the colour of the session's icon in the session list (`#rrggbb`),
+/// or takes it away; its other settings stay.
+pub fn set_session_color(path: &Path, color: Option<&str>) -> Result<(), SessionError> {
+    let mut own = read_session_settings(path)?;
+    own.color = color.map(str::to_string);
+    fs::write(path, own.to_toml()).map_err(|source| SessionError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 /// Writes a folder's own settings (`folder.toml`); empty settings remove the file.
 pub fn write_folder_settings(dir: &Path, settings: &SessionSettings) -> Result<(), SessionError> {
     let path = dir.join(FOLDER_FILE);
@@ -2405,6 +2420,31 @@ mod tests {
         assert_eq!(target("a"), "a:22");
         assert_eq!(target("b"), "me@b:22", "keeps its host and user");
         assert_eq!(target("c"), "c:22");
+    }
+
+    #[test]
+    fn a_session_has_a_colour_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        write(dir, "sessions/Lab/folder.toml", "color = '#46a758'");
+        write(dir, "sessions/Lab/r1.toml", "host = 'r1'\nport = 2222");
+        let session = |dir: &Path| {
+            let tree = SessionTree::load(dir);
+            tree.root
+                .all_sessions()
+                .into_iter()
+                .find(|s| s.name == "r1")
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(session(dir).color, None, "not the folder's");
+        let path = dir.join("sessions/Lab/r1.toml");
+        set_session_color(&path, Some("#e5484d")).unwrap();
+        let r1 = session(dir);
+        assert_eq!(r1.color.as_deref(), Some("#e5484d"));
+        assert_eq!(r1.display_target(), "r1:2222", "the rest kept");
+        set_session_color(&path, None).unwrap();
+        assert_eq!(session(dir).color, None);
     }
 
     #[test]

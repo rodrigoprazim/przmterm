@@ -35,6 +35,10 @@ pub struct Preferences {
     /// sessions folder (`"Data Center/Network"`); the others open.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub closed_folders: std::collections::BTreeSet<String>,
+    /// Folders of the script list left closed, as their path from the
+    /// scripts folder.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub closed_script_folders: std::collections::BTreeSet<String>,
     /// What was opened with Quick connect, newest first (at most
     /// [`QUICK_CONNECT_HISTORY`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -86,6 +90,41 @@ pub struct SessionList {
     pub pinned: bool,
     /// Its width, in points.
     pub width: u32,
+    /// What it shows: the sessions or the scripts.
+    pub page: SidePage,
+    /// The Sessions tab is on its edge (*View › Session List*).
+    pub sessions_tab: bool,
+    /// The Scripts tab is on its edge (*View › Script List*).
+    pub scripts_tab: bool,
+}
+
+impl SessionList {
+    /// Whether the tab of `page` is on the edge.
+    pub fn has_tab(&self, page: SidePage) -> bool {
+        match page {
+            SidePage::Sessions => self.sessions_tab,
+            SidePage::Scripts => self.scripts_tab,
+        }
+    }
+
+    /// What the panel shows: its page, or the other one when that page's
+    /// tab is off; none when both are.
+    pub fn shown(&self) -> Option<SidePage> {
+        let other = match self.page {
+            SidePage::Sessions => SidePage::Scripts,
+            SidePage::Scripts => SidePage::Sessions,
+        };
+        [self.page, other].into_iter().find(|p| self.has_tab(*p))
+    }
+}
+
+/// What the side panel shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidePage {
+    #[default]
+    Sessions,
+    Scripts,
 }
 
 impl Default for SessionList {
@@ -93,6 +132,9 @@ impl Default for SessionList {
         Self {
             pinned: true,
             width: 220,
+            page: SidePage::Sessions,
+            sessions_tab: true,
+            scripts_tab: true,
         }
     }
 }
@@ -234,6 +276,7 @@ impl Default for Preferences {
             session_list: SessionList::default(),
             debug_log: false,
             closed_folders: Default::default(),
+            closed_script_folders: Default::default(),
             quick_connect_history: Vec::new(),
         }
     }
@@ -321,11 +364,24 @@ mod tests {
         let old: Preferences = toml::from_str("look = \"light\"\n").unwrap();
         assert!(old.session_list.pinned);
         assert_eq!(old.session_list.width, 220);
+        assert!(old.session_list.sessions_tab && old.session_list.scripts_tab);
+        // The page shown falls back to the tab that is on, or none.
+        let mut list = SessionList {
+            page: SidePage::Scripts,
+            scripts_tab: false,
+            ..SessionList::default()
+        };
+        assert_eq!(list.shown(), Some(SidePage::Sessions));
+        list.sessions_tab = false;
+        assert_eq!(list.shown(), None);
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Preferences {
             session_list: SessionList {
                 pinned: false,
                 width: 310,
+                page: SidePage::Scripts,
+                sessions_tab: true,
+                scripts_tab: false,
             },
             ..Preferences::default()
         };
@@ -353,6 +409,7 @@ mod tests {
             session_list: SessionList::default(),
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
+            closed_script_folders: ["Nokia".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],
         };
         assert_eq!(
