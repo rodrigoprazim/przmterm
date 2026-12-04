@@ -319,33 +319,26 @@ impl PrzmApp {
     /// The script editor and the delete question, each frame.
     pub(crate) fn script_windows(&mut self, ctx: &egui::Context) {
         if let Some(mut editor) = self.script_editor.take() {
-            let sessions: Vec<TestSession> = self
-                .sessions
-                .root
-                .all_sessions()
-                .into_iter()
-                .map(|s| {
-                    let (host, username) = match &s.target {
-                        przmterm_session::Target::Network { host, username, .. } => {
-                            (host.clone(), username.clone().unwrap_or_default())
-                        }
-                        przmterm_session::Target::Serial(line) => {
-                            (line.port.clone(), String::new())
-                        }
-                        przmterm_session::Target::Local => (String::new(), String::new()),
+            // The sessions open in tabs, each once, in the tabs' order.
+            let credentials = self.vault.credentials();
+            let mut sessions: Vec<TestSession> = Vec::new();
+            for tab in &self.tabs {
+                for pane in &tab.panes {
+                    let Some(origin) = &pane.origin else {
+                        continue;
                     };
-                    let mut shown = s.folder.clone();
-                    shown.push(s.name.clone());
-                    TestSession {
-                        name: shown.join(" › "),
-                        info: przmterm_script::SessionInfo {
-                            name: s.name.clone(),
-                            host,
-                            username,
-                        },
+                    let mut shown = origin.folder.clone();
+                    shown.push(origin.name.clone());
+                    let name = shown.join(" › ");
+                    if sessions.iter().any(|s| s.name == name) {
+                        continue;
                     }
-                })
-                .collect();
+                    sessions.push(TestSession {
+                        name,
+                        info: pane.script_info(credentials.as_deref().map(Vec::as_slice)),
+                    });
+                }
+            }
             let result = editor.show(ctx, &self.scripts, &sessions);
             let mut keep = true;
             match result {

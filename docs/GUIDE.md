@@ -63,7 +63,7 @@ macOS) hold every command, with its keyboard shortcut beside it:
 | --- | --- |
 | File | New session, folder and tabs; import from SecureCRT; restore and back up; close the tab |
 | Edit | Copy, paste, select all; find and highlights |
-| View | Session list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
+| View | Session list, script list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
 | Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
@@ -711,8 +711,8 @@ Xmodem and Ymodem wait for an answer after each block.
 Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
 in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
-tab of the side panel (below *Sessions* on the panel's edge: double-click a
-script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
+tab of the side panel (below *Sessions* on the panel's edge, or *View ›
+Script List*: double-click a script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
 connects. **■ Stop** in the status bar stops it.
 
@@ -729,7 +729,8 @@ in red). **Test**, beside it, runs the script without a device: it asks the
 script's questions (the answers stay listed above), and **Result** shows
 what it would type at the prompt, each Enter as ⏎, with what it waits for or
 reads in italics (taken as seen at once in a test, and read as nothing) and
-its `log` lines. *As session* lends it a session's name, host and user name.
+its `log` lines. *As session* lends it the name, host and user name of a session open in a
+tab.
 A script that never ends (one that watches until stopped) stops by itself
 in a test. ⌘S or Ctrl+S saves.
 

@@ -77,9 +77,14 @@ pub struct ScriptEditor {
     problem_of: String,
     error: Option<String>,
     test: Option<TestRun>,
-    /// Which session the test plays (index in the list given), or none.
-    test_as: Option<usize>,
+    /// Which session the test plays (its name in the list given), or none.
+    test_as: Option<String>,
     confirm_discard: bool,
+}
+
+/// The session of the test, from its name.
+fn chosen<'a>(name: &Option<String>, sessions: &'a [TestSession]) -> Option<&'a TestSession> {
+    sessions.iter().find(|s| Some(&s.name) == name.as_ref())
 }
 
 /// Values a test plays with no session chosen.
@@ -173,10 +178,7 @@ impl ScriptEditor {
     }
 
     fn start_test(&mut self, ctx: &egui::Context, sessions: &[TestSession]) {
-        let info = self
-            .test_as
-            .and_then(|i| sessions.get(i))
-            .map_or_else(test_info, |s| s.info.clone());
+        let info = chosen(&self.test_as, sessions).map_or_else(test_info, |s| s.info.clone());
         let ctx = ctx.clone();
         let script = Script::rehearse(
             self.name.clone(),
@@ -464,25 +466,32 @@ impl ScriptEditor {
         let running = self.test.as_ref().is_some_and(|t| !t.done);
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("As session").color(p().text_secondary));
-            let chosen = self
-                .test_as
-                .and_then(|i| sessions.get(i))
+            // A session whose tab was closed is not offered any more.
+            if chosen(&self.test_as, sessions).is_none() {
+                self.test_as = None;
+            }
+            let shown = chosen(&self.test_as, sessions)
                 .map_or("None (test values)", |s| s.name.as_str())
                 .to_string();
             let room = ui.available_width() - 90.0;
             egui::ComboBox::from_id_salt(self.id.with("as"))
-                .selected_text(chosen)
+                .selected_text(shown)
                 .width(room.max(120.0))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.test_as, None, "None (test values)")
                         .on_hover_text("name test, host 192.0.2.1, user name user");
-                    for (i, s) in sessions.iter().enumerate() {
-                        ui.selectable_value(&mut self.test_as, Some(i), &s.name)
+                    for s in sessions {
+                        ui.selectable_value(&mut self.test_as, Some(s.name.clone()), &s.name)
                             .on_hover_text(format!("{} · {}", s.info.host, s.info.username));
+                    }
+                    if sessions.is_empty() {
+                        ui.weak("Sessions open in tabs are listed here.");
                     }
                 })
                 .response
-                .on_hover_text("The session whose name, host and user name the script reads");
+                .on_hover_text(
+                    "A session open in a tab, whose name, host and user name the script reads",
+                );
             let label = if running { "Stop" } else { "Test" };
             let clicked = if running {
                 crate::widgets::secondary_button(ui, label).clicked()
