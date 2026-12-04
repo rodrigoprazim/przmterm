@@ -710,9 +710,28 @@ Xmodem and Ymodem wait for an answer after each block.
 
 Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
-in `<config>/scripts/`. Run one with *Run Script* in the tab menu, put it on a
-button or a shortcut, or give a session a **Logon script** that runs each time
-it connects. **■ Stop** in the status bar stops it.
+in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
+tab of the side panel (below *Sessions* on the panel's edge: double-click a
+script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
+shortcut, or give a session a **Logon script** that runs each time it
+connects. **■ Stop** in the status bar stops it.
+
+The **Scripts** tab lists the scripts folder as the session list does: open
+and close folders, *Find a script*, **+** for a new script or folder, the
+lock to drag scripts and folders between folders, and right-click for the
+rest. Pointing at a script shows ▶ (run it in the tab in front), the pencil
+(edit) and the bin. Moving or renaming a script updates the buttons that run
+it; sessions that run it as their logon script are named, to change by hand.
+
+The pencil (or **+** › *New script*) opens the **script editor**: name,
+folder and the script, checked as you type (an error is shown with its line,
+in red). **Test**, beside it, runs the script without a device: it asks the
+script's questions (the answers stay listed above), and **Result** shows
+what it would type at the prompt, each Enter as ⏎, with what it waits for or
+reads in italics (taken as seen at once in a test, and read as nothing) and
+its `log` lines. *As session* lends it a session's name, host and user name.
+A script that never ends (one that watches until stopped) stops by itself
+in a test. ⌘S or Ctrl+S saves.
 
 ```rhai
 session.send("terminal length 0\r");
@@ -724,8 +743,8 @@ log("version: " + version.len() + " characters");
 ```
 
 *Help* › *Script Guide* teaches scripting in the app, with a snippet per
-topic and ready examples ([`examples/scripts/`](../examples/scripts/)) that
-can be edited, checked and saved as your own. Every function, how waiting
+topic and ready examples ([`examples/scripts/`](../examples/scripts/)); *Open
+in the Editor* makes any of them a new script of your own. Every function, how waiting
 works, errors and the examples are in the
 [scripting reference](SCRIPTING.md).
 
@@ -934,7 +953,11 @@ in an issue or a message.
 
 PrzmTerm writes a log every time it runs: what it opened and closed,
 imports, keyword sets not found, the graphics chosen, graphics errors and
-crashes. It has no passwords. Each start keeps the run before as
+crashes; the window minimized, restored (with its size) and maximized;
+frames slower than a quarter of a second; and typing that waited or took
+long to go out to the session. The detailed log adds the window's size as
+it settles and replies that came more than a second after typing. Only
+times are written, never what was typed or shown. It has no passwords. Each start keeps the run before as
 `przmterm.previous.log` (*Open last run's log*), so a problem that went
 away after a restart can still be looked at. The logs are in:
 

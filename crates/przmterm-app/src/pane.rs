@@ -785,6 +785,8 @@ impl Pane {
                     self.term
                         .feed(format!("{start}\x1b[36m[{name}] {text}\x1b[0m\r\n").as_bytes());
                 }
+                // Only a test run makes notes.
+                Request::Note(_) => {}
                 Request::Prompt {
                     question,
                     secret,

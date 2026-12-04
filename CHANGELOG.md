@@ -7,6 +7,28 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A script manager: the side panel has a **Scripts** tab, below *Sessions*
+  on its edge, that lists the scripts folder in folders like the sessions
+  (search, new, drag between folders, right-click for more; run, edit and
+  delete on the row). The script editor checks the script as it is typed
+  and has a **Test** that runs it without a device: it asks the script's
+  questions and shows what it would type at the prompt. Moving or renaming
+  a script updates the buttons that run it.
+- The log writes down, to find what goes wrong on one computer: the window
+  minimized, restored (with its size) and maximized; frames slower than a
+  quarter of a second; and typing that waited or took long to go out. The
+  detailed log adds the window's size and replies that came more than a
+  second after typing. Only times, never what was typed or shown.
+
+### Changed
+
+- The side panel's edge has a tab for the sessions and one for the scripts,
+  pinned or not; it shows the one chosen, kept for the next start.
+- The Script Guide's examples and snippets open in the script editor
+  (*Open in the Editor*) instead of being saved from the guide.
+
 ## [1.0.0-rc.16] - 2026-12-03
 
 ### Changed

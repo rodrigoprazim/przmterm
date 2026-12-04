@@ -35,6 +35,10 @@ pub struct Preferences {
     /// sessions folder (`"Data Center/Network"`); the others open.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub closed_folders: std::collections::BTreeSet<String>,
+    /// Folders of the script list left closed, as their path from the
+    /// scripts folder.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub closed_script_folders: std::collections::BTreeSet<String>,
     /// What was opened with Quick connect, newest first (at most
     /// [`QUICK_CONNECT_HISTORY`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -86,6 +90,17 @@ pub struct SessionList {
     pub pinned: bool,
     /// Its width, in points.
     pub width: u32,
+    /// What it shows: the sessions or the scripts.
+    pub page: SidePage,
+}
+
+/// What the side panel shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidePage {
+    #[default]
+    Sessions,
+    Scripts,
 }
 
 impl Default for SessionList {
@@ -93,6 +108,7 @@ impl Default for SessionList {
         Self {
             pinned: true,
             width: 220,
+            page: SidePage::Sessions,
         }
     }
 }
@@ -234,6 +250,7 @@ impl Default for Preferences {
             session_list: SessionList::default(),
             debug_log: false,
             closed_folders: Default::default(),
+            closed_script_folders: Default::default(),
             quick_connect_history: Vec::new(),
         }
     }
@@ -326,6 +343,7 @@ mod tests {
             session_list: SessionList {
                 pinned: false,
                 width: 310,
+                page: SidePage::Scripts,
             },
             ..Preferences::default()
         };
@@ -353,6 +371,7 @@ mod tests {
             session_list: SessionList::default(),
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
+            closed_script_folders: ["Nokia".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],
         };
         assert_eq!(

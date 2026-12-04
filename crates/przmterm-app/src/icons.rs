@@ -103,6 +103,10 @@ pub enum Icon {
     ChevronLeft,
     /// Scrolls on; more of something (the button bar).
     ChevronRight,
+    /// A script.
+    Script,
+    /// Runs something (a script).
+    Run,
 }
 
 impl Icon {
@@ -153,6 +157,8 @@ impl Icon {
             Icon::Key => 0xE4A3,
             Icon::ChevronLeft => 0xE06E,
             Icon::ChevronRight => 0xE06F,
+            Icon::Script => 0xE0C3,
+            Icon::Run => 0xE13C,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -168,7 +174,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 44] = [
+    const ALL: [Icon; 46] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -213,6 +219,8 @@ impl Icon {
         Icon::Key,
         Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::Script,
+        Icon::Run,
     ];
 }
 

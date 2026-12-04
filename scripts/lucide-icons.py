@@ -60,6 +60,8 @@ ICONS = [
     "key-round",
     "chevron-left",
     "chevron-right",
+    "file-code",
+    "play",
 ]
 
 

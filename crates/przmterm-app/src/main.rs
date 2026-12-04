@@ -26,7 +26,9 @@ mod menubar;
 mod openpgp;
 mod pane;
 mod problems;
+mod scripteditor;
 mod scriptguide;
+mod scriptlist;
 mod settings;
 mod sftp;
 mod shell;
@@ -42,6 +44,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{self, Key};
+use przmterm_session::preferences::SidePage;
 use przmterm_session::{Folder, Session, SessionTree};
 use przmterm_transport::ssh::PasswordStore;
 use przmterm_transport::{TransportError, Waker};
@@ -531,8 +534,8 @@ const MENU_PADDING: egui::Vec2 = egui::vec2(8.0, 3.0);
 /// the terminal when unpinned.
 const SESSIONS_NARROWEST: f32 = 120.0;
 const SESSIONS_MIN_PEEK: f32 = 180.0;
-/// The strip the unpinned session list folds to (half the old one).
-const FOLDED_WIDTH: f32 = 15.0;
+/// The rail at the side panel's edge, with the Sessions and Scripts tabs.
+const FOLDED_WIDTH: f32 = 20.0;
 /// How long the unpinned list stays open after the pointer leaves it.
 const PEEK_CLOSE_DELAY: f64 = 0.3;
 
@@ -849,6 +852,8 @@ enum Action {
     SeparateAll(usize),
     /// Picks a script and runs it on the active pane of this tab.
     RunScript(usize),
+    /// Runs this script in the tab's pane.
+    RunScriptFile(usize, PathBuf),
     /// Stops the script of the active pane of this tab.
     StopScript(usize),
     /// Opens the script guide.
@@ -983,6 +988,8 @@ struct PrzmApp {
     sessions_pinnings: u32,
     /// Text the session list is filtered by (name, host or IP).
     session_filter: String,
+    /// The window's state, as last written to the log.
+    window_watch: diagnostics::WindowWatch,
     /// Where the one-row tab bar is scrolled to next (by its arrows).
     tab_scroll: Option<f32>,
     /// The tab last scrolled into view in the tab bar.
@@ -1042,6 +1049,14 @@ struct PrzmApp {
     sftp_pending: Option<(PathBuf, std::time::Instant, bool)>,
     /// The script guide, when open.
     script_guide: Option<scriptguide::ScriptGuide>,
+    /// The scripts folder, as the Scripts page shows it.
+    scripts: przmterm_session::scripts::ScriptFolder,
+    /// Text the script list is filtered by.
+    script_filter: String,
+    /// Expand all / Collapse all asked for the script list.
+    script_tree_expand: Option<bool>,
+    script_editor: Option<scripteditor::ScriptEditor>,
+    script_deletion: Option<scriptlist::ScriptDeletion>,
     /// The macOS menu bar (none elsewhere), kept while the app runs.
     menu_bar: Option<appmenu::MenuBar>,
     /// The About window, with the icon once loaded.
@@ -1140,6 +1155,8 @@ struct NameDialog {
     error: Option<String>,
     /// A new folder's colour (`#rrggbb`), none by default.
     color: Option<String>,
+    /// A folder of scripts (no colour), not of sessions.
+    scripts: bool,
 }
 
 /// What the close confirmation would close.
@@ -1171,6 +1188,10 @@ impl PrzmApp {
             .unwrap_or_default();
         let shortcuts = keymap::Shortcuts::load(config_dir.as_deref());
         let buttons = buttonbar::ButtonBarUi::load(config_dir.as_deref());
+        let scripts = config_dir
+            .as_deref()
+            .map(przmterm_session::scripts::script_tree)
+            .unwrap_or_default();
         let sessions = config_dir
             .as_deref()
             .map(SessionTree::load)
@@ -1196,6 +1217,7 @@ impl PrzmApp {
             sessions_pinnings: 0,
             session_filter: String::new(),
             tab_scroll: None,
+            window_watch: diagnostics::WindowWatch::default(),
             tab_revealed: None,
             notice: None,
             status: None,
@@ -1227,6 +1249,11 @@ impl PrzmApp {
             split_dialog: None,
             script_prompts: Default::default(),
             script_guide: None,
+            scripts,
+            script_filter: String::new(),
+            script_tree_expand: None,
+            script_editor: None,
+            script_deletion: None,
             menu_bar: None,
             about: None,
             prefs,
@@ -2018,6 +2045,7 @@ impl PrzmApp {
             value: String::new(),
             error: None,
             color: None,
+            scripts: false,
         });
     }
 
@@ -2272,22 +2300,56 @@ impl PrzmApp {
     /// The session list: its header (pin, reload, lock, settings, +), the
     /// search and the tree. `pinned`: shown as a panel; otherwise it is the
     /// list opened over the terminal from the folded strip.
+    /// The side panel's pin: lit while pinned; unpinned, the panel hides to
+    /// the rail and opens while the pointer is on it.
+    fn pin_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
+        let pin_hint = if pinned {
+            "Auto hide: fold the panel to the edge"
+        } else {
+            "Keep the panel open"
+        };
+        if icons::button(ui, icons::Icon::Pin, pinned)
+            .on_hover_text(format!("{pin_hint}{}", self.keys_hint("toggle_sessions")))
+            .clicked()
+        {
+            actions.push(Action::ToggleSessions);
+        }
+    }
+
+    /// The lock of dragging in the side panel's lists (of `what`).
+    fn drag_lock_button(&mut self, ui: &mut egui::Ui, what: &str) {
+        let hint = if self.drag_unlocked {
+            format!(
+                "Dragging is on: drag {what} and folders by their dots onto a folder. Click to lock."
+            )
+        } else {
+            format!("Unlock to drag {what} and folders between folders")
+        };
+        let lock = if self.drag_unlocked {
+            icons::Icon::Unlock
+        } else {
+            icons::Icon::Lock
+        };
+        if icons::button(ui, lock, self.drag_unlocked)
+            .on_hover_text(hint)
+            .clicked()
+        {
+            self.drag_unlocked = !self.drag_unlocked;
+        }
+    }
+
+    /// What the side panel shows now.
+    fn side_page_ui(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
+        match self.prefs.session_list.page {
+            SidePage::Sessions => self.sessions_ui(ui, actions, pinned),
+            SidePage::Scripts => self.scripts_ui(ui, actions, pinned),
+        }
+    }
+
     fn sessions_ui(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            // Lit while pinned; unpinned, the list hides to a strip and
-            // opens while the pointer is on it.
-            let pin_hint = if pinned {
-                "Auto hide: fold the sessions to the edge"
-            } else {
-                "Keep the sessions open"
-            };
-            if icons::button(ui, icons::Icon::Pin, pinned)
-                .on_hover_text(format!("{pin_hint}{}", self.keys_hint("toggle_sessions")))
-                .clicked()
-            {
-                actions.push(Action::ToggleSessions);
-            }
+            self.pin_button(ui, actions, pinned);
             ui.add_space(2.0);
             ui.strong("Sessions");
             ui.add_space(2.0);
@@ -2297,20 +2359,7 @@ impl PrzmApp {
             {
                 self.reload_sessions();
             }
-            let (lock, hint) = if self.drag_unlocked {
-                (
-                    icons::Icon::Unlock,
-                    "Dragging is on: drag sessions and folders by their dots onto a folder. Click to lock.",
-                )
-            } else {
-                (icons::Icon::Lock, "Unlock to drag sessions and folders between folders")
-            };
-            if icons::button(ui, lock, self.drag_unlocked)
-                .on_hover_text(hint)
-                .clicked()
-            {
-                self.drag_unlocked = !self.drag_unlocked;
-            }
+            self.drag_lock_button(ui, "sessions");
             if self.config_dir.is_some()
                 && icons::button(ui, icons::Icon::Gear, false)
                     .on_hover_text("Settings: the defaults of every session")
@@ -2525,6 +2574,7 @@ impl PrzmApp {
                                     value: String::new(),
                                     error: None,
                                     color: None,
+                                    scripts: false,
                                 })
                             }
                             TreeAction::RenameFolder(dir, name) => {
@@ -2535,6 +2585,7 @@ impl PrzmApp {
                                     value: name,
                                     error: None,
                                     color: None,
+                                    scripts: false,
                                 })
                             }
                             TreeAction::FolderSettings(trail) => {
@@ -2601,42 +2652,103 @@ impl PrzmApp {
             });
     }
 
-    /// The session list unpinned: a narrow strip at the edge, and the list
-    /// over the terminal while the pointer is on the strip or on it (or a
-    /// menu of it is open), so the terminal keeps its size.
-    fn sessions_folded(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
-        let strip = egui::Panel::left("sessions-folded")
+    /// The side panel's rail at the left edge: a tab for the sessions and
+    /// one for the scripts below it, written up the rail. Pinned, a click
+    /// shows that page; unpinned, the pointer on a tab opens its page over
+    /// the terminal. Returns the rail's rectangle.
+    fn side_rail(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        let pinned = !self.sessions_hidden;
+        let hint = self.keys_hint("toggle_sessions");
+        let shown = egui::Panel::left("side-rail")
             .frame(theme::sidebar(ui.style()).inner_margin(0))
             .resizable(false)
             .exact_size(FOLDED_WIDTH)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                let response = ui.allocate_rect(rect, egui::Sense::hover());
-                // "Sessions" up the strip, as a tab to open it by.
+                ui.allocate_rect(rect, egui::Sense::hover());
                 let pal = theme::p();
-                let color = if response.hovered() || self.sessions_peek.is_some() {
-                    pal.text_primary
-                } else {
-                    pal.text_secondary
-                };
-                let galley =
-                    ui.painter()
-                        .layout_no_wrap("Sessions".into(), theme::caption_font(), color);
-                let at = egui::pos2(
-                    rect.center().x - galley.size().y / 2.0,
-                    rect.top() + theme::SPACE_8 + galley.size().x,
-                );
-                ui.painter().add(
-                    egui::epaint::TextShape::new(at, galley, color)
-                        .with_angle(-std::f32::consts::FRAC_PI_2),
-                );
-                response.on_hover_text(format!(
-                    "The sessions: they open while the pointer is here{}",
-                    self.keys_hint("toggle_sessions")
-                ));
+                // The tabs one under the other, touching.
+                let mut top = rect.top();
+                for (page, label) in [
+                    (SidePage::Sessions, "Sessions"),
+                    (SidePage::Scripts, "Scripts"),
+                ] {
+                    let galley = ui.painter().layout_no_wrap(
+                        label.into(),
+                        theme::caption_font(),
+                        pal.text_secondary,
+                    );
+                    let tab = egui::Rect::from_min_size(
+                        egui::pos2(rect.left(), top),
+                        egui::vec2(
+                            rect.width(),
+                            2.0 * (galley.size().x + 2.0 * theme::SPACE_16),
+                        ),
+                    );
+                    top = tab.bottom();
+                    let response = ui.interact(
+                        tab,
+                        egui::Id::unique(("side-tab", label)),
+                        egui::Sense::click(),
+                    );
+                    let showing = self.prefs.session_list.page == page
+                        && (pinned || self.sessions_peek.is_some());
+                    let color = if showing || response.hovered() {
+                        pal.text_primary
+                    } else {
+                        pal.text_secondary
+                    };
+                    if showing {
+                        // As the item chosen in Settings, in the panel's own
+                        // greys: a lighter tab with a bar the tab's full
+                        // height on its left, square.
+                        ui.painter().rect_filled(tab, 0, pal.bg_hover);
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(
+                                tab.left_top(),
+                                egui::vec2(shell::SELECTED_BAR, tab.height()),
+                            ),
+                            0,
+                            pal.text_secondary,
+                        );
+                    } else if response.hovered() {
+                        ui.painter()
+                            .rect_filled(tab, 0, pal.bg_hover.gamma_multiply(0.6));
+                    }
+                    let galley =
+                        ui.painter()
+                            .layout_no_wrap(label.into(), theme::caption_font(), color);
+                    let at = egui::pos2(
+                        tab.center().x - galley.size().y / 2.0,
+                        tab.center().y + galley.size().x / 2.0,
+                    );
+                    ui.painter().add(
+                        egui::epaint::TextShape::new(at, galley, color)
+                            .with_angle(-std::f32::consts::FRAC_PI_2),
+                    );
+                    let response = response.on_hover_text(if pinned {
+                        format!("{label}{hint}")
+                    } else {
+                        format!("{label}: they open while the pointer is here{hint}")
+                    });
+                    let choose = response.clicked() || (!pinned && response.hovered());
+                    if choose && self.prefs.session_list.page != page {
+                        self.prefs.session_list.page = page;
+                        self.save_prefs();
+                    }
+                    if !pinned && (response.hovered() || response.clicked()) {
+                        self.sessions_peek = Some(None);
+                    }
+                }
                 rect
             });
-        let strip = strip.inner;
+        shown.inner
+    }
+
+    /// The side panel unpinned: its page over the terminal, beside the rail,
+    /// while the pointer is on the rail or on it (or a menu of it is open),
+    /// so the terminal keeps its size.
+    fn side_peek(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, strip: egui::Rect) {
         let ctx = ui.ctx().clone();
         let pointer = ctx.pointer_latest_pos();
         let now = ctx.input(|i| i.time);
@@ -2650,7 +2762,7 @@ impl PrzmApp {
         let mut resized = None;
         let shown = egui::Area::new(egui::Id::unique("sessions-peek"))
             .order(egui::Order::Middle)
-            .fixed_pos(strip.left_top())
+            .fixed_pos(strip.right_top())
             .show(&ctx, |ui| {
                 let list = theme::sidebar(ui.style())
                     .shadow(ui.style().visuals.popup_shadow)
@@ -2659,7 +2771,7 @@ impl PrzmApp {
                             - theme::sidebar(ui.style()).total_margin().sum();
                         ui.set_min_size(size);
                         ui.set_max_size(size);
-                        self.sessions_ui(ui, actions, false);
+                        self.side_page_ui(ui, actions, false);
                     });
                 // Its right edge widens or narrows it, as the pinned list's.
                 let rect = list.response.rect;
@@ -3336,6 +3448,16 @@ impl PrzmApp {
                 if let Some(path) = picker.pick_file() {
                     let credentials = self.vault.credentials();
                     self.tabs[t].pane_mut().run_script(
+                        &path,
+                        credentials.as_deref().map(Vec::as_slice),
+                        waker,
+                    );
+                }
+            }
+            Action::RunScriptFile(t, path) => {
+                if let Some(tab) = self.tabs.get_mut(t) {
+                    let credentials = self.vault.credentials();
+                    tab.pane_mut().run_script(
                         &path,
                         credentials.as_deref().map(Vec::as_slice),
                         waker,
@@ -4125,6 +4247,8 @@ impl PrzmApp {
             || self.split_dialog.is_some()
             || !self.script_prompts.is_empty()
             || self.script_guide.is_some()
+            || self.script_editor.is_some()
+            || self.script_deletion.is_some()
             || self.keymap_editor.is_some()
             || self.transfer_dialog.is_some()
             || self.paste_confirm.is_some()
@@ -5943,15 +6067,17 @@ impl PrzmApp {
             i += 1;
             keep
         });
-        if let (Some(guide), Some(dir)) = (&mut self.script_guide, self.config_dir.clone()) {
-            let open = guide.show(ctx, &dir);
-            if let Some(n) = guide.notice.take() {
-                self.notice = Some(n);
-            }
-            if !open {
+        if let Some(guide) = &mut self.script_guide {
+            let answer = guide.show(ctx);
+            if !answer.open {
                 self.script_guide = None;
             }
+            if let Some((name, source)) = answer.edit {
+                let root = self.scripts.dir.clone();
+                self.open_script_editor(Ok(scripteditor::ScriptEditor::new(&root, &name, &source)));
+            }
         }
+        self.script_windows(ctx);
         if let Some(prompt) = self.script_prompts.front_mut() {
             let mut answer = None; // Some(true) ok, Some(false) cancel
             egui::Window::new(format!("Script {}", prompt.script))
@@ -6358,6 +6484,8 @@ impl PrzmApp {
         if let Some(dialog) = &mut self.name_dialog {
             let mut close = false;
             let mut done: Option<String> = None;
+            // A script folder renamed: from where to where.
+            let mut renamed: Option<(PathBuf, PathBuf)> = None;
             egui::Window::new(dialog.title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
@@ -6369,7 +6497,7 @@ impl PrzmApp {
                         editor::name_field(ui, &mut dialog.value, "Folder name", f32::INFINITY);
                     edit.request_focus();
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                    if !dialog.rename {
+                    if !dialog.rename && !dialog.scripts {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.label("Color");
@@ -6402,7 +6530,12 @@ impl PrzmApp {
                                         })
                                 };
                                 match result {
-                                    Ok(_) => done = Some(dialog.value.trim().to_string()),
+                                    Ok(dir) => {
+                                        if dialog.rename && dialog.scripts && dir != dialog.dir {
+                                            renamed = Some((dialog.dir.clone(), dir));
+                                        }
+                                        done = Some(dialog.value.trim().to_string());
+                                    }
                                     Err(e) => dialog.error = Some(e.to_string()),
                                 }
                             }
@@ -6416,7 +6549,14 @@ impl PrzmApp {
                 });
             if let Some(name) = done {
                 self.notice = Some(format!("Folder {name} saved."));
-                self.reload_sessions();
+                if self.name_dialog.as_ref().is_some_and(|d| d.scripts) {
+                    if let Some((old, new)) = renamed {
+                        self.script_moved(&old, &new);
+                    }
+                    self.reload_scripts();
+                } else {
+                    self.reload_sessions();
+                }
                 close = true;
             }
             if close {
@@ -6932,6 +7072,8 @@ enum RowKind {
         protocol: przmterm_core::Protocol,
         open: bool,
     },
+    /// A script.
+    Script,
 }
 
 /// A row of the session list.
@@ -6999,6 +7141,12 @@ fn tree_row(
             RowKind::Folder(Some(_)) => {
                 icons::draw(painter, icons::Icon::Folder, icon_rect(x), color)
             }
+            RowKind::Script => icons::draw(
+                painter,
+                icons::Icon::Script,
+                icon_rect(x),
+                ui.visuals().weak_text_color(),
+            ),
             RowKind::Session { protocol, open } => {
                 let icon_color = if open {
                     status_color(true)
@@ -7280,6 +7428,8 @@ impl eframe::App for PrzmApp {
     /// before each frame, and also while the window is minimized or hidden,
     /// when it draws nothing and calls no `ui`.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _slow = diagnostics::Slow::start("work for the sessions");
+        self.window_watch.look(ctx);
         // The scale (a window moved to another screen, a zoom): it changes
         // how everything is drawn.
         let ppp = ctx.pixels_per_point();
@@ -7306,6 +7456,7 @@ impl eframe::App for PrzmApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let _slow = diagnostics::Slow::start("frame");
         // A glyph atlas that filled up last frame starts over.
         grid::atlas().begin_frame();
         let ctx = ui.ctx().clone();
@@ -7735,8 +7886,9 @@ impl eframe::App for PrzmApp {
             self.tab_mut().pane_mut().view.reset_zoom();
         }
 
+        let rail = self.side_rail(ui);
         if self.sessions_hidden {
-            self.sessions_folded(ui, &mut actions);
+            self.side_peek(ui, &mut actions, rail);
         } else {
             self.sessions_peek = None;
             let shown = egui::Panel::left(("sessions", self.sessions_pinnings))
@@ -7744,7 +7896,7 @@ impl eframe::App for PrzmApp {
                 .resizable(true)
                 .min_size(SESSIONS_NARROWEST)
                 .default_size(self.sessions_width)
-                .show(ui, |ui| self.sessions_ui(ui, &mut actions, true));
+                .show(ui, |ui| self.side_page_ui(ui, &mut actions, true));
             self.sessions_width = shown.response.rect.width();
             self.keep_sessions_width(&ctx);
         }

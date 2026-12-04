@@ -186,6 +186,39 @@ impl ButtonBarUi {
         self.save(config_dir);
     }
 
+    /// How many buttons run a script that `uses` says yes to.
+    pub fn scripts_used(&self, uses: &dyn Fn(&str) -> bool) -> usize {
+        self.bar
+            .tabs
+            .iter()
+            .flat_map(|t| &t.buttons)
+            .filter(|b| !b.script.trim().is_empty() && uses(&b.script))
+            .count()
+    }
+
+    /// Buttons whose script moved or was renamed: `follow` gives a script's
+    /// new name (or none when it stays). Saved; returns how many changed.
+    pub fn follow_scripts(
+        &mut self,
+        config_dir: Option<&Path>,
+        follow: &dyn Fn(&str) -> Option<String>,
+    ) -> usize {
+        let mut changed = 0;
+        for button in self.bar.tabs.iter_mut().flat_map(|t| &mut t.buttons) {
+            if button.script.trim().is_empty() {
+                continue;
+            }
+            if let Some(new) = follow(&button.script) {
+                button.script = new;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.save(config_dir);
+        }
+        changed
+    }
+
     fn save(&mut self, config_dir: Option<&Path>) {
         if let Some(dir) = config_dir {
             self.error = write_buttons(dir, &self.bar).err().map(|e| e.to_string());

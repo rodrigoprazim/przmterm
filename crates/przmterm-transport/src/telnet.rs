@@ -370,7 +370,8 @@ impl Transport for TelnetTransport {
     }
 
     fn write(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        self.pipe.send(Cmd::Data(data.to_vec()))
+        self.pipe
+            .send(Cmd::Data(data.to_vec(), std::time::Instant::now()))
     }
 
     fn resize(&mut self, size: Size) -> Result<(), TransportError> {
@@ -468,7 +469,13 @@ async fn run(
                 }
             }
             cmd = cmds.recv() => match cmd {
-                Some(Cmd::Data(bytes)) => stream.write_all(&telnet.encode(&bytes)).await?,
+                Some(Cmd::Data(bytes, at)) => {
+                    crate::pipe::picked_up(at);
+                    let start = std::time::Instant::now();
+                    stream.write_all(&telnet.encode(&bytes)).await?;
+                    crate::pipe::sent(start);
+                    out.typed();
+                }
                 Some(Cmd::Resize(size)) => {
                     let msg = telnet.resize(size);
                     if !msg.is_empty() {

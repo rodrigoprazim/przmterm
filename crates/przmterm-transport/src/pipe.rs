@@ -6,6 +6,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc as std_mpsc};
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
@@ -50,10 +51,34 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
 
 /// What the GUI asks of a session task.
 pub(crate) enum Cmd {
-    Data(Vec<u8>),
+    /// Typed (or pasted, or sent by a script or button) at that moment.
+    Data(Vec<u8>, Instant),
     Resize(Size),
     Break,
     Close,
+}
+
+/// Typing that waited or took this long to go out is logged.
+const SLOW_TYPING: Duration = Duration::from_millis(300);
+/// A first reply to typing later than this goes to the detailed log.
+const SLOW_REPLY: Duration = Duration::from_secs(1);
+
+/// Logs typing that waited this long for its session's task before going
+/// out: the task was busy, or something on this computer held it up. Only
+/// times are logged, never what was typed.
+pub(crate) fn picked_up(at: Instant) {
+    let waited = at.elapsed();
+    if waited >= SLOW_TYPING {
+        tracing::warn!("typing waited {} ms before going out", waited.as_millis());
+    }
+}
+
+/// Logs typing whose sending (begun at `start`) took long.
+pub(crate) fn sent(start: Instant) {
+    let took = start.elapsed();
+    if took >= SLOW_TYPING {
+        tracing::warn!("typing took {} ms to send", took.as_millis());
+    }
 }
 
 /// Terminal-bound side of a session task.
@@ -63,9 +88,18 @@ pub(crate) struct Output {
     pub(crate) waker: Waker,
     /// Show [`Output::debug`] lines.
     debug: bool,
+    /// When typing last went out with no reply yet, for the log.
+    typed: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Output {
+    /// Typing just went out: the next bytes back are its reply.
+    pub(crate) fn typed(&self) {
+        if let Ok(mut typed) = self.typed.lock() {
+            typed.get_or_insert_with(Instant::now);
+        }
+    }
+
     pub(crate) fn with_debug(mut self, on: bool) -> Self {
         self.debug = on;
         self
@@ -85,6 +119,12 @@ impl Output {
     }
 
     pub(crate) fn bytes(&self, data: &[u8]) {
+        if let Some(at) = self.typed.lock().ok().and_then(|mut t| t.take()) {
+            let took = at.elapsed();
+            if took >= SLOW_REPLY {
+                tracing::debug!("first reply {} ms after typing", took.as_millis());
+            }
+        }
         if !data.is_empty() && self.tx.send(data.to_vec()).is_ok() {
             (self.waker)();
         }
@@ -154,6 +194,7 @@ impl Pipe {
                 tx: out_tx,
                 waker,
                 debug: false,
+                typed: Arc::default(),
             },
             closed,
         };

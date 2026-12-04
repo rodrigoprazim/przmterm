@@ -1,11 +1,8 @@
 //! The script guide: how to write scripts, with snippets and the shipped
-//! examples, and a small editor to check a script and save it to the
-//! scripts folder.
-
-use std::path::Path;
+//! examples, each of which opens in the script editor to become a script.
 
 use eframe::egui;
-use przmterm_script::{EXAMPLES, check};
+use przmterm_script::EXAMPLES;
 
 /// A topic of the guide: what to read and a snippet to start from.
 struct Topic {
@@ -20,11 +17,13 @@ const TOPICS: [Topic; 7] = [
         text: "A script drives a session for you: it types commands, waits for the \
 answers and reacts to them. Scripts are written in Rhai, a small language that looks \
 like JavaScript or Rust.\n\n\
-Run a script with Run Script… in the tab menu, put it on a button (the Script field \
-of the button dialog), or set it as a session's Logon script so it runs each time the \
-session connects. While it runs, the status bar shows its name and a Stop button.\n\n\
-Edit the snippet below, press Check, give it a name and Save: it is then listed when \
-you run a script.",
+Scripts are listed on the Scripts tab of the side panel, below Sessions: double-click \
+one to run it in the tab in front, or use Run Script… in the tab menu. A script can also \
+be on a button (the Script field of the button dialog) or be a session's Logon script, \
+run each time the session connects. While it runs, the status bar shows its name and a \
+Stop button.\n\n\
+Open in the Editor makes the snippet below a new script: there it is checked as you \
+type, and Test shows what it would type at the prompt, without a device.",
         code: r##"// Waits for the shell prompt and runs one command.
 if session.wait_for("$ ", 10) {
     session.send("uptime\r");
@@ -126,72 +125,34 @@ enum Selected {
 
 pub struct ScriptGuide {
     selected: Selected,
-    code: String,
-    name: String,
-    message: Option<(bool, String)>,
-    /// A message for the status bar.
-    pub notice: Option<String>,
+}
+
+/// What the guide asks of the app.
+pub struct GuideAnswer {
+    /// Still open.
+    pub open: bool,
+    /// Open this (name, script) in the script editor, as a new script.
+    pub edit: Option<(String, String)>,
 }
 
 impl ScriptGuide {
     pub fn new() -> Self {
         Self {
             selected: Selected::Topic(0),
-            code: TOPICS[0].code.to_string(),
-            name: String::new(),
-            message: None,
-            notice: None,
         }
     }
 
-    fn select(&mut self, selected: Selected) {
-        self.code = match &selected {
-            Selected::Topic(i) => TOPICS[*i].code,
-            Selected::Example(i) => EXAMPLES[*i].source,
-        }
-        .to_string();
-        self.name = match &selected {
-            Selected::Topic(_) => String::new(),
-            Selected::Example(i) => EXAMPLES[*i].name.to_string(),
-        };
-        self.message = None;
-        self.selected = selected;
-    }
-
-    /// Writes the editor's script to `<config>/scripts/<name>.rhai`.
-    fn save(&mut self, config_dir: &Path) {
-        let name = self.name.trim().trim_end_matches(".rhai").to_string();
-        if let Err(e) = przmterm_session::validate_name(&name) {
-            self.message = Some((false, e));
-            return;
-        }
-        if let Err(e) = check(&self.code) {
-            self.message = Some((false, format!("Not saved: {e}")));
-            return;
-        }
-        let dir = config_dir.join(przmterm_session::SCRIPTS_DIR);
-        let path = dir.join(format!("{name}.{}", przmterm_script::EXTENSION));
-        if path.exists() {
-            self.message = Some((
-                false,
-                format!("A script named {name} already exists; choose another name."),
-            ));
-            return;
-        }
-        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &self.code)) {
-            Ok(()) => {
-                self.message = Some((true, format!("Saved {name}.")));
-                self.notice = Some(format!(
-                    "Saved the script {name}: run it from the tab menu or set it as a logon script."
-                ));
-            }
-            Err(e) => self.message = Some((false, format!("Not saved: {e}"))),
+    fn code(&self) -> &'static str {
+        match self.selected {
+            Selected::Topic(i) => TOPICS[i].code,
+            Selected::Example(i) => EXAMPLES[i].source,
         }
     }
 
-    /// Draws the window; returns false once it is closed.
-    pub fn show(&mut self, ctx: &egui::Context, config_dir: &Path) -> bool {
+    /// Draws the window.
+    pub fn show(&mut self, ctx: &egui::Context) -> GuideAnswer {
         let mut open = true;
+        let mut edit = None;
         let shown = egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
             .open(&mut open)
             .default_size([820.0, 560.0])
@@ -224,7 +185,7 @@ impl ScriptGuide {
                         }
                     });
                     if let Some(p) = pick {
-                        self.select(p);
+                        self.selected = p;
                     }
                     ui.separator();
                     ui.vertical(|ui| {
@@ -235,19 +196,20 @@ impl ScriptGuide {
                         ui.heading(title);
                         egui::ScrollArea::vertical()
                             .id_salt("guide-text")
-                            .max_height(150.0)
+                            .max_height(170.0)
                             .show(ui, |ui| {
                                 ui.label(text);
                             });
                         ui.add_space(6.0);
-                        // The script takes the room left above the buttons.
-                        let room = (ui.available_height() - 64.0).max(160.0);
+                        let room = (ui.available_height() - 40.0).max(160.0);
+                        let mut code = self.code();
                         egui::ScrollArea::vertical()
                             .id_salt("guide-code")
                             .max_height(room)
                             .show(ui, |ui| {
+                                // Read only: it is edited in the script editor.
                                 ui.add(
-                                    egui::TextEdit::multiline(&mut self.code)
+                                    egui::TextEdit::multiline(&mut code)
                                         .code_editor()
                                         .desired_rows(16)
                                         .desired_width(f32::INFINITY),
@@ -255,77 +217,43 @@ impl ScriptGuide {
                             });
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if ui
-                                .button("Copy")
+                            if crate::widgets::primary_button(ui, "Open in the Editor")
+                                .on_hover_text("Make it a new script, to change, test and save")
+                                .clicked()
+                            {
+                                let name = match self.selected {
+                                    Selected::Topic(_) => String::new(),
+                                    Selected::Example(i) => EXAMPLES[i].name.to_string(),
+                                };
+                                edit = Some((name, self.code().to_string()));
+                            }
+                            if crate::widgets::secondary_button(ui, "Copy")
                                 .on_hover_text("Copy the script to the clipboard")
                                 .clicked()
                             {
-                                ui.ctx().copy_text(self.code.clone());
-                                self.message = Some((true, "Copied.".into()));
+                                ui.ctx().copy_text(self.code().to_string());
                             }
-                            if ui
-                                .button("Check")
-                                .on_hover_text("Look for mistakes without running it")
-                                .clicked()
-                            {
-                                self.message = Some(match check(&self.code) {
-                                    Ok(()) => (true, "No mistakes found.".into()),
-                                    Err(e) => (false, e),
-                                });
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("Save").clicked() {
-                                        self.save(config_dir);
-                                    }
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.name)
-                                            .hint_text("script name")
-                                            .desired_width(160.0),
-                                    );
-                                },
-                            );
                         });
-                        if let Some((ok, text)) = &self.message {
-                            let color = if *ok {
-                                crate::theme::p().success
-                            } else {
-                                ui.visuals().error_fg_color
-                            };
-                            ui.colored_label(color, text);
-                        }
                     });
                 });
             });
         crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
-        open
+        GuideAnswer { open, edit }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use przmterm_script::check;
 
     #[test]
-    fn snippets_compile_and_saving_checks_names_and_clashes() {
+    fn snippets_compile() {
         for t in &TOPICS {
             assert_eq!(check(t.code), Ok(()), "{}", t.title);
         }
-        let dir = tempfile::tempdir().unwrap();
         let mut g = ScriptGuide::new();
-        g.select(Selected::Example(0));
-        assert_eq!(g.name, "linux-health");
-        g.save(dir.path());
-        assert!(dir.path().join("scripts/linux-health.rhai").is_file());
-        g.save(dir.path());
-        assert!(matches!(&g.message, Some((false, m)) if m.contains("already exists")));
-        g.name = "bad/name".into();
-        g.save(dir.path());
-        assert!(matches!(&g.message, Some((false, _))));
-        g.name = "broken".into();
-        g.code = "let x = ;".into();
-        g.save(dir.path());
-        assert!(!dir.path().join("scripts/broken.rhai").exists());
+        g.selected = Selected::Example(0);
+        assert_eq!(g.code(), EXAMPLES[0].source);
     }
 }

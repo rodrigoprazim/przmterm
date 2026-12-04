@@ -357,7 +357,7 @@ pub fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, error: bool) -> 
 /// How much of the accent tints the chosen page (about 12%), and the
 /// width of the bar on its left.
 const SELECTED_TINT: u8 = 31;
-const SELECTED_BAR: f32 = 3.0;
+pub const SELECTED_BAR: f32 = 3.0;
 
 /// Scroll bars that show while resting (a page can be longer than the
 /// window), in the text's colour so they read on any background.

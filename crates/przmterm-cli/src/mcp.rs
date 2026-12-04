@@ -513,6 +513,8 @@ impl Server {
                         open.conn.send(&text)?;
                     }
                     Request::Log(line) => log.push(line),
+                    // Only a test run makes notes.
+                    Request::Note(_) => {}
                     // Nobody to ask.
                     Request::Prompt { reply, .. } => {
                         let _ = reply.send(None);
