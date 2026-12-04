@@ -1141,7 +1141,7 @@ impl TerminalView {
             return choice;
         }
         response.context_menu(|ui| {
-            crate::theme::menu(ui);
+            crate::theme::compact_menu(ui);
             if ui
                 .add_enabled(text.is_some(), egui::Button::new("Copy"))
                 .clicked()

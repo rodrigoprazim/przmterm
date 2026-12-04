@@ -287,6 +287,13 @@ pub fn text(icon: Icon, size: f32) -> (String, FontId) {
     )
 }
 
+/// `icon` as rich text, about 12 points big, in the text's colour: to put
+/// in a button beside its words (a menu's chevron).
+pub fn rich(icon: Icon) -> egui::RichText {
+    let (glyph, font) = text(icon, 12.0);
+    egui::RichText::new(glyph).font(font)
+}
+
 /// Draws `icon` centred in `rect` in `color`, about 12 points big
 /// whatever the size of `rect`.
 pub fn draw(painter: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {

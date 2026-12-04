@@ -1746,7 +1746,7 @@ impl Editor {
                             crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
                                 .on_hover_text("Your SSH sessions");
                         egui::Popup::menu(&pick_jump).show(|ui| {
-                            crate::theme::menu(ui);
+                            crate::theme::compact_menu(ui);
                             egui::ScrollArea::vertical()
                                 .max_height(240.0)
                                 .show(ui, |ui| {
@@ -1838,7 +1838,7 @@ impl Editor {
                                 crate::icons::button(ui, crate::icons::Icon::ChevronDown, false)
                                     .on_hover_text("Common shells");
                             egui::Popup::menu(&pick_shell).show(|ui| {
-                                crate::theme::menu(ui);
+                                crate::theme::compact_menu(ui);
                                 for shell in przmterm_transport::scp::SHELLS {
                                     let current = if shell == "Default" {
                                         self.scp_shell.is_empty()
@@ -2035,31 +2035,34 @@ impl Editor {
                         .mono()
                         .width(200.0)
                         .show(ui);
-                    ui.menu_button("Ports ▾", |ui| {
-                        crate::theme::menu(ui);
-                        let ports = self.ports.get_or_insert_with(available_ports);
-                        if ports.is_empty() {
-                            ui.weak("No serial ports found.");
-                        }
-                        for p in ports.iter() {
-                            let text = if p.description.is_empty() {
-                                p.name.clone()
-                            } else {
-                                format!("{}  —  {}", p.name, p.description)
-                            };
-                            if ui
-                                .selectable_label(self.serial_port == p.name, text)
-                                .clicked()
-                            {
-                                self.serial_port = p.name.clone();
-                                ui.close();
+                    ui.menu_button(
+                        ("Ports", crate::icons::rich(crate::icons::Icon::ChevronDown)),
+                        |ui| {
+                            crate::theme::compact_menu(ui);
+                            let ports = self.ports.get_or_insert_with(available_ports);
+                            if ports.is_empty() {
+                                ui.weak("No serial ports found.");
                             }
-                        }
-                        ui.separator();
-                        if ui.button("↻ Refresh").clicked() {
-                            self.ports = None;
-                        }
-                    });
+                            for p in ports.iter() {
+                                let text = if p.description.is_empty() {
+                                    p.name.clone()
+                                } else {
+                                    format!("{}  —  {}", p.name, p.description)
+                                };
+                                if ui
+                                    .selectable_label(self.serial_port == p.name, text)
+                                    .clicked()
+                                {
+                                    self.serial_port = p.name.clone();
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("↻ Refresh").clicked() {
+                                self.ports = None;
+                            }
+                        },
+                    );
                 });
                 error_line(ui, errors.get("serial_port"));
             });
@@ -2071,16 +2074,19 @@ impl Editor {
                     .mono()
                     .width(200.0)
                     .show(ui);
-                ui.menu_button("Rates ▾", |ui| {
-                    crate::theme::menu(ui);
-                    for rate in COMMON_BAUD_RATES {
-                        let rate = rate.to_string();
-                        if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
-                            self.baud_rate = rate;
-                            ui.close();
+                ui.menu_button(
+                    ("Rates", crate::icons::rich(crate::icons::Icon::ChevronDown)),
+                    |ui| {
+                        crate::theme::compact_menu(ui);
+                        for rate in COMMON_BAUD_RATES {
+                            let rate = rate.to_string();
+                            if ui.selectable_label(self.baud_rate == rate, &rate).clicked() {
+                                self.baud_rate = rate;
+                                ui.close();
+                            }
                         }
-                    }
-                });
+                    },
+                );
             });
             error_line(ui, errors.get("baud_rate"));
         });

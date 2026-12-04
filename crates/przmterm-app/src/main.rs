@@ -2435,7 +2435,7 @@ impl PrzmApp {
                 let plus = icons::button(ui, icons::Icon::Plus, false)
                     .on_hover_text("New session or folder, or import from SecureCRT");
                 egui::Popup::menu(&plus).show(|ui| {
-                    crate::theme::menu(ui);
+                    crate::theme::compact_menu(ui);
                     if ui.button("New session").clicked() {
                         self.editor = Some(Editor::new_session(&[]));
                         ui.close();
@@ -6904,7 +6904,7 @@ fn group_label(ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action>) {
         item(ui, "Close Group", Action::CloseGroup(group.id));
     };
     egui::Popup::menu(&response).show(|ui| {
-        crate::theme::menu(ui);
+        crate::theme::compact_menu(ui);
         menu(ui)
     });
 }

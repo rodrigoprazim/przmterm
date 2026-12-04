@@ -29,6 +29,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Menus of short entries are narrower: the button editor's *Vault* menu
+  and its entries, the terminal's right-click menu, the **+** of the
+  session list, the button groups' and tab groups' menus, and the pickers
+  of shells, jump hosts, serial ports and rates. *Vault*, *Ports* and
+  *Rates* show Lucide's chevron.
 - The side panel's edge has a tab for the sessions and one for the scripts,
   pinned or not, each opening when the pointer is on it; it shows the one
   chosen, kept for the next start. *View › Session List* and *Script List*

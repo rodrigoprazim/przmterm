@@ -1155,7 +1155,7 @@ impl KeymapEditor {
                                     edit.text.as_str()
                                 })
                                 .show_ui(ui, |ui| {
-                                    crate::theme::menu(ui);
+                                    crate::theme::compact_menu(ui);
                                     if buttons.is_empty() {
                                         ui.weak("No buttons yet");
                                     }
