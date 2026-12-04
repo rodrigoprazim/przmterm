@@ -7,6 +7,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.17] - 2026-12-04
+
 ### Added
 
 - Sessions can have a colour, as scripts do: right-click a session ›
@@ -1295,7 +1297,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Desktop app with a session tree, terminal widget, xterm key mapping and a demo shell.
 - CI on Linux, macOS and Windows and a release workflow for version tags.
 
-[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.16...main
+[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.17...main
 [0.1.0]: https://github.com/rodrigoprazim/przmterm/releases/tag/v0.1.0
 [0.2.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.2.0...v0.3.0
@@ -1321,3 +1323,4 @@ All notable changes to PrzmTerm are recorded here. The format follows
 [1.0.0-rc.14]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.13...v1.0.0-rc.14
 [1.0.0-rc.15]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.14...v1.0.0-rc.15
 [1.0.0-rc.16]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.15...v1.0.0-rc.16
+[1.0.0-rc.17]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.16...v1.0.0-rc.17
