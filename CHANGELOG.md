@@ -18,7 +18,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   delete on the row). The script editor checks the script as it is typed
   and has a **Test** that runs it without a device: it asks the script's
   questions and shows what it would type at the prompt. Moving or renaming
-  a script updates the buttons that run it.
+  a script updates the buttons that run it. Scripts (their icons) and their
+  folders can have colours.
 - The log writes down, to find what goes wrong on one computer: the window
   minimized, restored (with its size) and maximized; frames slower than a
   quarter of a second; and typing that waited or took long to go out. The

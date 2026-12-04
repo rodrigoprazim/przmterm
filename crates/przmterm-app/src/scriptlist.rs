@@ -25,6 +25,8 @@ pub(crate) enum ScriptAction {
     /// Move the script or folder into the folder.
     Move(PathBuf, PathBuf),
     FolderOpen(String, bool),
+    /// A script's or folder's colour, or none.
+    Color(PathBuf, Option<String>),
     ExpandAll(bool),
     Reload,
     Reveal,
@@ -266,6 +268,12 @@ impl PrzmApp {
                 }
                 self.reload_scripts();
             }
+            ScriptAction::Color(path, color) => {
+                if let Err(e) = scripts::set_color(&self.scripts.dir, &path, color.as_deref()) {
+                    self.notice = Some(format!("Cannot set the colour: {e}"));
+                }
+                self.reload_scripts();
+            }
             ScriptAction::FolderOpen(key, open) => {
                 if open {
                     self.prefs.closed_script_folders.remove(&key);
@@ -419,10 +427,13 @@ impl PrzmApp {
                         keep_open = false;
                     }
                     if answer == Some(true) {
+                        let root = self.scripts.dir.clone();
                         let result = match deletion {
-                            ScriptDeletion::Script(path) => scripts::delete_script(path),
+                            ScriptDeletion::Script(path) => scripts::delete_script(path)
+                                .and_then(|()| scripts::colors_deleted(&root, path, false)),
                             ScriptDeletion::Folder { dir, .. } => {
                                 przmterm_session::delete_folder(dir)
+                                    .and_then(|()| scripts::colors_deleted(&root, dir, true))
                             }
                         };
                         let gone = match deletion {
@@ -497,6 +508,9 @@ impl PrzmApp {
     /// named, to be changed by hand.
     pub(crate) fn script_moved(&mut self, old: &Path, new: &Path) {
         let root = self.scripts.dir.clone();
+        if let Err(e) = scripts::colors_moved(&root, old, new) {
+            tracing::warn!("script colours not moved: {e}");
+        }
         let old_ref = scripts::reference_of(&root, old);
         let new_ref = scripts::reference_of(&root, new);
         let folder = new.is_dir();
@@ -574,7 +588,8 @@ fn script_folder_ui(
         }
         let (_, header, _) = state
             .show_header(ui, |ui| {
-                tree_row(ui, drag, RowKind::Folder(None), f.name.clone().into())
+                let color = crate::theme::folder_color(f.color.as_deref());
+                tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
             })
             .body(|ui| script_folder_ui(ui, f, picked, drag, filter, expand, closed));
         let r = header.inner;
@@ -615,27 +630,35 @@ fn script_folder_ui(
         })
         .context_menu(|ui| {
             crate::theme::compact_menu(ui);
-            let mut item = |ui: &mut egui::Ui, text: &str, action: ScriptAction| {
-                if ui.button(text).clicked() {
-                    picked.push(action);
-                    ui.close();
-                }
-            };
-            item(ui, "New script here", ScriptAction::New(f.dir.clone()));
-            item(
+            menu_item(
                 ui,
+                picked,
+                "New script here",
+                ScriptAction::New(f.dir.clone()),
+            );
+            menu_item(
+                ui,
+                picked,
                 "New folder inside",
                 ScriptAction::NewFolder(f.dir.clone()),
             );
             ui.separator();
-            item(
+            menu_item(
                 ui,
+                picked,
                 "Rename",
                 ScriptAction::RenameFolder(f.dir.clone(), f.name.clone()),
             );
+            ui.menu_button("Color", |ui| {
+                if let Some(color) = crate::theme::color_swatches(ui, f.color.as_deref()) {
+                    picked.push(ScriptAction::Color(f.dir.clone(), color));
+                    ui.close();
+                }
+            });
             ui.separator();
-            item(
+            menu_item(
                 ui,
+                picked,
                 "Delete",
                 ScriptAction::DeleteFolder(f.dir.clone(), f.name.clone(), f.all_scripts().len()),
             );
@@ -645,7 +668,8 @@ fn script_folder_ui(
         if !matches(s, filter) {
             continue;
         }
-        let response = tree_row(ui, drag, RowKind::Script, s.name.clone().into());
+        let color = crate::theme::folder_color(s.color.as_deref());
+        let response = tree_row(ui, drag, RowKind::Script(color), s.name.clone().into());
         if drag {
             drag_item(ui, &response, &s.path, &s.name);
         }
@@ -720,17 +744,37 @@ fn script_folder_ui(
         }
         response.context_menu(|ui| {
             crate::theme::compact_menu(ui);
-            let mut item = |ui: &mut egui::Ui, text: &str, action: ScriptAction| {
-                if ui.button(text).clicked() {
-                    picked.push(action);
+            menu_item(ui, picked, "Run", ScriptAction::Run(s.path.clone()));
+            menu_item(
+                ui,
+                picked,
+                "Edit and test",
+                ScriptAction::Edit(s.path.clone()),
+            );
+            menu_item(
+                ui,
+                picked,
+                "Duplicate",
+                ScriptAction::Duplicate(s.path.clone()),
+            );
+            ui.menu_button("Color", |ui| {
+                if let Some(color) = crate::theme::color_swatches(ui, s.color.as_deref()) {
+                    picked.push(ScriptAction::Color(s.path.clone(), color));
                     ui.close();
                 }
-            };
-            item(ui, "Run", ScriptAction::Run(s.path.clone()));
-            item(ui, "Edit and test", ScriptAction::Edit(s.path.clone()));
-            item(ui, "Duplicate", ScriptAction::Duplicate(s.path.clone()));
+            })
+            .response
+            .on_hover_text("The colour of its icon");
             ui.separator();
-            item(ui, "Delete", ScriptAction::Delete(s.path.clone()));
+            menu_item(ui, picked, "Delete", ScriptAction::Delete(s.path.clone()));
         });
+    }
+}
+
+/// An entry of a right-click menu that picks `action`.
+fn menu_item(ui: &mut egui::Ui, picked: &mut Vec<ScriptAction>, text: &str, action: ScriptAction) {
+    if ui.button(text).clicked() {
+        picked.push(action);
+        ui.close();
     }
 }

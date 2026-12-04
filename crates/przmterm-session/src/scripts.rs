@@ -7,9 +7,16 @@
 //!
 //! Buttons and logon scripts name a script by its path under the scripts
 //! folder (its *reference*), such as `Nokia/ont-status.rhai`.
+//!
+//! Colours of scripts and folders are kept in [`COLORS_FILE`] in the
+//! scripts folder, by reference (a folder's ends with `/`), so the scripts
+//! stay plain Rhai.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 
 use crate::{SCRIPTS_DIR, SessionError, validate_name};
 
@@ -26,6 +33,8 @@ pub struct ScriptFolder {
     pub dir: PathBuf,
     /// Folder names from the scripts folder to this one.
     pub trail: Vec<String>,
+    /// Its colour (`#rrggbb`), if it has one.
+    pub color: Option<String>,
     /// By name, ignoring case.
     pub folders: Vec<ScriptFolder>,
     /// By name, ignoring case.
@@ -41,6 +50,8 @@ pub struct ScriptFile {
     /// How buttons and sessions name it: its path under the scripts folder,
     /// with `/` between folders.
     pub reference: String,
+    /// Its colour (`#rrggbb`), if it has one: its icon's.
+    pub color: Option<String>,
 }
 
 impl ScriptFolder {
@@ -71,13 +82,20 @@ pub fn scripts_dir(config_dir: &Path) -> PathBuf {
 /// no scripts folder yet. Hidden files and folders are left out.
 pub fn script_tree(config_dir: &Path) -> ScriptFolder {
     let root = scripts_dir(config_dir);
-    read_folder(&root, &root, Vec::new())
+    let colors = read_colors(&root);
+    read_folder(&root, &root, Vec::new(), &colors)
 }
 
-fn read_folder(root: &Path, dir: &Path, trail: Vec<String>) -> ScriptFolder {
+fn read_folder(
+    root: &Path,
+    dir: &Path,
+    trail: Vec<String>,
+    colors: &BTreeMap<String, String>,
+) -> ScriptFolder {
     let mut folder = ScriptFolder {
         name: trail.last().cloned().unwrap_or_default(),
         dir: dir.to_path_buf(),
+        color: colors.get(&folder_reference(&trail)).cloned(),
         trail: trail.clone(),
         ..ScriptFolder::default()
     };
@@ -93,15 +111,17 @@ fn read_folder(root: &Path, dir: &Path, trail: Vec<String>) -> ScriptFolder {
         if path.is_dir() {
             let mut below = trail.clone();
             below.push(name);
-            folder.folders.push(read_folder(root, &path, below));
+            folder.folders.push(read_folder(root, &path, below, colors));
         } else if path.extension().is_some_and(|e| e == EXTENSION) {
             let stem = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let reference = reference_of(root, &path);
             folder.scripts.push(ScriptFile {
                 name: stem,
-                reference: reference_of(root, &path),
+                color: colors.get(&reference).cloned(),
+                reference,
                 path,
             });
         }
@@ -127,6 +147,110 @@ pub fn reference_of(root: &Path, path: &Path) -> String {
             .join("/"),
         Err(_) => path.display().to_string(),
     }
+}
+
+/// The key of a folder in [`COLORS_FILE`]: its trail, ending with `/`.
+fn folder_reference(trail: &[String]) -> String {
+    format!("{}/", trail.join("/"))
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Colors {
+    #[serde(default)]
+    colors: BTreeMap<String, String>,
+}
+
+/// The colours in the scripts folder `root`, by reference.
+fn read_colors(root: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(root.join(COLORS_FILE))
+        .ok()
+        .and_then(|t| toml::from_str::<Colors>(&t).ok())
+        .map(|c| c.colors)
+        .unwrap_or_default()
+}
+
+fn write_colors(root: &Path, colors: BTreeMap<String, String>) -> Result<(), SessionError> {
+    let path = root.join(COLORS_FILE);
+    let io = |source| SessionError::Io {
+        path: path.clone(),
+        source,
+    };
+    if colors.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(e)),
+            _ => Ok(()),
+        };
+    }
+    fs::create_dir_all(root).map_err(io)?;
+    let text = toml::to_string(&Colors { colors }).unwrap_or_default();
+    fs::write(&path, text).map_err(io)
+}
+
+/// Gives the script or folder at `path` (under the scripts folder `root`)
+/// a colour, or none.
+pub fn set_color(root: &Path, path: &Path, color: Option<&str>) -> Result<(), SessionError> {
+    let key = key_of(root, path);
+    let mut colors = read_colors(root);
+    match color {
+        Some(c) => colors.insert(key, c.to_string()),
+        None => colors.remove(&key),
+    };
+    write_colors(root, colors)
+}
+
+fn key_of(root: &Path, path: &Path) -> String {
+    let reference = reference_of(root, path);
+    if path.is_dir() {
+        format!("{reference}/")
+    } else {
+        reference
+    }
+}
+
+/// The colours follow a script or folder moved or renamed from `old` to
+/// `new` (both under `root`); `new` must exist already.
+pub fn colors_moved(root: &Path, old: &Path, new: &Path) -> Result<(), SessionError> {
+    let folder = new.is_dir();
+    let old_key = if folder {
+        format!("{}/", reference_of(root, old))
+    } else {
+        reference_of(root, old)
+    };
+    let new_key = key_of(root, new);
+    let colors = read_colors(root);
+    let moved: BTreeMap<String, String> = colors
+        .iter()
+        .map(|(k, v)| {
+            let k = match k.strip_prefix(&old_key) {
+                Some(rest) if folder || rest.is_empty() => format!("{new_key}{rest}"),
+                _ => k.clone(),
+            };
+            (k, v.clone())
+        })
+        .collect();
+    if moved != colors {
+        write_colors(root, moved)?;
+    }
+    Ok(())
+}
+
+/// Forgets the colours of a script or folder deleted at `path`.
+pub fn colors_deleted(root: &Path, path: &Path, folder: bool) -> Result<(), SessionError> {
+    let key = if folder {
+        format!("{}/", reference_of(root, path))
+    } else {
+        reference_of(root, path)
+    };
+    let colors = read_colors(root);
+    let kept: BTreeMap<String, String> = colors
+        .iter()
+        .filter(|(k, _)| !(**k == key || folder && k.starts_with(&key)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if kept != colors {
+        write_colors(root, kept)?;
+    }
+    Ok(())
 }
 
 /// Whether two references name the same script: `\` and `/` alike, and
@@ -273,5 +397,43 @@ mod tests {
             names(&script_tree(tmp.path())),
             ["other.rhai", "Cisco/other.rhai"]
         );
+    }
+
+    #[test]
+    fn colours_follow_their_scripts_and_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = scripts_dir(tmp.path());
+        let a = write_script(&root.join("Nokia"), "ont", "", None).unwrap();
+        let b = write_script(&root, "show", "", None).unwrap();
+        set_color(&root, &a, Some("#e8a33d")).unwrap();
+        set_color(&root, &root.join("Nokia"), Some("#0f766e")).unwrap();
+        set_color(&root, &b, Some("#b91c1c")).unwrap();
+        let tree = script_tree(tmp.path());
+        assert_eq!(tree.folders[0].color.as_deref(), Some("#0f766e"));
+        assert_eq!(tree.folders[0].scripts[0].color.as_deref(), Some("#e8a33d"));
+        // The folder is renamed: its colour and its script's follow.
+        let renamed = crate::rename_folder(&root.join("Nokia"), "OLT").unwrap();
+        colors_moved(&root, &root.join("Nokia"), &renamed).unwrap();
+        let tree = script_tree(tmp.path());
+        assert_eq!(tree.folders[0].name, "OLT");
+        assert_eq!(tree.folders[0].color.as_deref(), Some("#0f766e"));
+        assert_eq!(tree.folders[0].scripts[0].color.as_deref(), Some("#e8a33d"));
+        // A script moved; one deleted; colours taken off.
+        let moved = move_script(&b, &renamed).unwrap();
+        colors_moved(&root, &b, &moved).unwrap();
+        let tree = script_tree(tmp.path());
+        assert_eq!(
+            tree.folders[0]
+                .scripts
+                .iter()
+                .map(|s| s.color.clone())
+                .collect::<Vec<_>>(),
+            [Some("#e8a33d".to_string()), Some("#b91c1c".to_string())]
+        );
+        delete_script(&moved).unwrap();
+        colors_deleted(&root, &moved, false).unwrap();
+        set_color(&root, &renamed.join("ont.rhai"), None).unwrap();
+        set_color(&root, &renamed, None).unwrap();
+        assert!(!root.join(COLORS_FILE).exists());
     }
 }

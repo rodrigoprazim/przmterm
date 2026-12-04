@@ -719,7 +719,8 @@ connects. **■ Stop** in the status bar stops it.
 The **Scripts** tab lists the scripts folder as the session list does: open
 and close folders, *Find a script*, **+** for a new script or folder, the
 lock to drag scripts and folders between folders, and right-click for the
-rest. Pointing at a script shows ▶ (run it in the tab in front), the pencil
+rest: *Color* gives a script's icon a colour, or a folder its colour, as in
+the session list (kept in `scripts/.colors.toml`). Pointing at a script shows ▶ (run it in the tab in front), the pencil
 (edit) and the bin. Moving or renaming a script updates the buttons that run
 it; sessions that run it as their logon script are named, to change by hand.
 

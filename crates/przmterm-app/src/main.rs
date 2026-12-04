@@ -6643,6 +6643,7 @@ impl PrzmApp {
             let mut done: Option<String> = None;
             // A script folder renamed: from where to where.
             let mut renamed: Option<(PathBuf, PathBuf)> = None;
+            let scripts_root = self.scripts.dir.clone();
             egui::Window::new(dialog.title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
@@ -6654,7 +6655,7 @@ impl PrzmApp {
                         editor::name_field(ui, &mut dialog.value, "Folder name", f32::INFINITY);
                     edit.request_focus();
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                    if !dialog.rename && !dialog.scripts {
+                    if !dialog.rename {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.label("Color");
@@ -6674,14 +6675,24 @@ impl PrzmApp {
                                 let result = if dialog.rename {
                                     przmterm_session::rename_folder(&dialog.dir, &dialog.value)
                                 } else {
+                                    let scripts_root = dialog.scripts.then_some(&scripts_root);
                                     przmterm_session::create_folder(&dialog.dir, &dialog.value)
                                         .and_then(|dir| {
-                                            match &dialog.color {
-                                                Some(color) => przmterm_session::set_folder_color(
-                                                    &dir,
-                                                    Some(color),
-                                                ),
-                                                None => Ok(()),
+                                            match (&dialog.color, scripts_root) {
+                                                (Some(color), Some(root)) => {
+                                                    przmterm_session::scripts::set_color(
+                                                        root,
+                                                        &dir,
+                                                        Some(color),
+                                                    )
+                                                }
+                                                (Some(color), None) => {
+                                                    przmterm_session::set_folder_color(
+                                                        &dir,
+                                                        Some(color),
+                                                    )
+                                                }
+                                                (None, _) => Ok(()),
                                             }
                                             .map(|()| dir)
                                         })
@@ -7229,8 +7240,8 @@ enum RowKind {
         protocol: przmterm_core::Protocol,
         open: bool,
     },
-    /// A script.
-    Script,
+    /// A script, its icon in its colour if it has one.
+    Script(Option<egui::Color32>),
 }
 
 /// A row of the session list.
@@ -7298,11 +7309,11 @@ fn tree_row(
             RowKind::Folder(Some(_)) => {
                 icons::draw(painter, icons::Icon::Folder, icon_rect(x), color)
             }
-            RowKind::Script => icons::draw(
+            RowKind::Script(color) => icons::draw(
                 painter,
                 icons::Icon::Script,
                 icon_rect(x),
-                ui.visuals().weak_text_color(),
+                color.unwrap_or_else(|| ui.visuals().weak_text_color()),
             ),
             RowKind::Session { protocol, open } => {
                 let icon_color = if open {
