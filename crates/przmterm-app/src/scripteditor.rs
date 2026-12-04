@@ -435,21 +435,24 @@ impl ScriptEditor {
             error_line,
         );
         ui.add_space(SPACE_4);
-        match &self.problem {
-            None => {
-                ui.colored_label(p().success, "✓ No errors");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_4;
+            match &self.problem {
+                None => {
+                    icon_label(ui, crate::icons::Icon::Check, p().success);
+                    ui.colored_label(p().success, "No errors");
+                }
+                Some(problem) => {
+                    let at = problem
+                        .line
+                        .map(|l| format!("Line {l}: "))
+                        .unwrap_or_default();
+                    let red = ui.visuals().error_fg_color;
+                    icon_label(ui, crate::icons::Icon::Warning, red);
+                    ui.colored_label(red, format!("{at}{}", problem.message));
+                }
             }
-            Some(problem) => {
-                let at = problem
-                    .line
-                    .map(|l| format!("Line {l}: "))
-                    .unwrap_or_default();
-                ui.colored_label(
-                    ui.visuals().error_fg_color,
-                    format!("{at}{}", problem.message),
-                );
-            }
-        }
+        });
     }
 
     /// The test: which session it plays, its questions and its result.
@@ -632,7 +635,8 @@ impl ScriptEditor {
                     .font(crate::theme::caption_font())
                     .color(color)
             };
-            ui.label(small("⏎ Enter", p().primary_text));
+            icon_label(ui, crate::icons::Icon::Enter, p().primary_text);
+            ui.label(small("Enter", p().primary_text));
             ui.label(small("· italic: waits and reads", p().text_secondary).italics());
             ui.label(small("· log lines", log_color(ui)));
         });
@@ -684,6 +688,12 @@ fn typed_text(lines: &[Line]) -> String {
         .join("\n")
 }
 
+/// A Lucide icon as a label, in `color`.
+fn icon_label(ui: &mut egui::Ui, icon: crate::icons::Icon, color: egui::Color32) {
+    let (glyph, font) = crate::icons::text(icon, 13.0);
+    ui.label(egui::RichText::new(glyph).font(font).color(color));
+}
+
 fn log_color(ui: &egui::Ui) -> egui::Color32 {
     if ui.visuals().dark_mode {
         egui::Color32::from_rgb(0x67, 0xe8, 0xf9)
@@ -704,10 +714,11 @@ fn result_lines(ui: &mut egui::Ui, lines: &[Line], done: bool, asked: &[Asked]) 
                     egui::TextFormat::simple(mono.clone(), p().text_primary),
                 );
                 if *ended {
+                    let (glyph, font) = crate::icons::text(crate::icons::Icon::Enter, 12.0);
                     job.append(
-                        " ⏎",
-                        0.0,
-                        egui::TextFormat::simple(mono.clone(), p().primary_text),
+                        &glyph,
+                        6.0,
+                        egui::TextFormat::simple(font, p().primary_text),
                     );
                 }
                 ui.label(job);

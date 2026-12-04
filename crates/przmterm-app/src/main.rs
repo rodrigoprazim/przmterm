@@ -2998,7 +2998,7 @@ impl PrzmApp {
                             .inner;
                         if ticked && let Some(rect) = shown.rect(mark) {
                             let color = ui.style().interact(&shown.response).text_color();
-                            paint_tick(ui.painter(), rect, color);
+                            icons::draw(ui.painter(), icons::Icon::Check, rect, color);
                         }
                         shown.response.clicked()
                     } else {
@@ -5657,7 +5657,7 @@ impl PrzmApp {
                 ui.label("Choose what goes in the backup:");
                 ui.add_space(4.0);
                 for (part, on) in choice.iter_mut() {
-                    ui.checkbox(on, part.label()).on_hover_text(part.about());
+                    theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
                 }
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
@@ -6052,7 +6052,7 @@ impl PrzmApp {
                             } else {
                                 format!("{n} files")
                             };
-                            ui.checkbox(on, format!("{} ({files})", part.label()))
+                            theme::checkbox(ui, on, format!("{} ({files})", part.label()))
                                 .on_hover_text(part.about());
                         }
                         ui.add_space(4.0);
@@ -7294,9 +7294,16 @@ fn tree_row(
     };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
     if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, false);
+        // Lit while the pointer is anywhere on the row, its buttons too (a
+        // script's run, edit and delete): name and all, without flickering.
+        let lit = response.hovered() || response.dragged() || ui.rect_contains_pointer(rect);
+        let visuals = if lit {
+            ui.visuals().widgets.hovered
+        } else {
+            ui.style().interact_selectable(&response, false)
+        };
         let painter = ui.painter();
-        if response.hovered() || response.dragged() {
+        if lit {
             painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
         }
         let color = match kind {
@@ -8266,15 +8273,6 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
             }
         }
     }
-}
-
-/// A tick (a menu entry that is on), in `rect`.
-fn paint_tick(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
-    let at = |x: f32, y: f32| rect.min + egui::vec2(x * rect.width(), y * rect.height());
-    painter.add(egui::Shape::line(
-        vec![at(0.15, 0.55), at(0.42, 0.8), at(0.88, 0.22)],
-        egui::Stroke::new(1.6, color),
-    ));
 }
 
 #[cfg(test)]

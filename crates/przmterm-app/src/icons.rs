@@ -107,6 +107,10 @@ pub enum Icon {
     Script,
     /// Runs something (a script).
     Run,
+    /// Ticked; no errors.
+    Check,
+    /// The Enter key.
+    Enter,
 }
 
 impl Icon {
@@ -159,6 +163,8 @@ impl Icon {
             Icon::ChevronRight => 0xE06F,
             Icon::Script => 0xE0C3,
             Icon::Run => 0xE13C,
+            Icon::Check => 0xE06C,
+            Icon::Enter => 0xE0A1,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -174,7 +180,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 46] = [
+    const ALL: [Icon; 48] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -221,6 +227,8 @@ impl Icon {
         Icon::ChevronRight,
         Icon::Script,
         Icon::Run,
+        Icon::Check,
+        Icon::Enter,
     ];
 }
 
@@ -269,6 +277,14 @@ pub fn tinted_button(ui: &mut egui::Ui, icon: Icon, color: Color32) -> egui::Res
     }
     crate::widgets::focus_ring_with(ui, &response, crate::theme::RADIUS_MARK);
     response
+}
+
+/// `icon` as text of `size` points, to put in a label or a line of text.
+pub fn text(icon: Icon, size: f32) -> (String, FontId) {
+    (
+        icon.glyph().to_string(),
+        FontId::new(size, FontFamily::Name(FAMILY.into())),
+    )
 }
 
 /// Draws `icon` centred in `rect` in `color`, about 12 points big

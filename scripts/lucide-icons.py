@@ -62,6 +62,8 @@ ICONS = [
     "chevron-right",
     "file-code",
     "play",
+    "check",
+    "corner-down-left",
 ]
 
 
