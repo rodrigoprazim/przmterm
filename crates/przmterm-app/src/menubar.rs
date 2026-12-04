@@ -51,6 +51,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
         "View",
         &[
             Check("toggle_sessions", "Session List"),
+            Check("toggle_scripts", "Script List"),
             Check("toggle_buttons", "Button Bar"),
             Check("toggle_keywords", "Keyword Colors"),
             Separator,

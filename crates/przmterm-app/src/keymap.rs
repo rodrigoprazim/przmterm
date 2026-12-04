@@ -17,7 +17,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 31] = [
+pub const COMMANDS: [Command; 32] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -97,6 +97,11 @@ pub const COMMANDS: [Command; 31] = [
         id: "toggle_sessions",
         label: "Hide / show the session list",
         default: Some("Cmd+Shift+S"),
+    },
+    Command {
+        id: "toggle_scripts",
+        label: "Hide / show the script list",
+        default: None,
     },
     Command {
         id: "zoom_in",

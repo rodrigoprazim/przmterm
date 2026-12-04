@@ -391,6 +391,7 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `send_break` | Send BREAK | `Cmd+Shift+B` |
 | `reset_terminal` | Reset terminal: the active pane's terminal modes back to their defaults, text kept | — |
 | `toggle_sessions` | Hide / show the session list | `Cmd+Shift+S` |
+| `toggle_scripts` | Hide / show the script list | — |
 | `zoom_in` | Zoom in: the active pane's font a point bigger, not saved (`Equals` also takes `+`) | `Cmd+Equals` |
 | `zoom_out` | Zoom out: a point smaller | `Cmd+Minus` |
 | `zoom_reset` | Reset the zoom: back to the pane's own size | `Cmd+0` |

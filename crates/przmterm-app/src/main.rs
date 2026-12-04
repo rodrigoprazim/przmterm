@@ -910,7 +910,12 @@ enum Action {
     CloneTab(usize),
     SessionOptions(usize),
     FontTab(usize),
+    /// Pins the side panel on the sessions, or hides it when it shows them.
     ToggleSessions,
+    /// The same for the scripts.
+    ToggleScripts,
+    /// Pins or unpins the side panel, on the page it shows.
+    TogglePin,
     /// The font of the active pane, by points (not saved).
     Zoom(f32),
     ZoomReset,
@@ -2071,7 +2076,12 @@ impl PrzmApp {
     fn menu_checked(&self, id: &str) -> bool {
         let tab = self.tab();
         match id {
-            "toggle_sessions" => !self.sessions_hidden,
+            "toggle_sessions" => {
+                !self.sessions_hidden && self.prefs.session_list.page == SidePage::Sessions
+            }
+            "toggle_scripts" => {
+                !self.sessions_hidden && self.prefs.session_list.page == SidePage::Scripts
+            }
             "toggle_buttons" => self.buttons.visible,
             "toggle_keywords" => {
                 tab.panes.iter().any(|p| p.view.highlighter.is_some())
@@ -2300,6 +2310,27 @@ impl PrzmApp {
     /// The session list: its header (pin, reload, lock, settings, +), the
     /// search and the tree. `pinned`: shown as a panel; otherwise it is the
     /// list opened over the terminal from the folded strip.
+    /// Pins or unpins the side panel. With a page: shows that page pinned,
+    /// or unpins it when it is already shown pinned.
+    fn toggle_side(&mut self, page: Option<SidePage>) {
+        let shown = !self.sessions_hidden;
+        let pin = match page {
+            Some(p) if shown && self.prefs.session_list.page == p => false,
+            Some(p) => {
+                self.prefs.session_list.page = p;
+                true
+            }
+            None => !shown,
+        };
+        if pin != shown {
+            self.sessions_hidden = !pin;
+            self.sessions_pinnings += 1;
+        }
+        // Kept for the next start.
+        self.prefs.session_list.pinned = pin;
+        self.save_prefs();
+    }
+
     /// The side panel's pin: lit while pinned; unpinned, the panel hides to
     /// the rail and opens while the pointer is on it.
     fn pin_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
@@ -2309,10 +2340,10 @@ impl PrzmApp {
             "Keep the panel open"
         };
         if icons::button(ui, icons::Icon::Pin, pinned)
-            .on_hover_text(format!("{pin_hint}{}", self.keys_hint("toggle_sessions")))
+            .on_hover_text(pin_hint)
             .clicked()
         {
-            actions.push(Action::ToggleSessions);
+            actions.push(Action::TogglePin);
         }
     }
 
@@ -2658,7 +2689,10 @@ impl PrzmApp {
     /// the terminal. Returns the rail's rectangle.
     fn side_rail(&mut self, ui: &mut egui::Ui) -> egui::Rect {
         let pinned = !self.sessions_hidden;
-        let hint = self.keys_hint("toggle_sessions");
+        let hints = [
+            self.keys_hint("toggle_sessions"),
+            self.keys_hint("toggle_scripts"),
+        ];
         let shown = egui::Panel::left("side-rail")
             .frame(theme::sidebar(ui.style()).inner_margin(0))
             .resizable(false)
@@ -2669,10 +2703,12 @@ impl PrzmApp {
                 let pal = theme::p();
                 // The tabs one under the other, touching.
                 let mut top = rect.top();
-                for (page, label) in [
+                let tabs = [
                     (SidePage::Sessions, "Sessions"),
                     (SidePage::Scripts, "Scripts"),
-                ] {
+                ];
+                for (i, (page, label)) in tabs.into_iter().enumerate() {
+                    let hint = &hints[i];
                     let galley = ui.painter().layout_no_wrap(
                         label.into(),
                         theme::caption_font(),
@@ -2726,6 +2762,12 @@ impl PrzmApp {
                         egui::epaint::TextShape::new(at, galley, color)
                             .with_angle(-std::f32::consts::FRAC_PI_2),
                     );
+                    // A line under each tab parts them.
+                    ui.painter().hline(
+                        tab.x_range(),
+                        tab.bottom() - 0.5,
+                        egui::Stroke::new(1.0, pal.border_subtle),
+                    );
                     let response = response.on_hover_text(if pinned {
                         format!("{label}{hint}")
                     } else {
@@ -2752,9 +2794,6 @@ impl PrzmApp {
         let ctx = ui.ctx().clone();
         let pointer = ctx.pointer_latest_pos();
         let now = ctx.input(|i| i.time);
-        if pointer.is_some_and(|p| strip.contains(p)) {
-            self.sessions_peek = Some(None);
-        }
         if self.sessions_peek.is_none() {
             return;
         }
@@ -3195,13 +3234,9 @@ impl PrzmApp {
                     tab.active = b;
                 }
             }
-            Action::ToggleSessions => {
-                self.sessions_hidden = !self.sessions_hidden;
-                self.sessions_pinnings += 1;
-                // Kept for the next start.
-                self.prefs.session_list.pinned = !self.sessions_hidden;
-                self.save_prefs();
-            }
+            Action::ToggleSessions => self.toggle_side(Some(SidePage::Sessions)),
+            Action::ToggleScripts => self.toggle_side(Some(SidePage::Scripts)),
+            Action::TogglePin => self.toggle_side(None),
             Action::Zoom(points) => self.tab_mut().pane_mut().view.zoom(points),
             Action::ZoomReset => self.tab_mut().pane_mut().view.reset_zoom(),
             Action::Find(text) => self.tab_mut().find.open_with(&text),
@@ -3864,6 +3899,7 @@ impl PrzmApp {
             "send_break" => Action::SendBreak,
             "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
             "toggle_sessions" => Action::ToggleSessions,
+            "toggle_scripts" => Action::ToggleScripts,
             "zoom_in" => Action::Zoom(1.0),
             "zoom_out" => Action::Zoom(-1.0),
             "zoom_reset" => Action::ZoomReset,
