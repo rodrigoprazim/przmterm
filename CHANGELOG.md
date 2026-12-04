@@ -9,6 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Backups and restores by part: *Back Up Settings* and *Restore or import*
+  list the parts (sessions, session defaults, app settings, keyword sets,
+  buttons, scripts, shortcuts, vault, known hosts) to tick.
 - A script manager: the side panel has a **Scripts** tab, below *Sessions*
   on its edge, that lists the scripts folder in folders like the sessions
   (search, new, drag between folders, right-click for more; run, edit and
@@ -30,6 +33,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   show each pinned (or hide it), and the pin pins whichever is shown.
 - The Script Guide's examples and snippets open in the script editor
   (*Open in the Editor*) instead of being saved from the guide.
+
+### Fixed
+
+- A backup left out the app's settings (*Settings*: appearance, mouse,
+  tabs…), and after a restore the app wrote its settings, shortcuts and
+  scripts from before back over the restored ones.
 
 ## [1.0.0-rc.16] - 2026-12-03
 

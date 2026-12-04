@@ -850,11 +850,14 @@ What a script run this way may do is in the
 
 ## Backup, sharing and sync
 
-*File* › *Back Up Settings* (or *Settings* › *General*) writes one `.przm` file with
-everything: global settings, folders, sessions, keyword sets, buttons, known
-hosts and the password vault (still encrypted). *Restore or import* takes it
-back, on this or another machine; files with the same name are replaced, and
-the settings in use are first saved in `<config>/backups/`.
+*File* › *Back Up Settings* (or *Settings* › *General*) writes one `.przm` file
+with the parts you tick, all of them at first: sessions and folders, session
+defaults, the app's settings (appearance, mouse, tabs, the side panel…),
+keyword sets, the button bar, scripts, keyboard shortcuts, the password vault
+(still encrypted) and known hosts. *Restore or import* takes it back, on this
+or another machine, with the parts it holds ticked: untick what should stay
+as it is here. Files with the same name are replaced, and all the settings in
+use are first saved in `<config>/backups/`.
 
 To share sessions, right-click a folder or session › *Export folder* or
 *Export session*. Whoever gets the file picks *Restore or import* and the

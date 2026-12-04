@@ -15,6 +15,8 @@ use crate::{SCRIPTS_DIR, SessionError, validate_name};
 
 /// File extension of scripts.
 pub const EXTENSION: &str = "rhai";
+/// The colours of scripts and their folders, in the scripts folder.
+pub const COLORS_FILE: &str = ".colors.toml";
 
 /// A folder of scripts, and the folders in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

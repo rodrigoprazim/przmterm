@@ -1,9 +1,11 @@
 //! Backups and exports: configuration files packed into one `.przm` file
 //! (TOML), to restore on this or another machine or to hand to someone.
 //!
-//! * A **backup** holds the whole configuration: global defaults, folders,
-//!   sessions, keyword sets, buttons and `known_hosts`. Restoring it puts
-//!   every file back, after saving a copy of the current configuration.
+//! * A **backup** holds the configuration, all of it or the [`Part`]s
+//!   chosen: sessions and folders, session defaults, the app's settings,
+//!   keyword sets, buttons, scripts, keyboard shortcuts, the password vault
+//!   and `known_hosts`. Restoring puts back the parts chosen, after saving a
+//!   copy of the whole current configuration.
 //! * An **export** holds chosen folders and sessions. Importing it adds them
 //!   under a new folder of the session tree; nothing is replaced.
 //!
@@ -13,8 +15,12 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::preferences::PREFERENCES_FILE;
 use crate::vault::VAULT_FILE;
-use crate::{DEFAULTS_FILE, KEYWORDS_DIR, KNOWN_HOSTS_FILE, SESSIONS_DIR, buttons::BUTTONS_FILE};
+use crate::{
+    DEFAULTS_FILE, KEYWORDS_DIR, KNOWN_HOSTS_FILE, SCRIPTS_DIR, SESSIONS_DIR,
+    buttons::BUTTONS_FILE, keymap::KEYMAP_FILE,
+};
 
 pub const EXTENSION: &str = "przm";
 /// Copies of the configuration taken before a restore.
@@ -25,6 +31,80 @@ pub const BACKUPS_DIR: &str = "backups";
 pub enum Kind {
     Backup,
     Export,
+}
+
+/// A part of the configuration, backed up and restored or not as chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    Sessions,
+    Defaults,
+    Settings,
+    Keywords,
+    Buttons,
+    Scripts,
+    Shortcuts,
+    Vault,
+    KnownHosts,
+}
+
+impl Part {
+    pub const ALL: [Part; 9] = [
+        Part::Sessions,
+        Part::Defaults,
+        Part::Settings,
+        Part::Keywords,
+        Part::Buttons,
+        Part::Scripts,
+        Part::Shortcuts,
+        Part::Vault,
+        Part::KnownHosts,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Part::Sessions => "Sessions and folders",
+            Part::Defaults => "Session defaults",
+            Part::Settings => "App settings",
+            Part::Keywords => "Keyword sets",
+            Part::Buttons => "Button bar",
+            Part::Scripts => "Scripts",
+            Part::Shortcuts => "Keyboard shortcuts",
+            Part::Vault => "Password vault",
+            Part::KnownHosts => "Known hosts",
+        }
+    }
+
+    /// One line on what it is.
+    pub fn about(self) -> &'static str {
+        match self {
+            Part::Sessions => "Every session and folder, with the folders' settings",
+            Part::Defaults => "What every session inherits (Settings › Session defaults)",
+            Part::Settings => "Appearance, mouse, tabs, updates and the side panel",
+            Part::Keywords => "The words coloured in the terminal",
+            Part::Buttons => "The buttons and their groups",
+            Part::Scripts => "The scripts folder, with its folders and colours",
+            Part::Shortcuts => "Keys changed in Keyboard Shortcuts",
+            Part::Vault => "Encrypted; it opens with the same master password",
+            Part::KnownHosts => "The servers' keys already accepted",
+        }
+    }
+
+    /// The part a file of a backup (its path) belongs to.
+    pub fn of(path: &str) -> Option<Part> {
+        let under = |dir: &str| path.starts_with(&format!("{dir}/"));
+        Some(match path {
+            _ if under(SESSIONS_DIR) => Part::Sessions,
+            _ if under(KEYWORDS_DIR) => Part::Keywords,
+            _ if under(SCRIPTS_DIR) => Part::Scripts,
+            DEFAULTS_FILE => Part::Defaults,
+            PREFERENCES_FILE => Part::Settings,
+            BUTTONS_FILE => Part::Buttons,
+            KEYMAP_FILE => Part::Shortcuts,
+            VAULT_FILE => Part::Vault,
+            KNOWN_HOSTS_FILE => Part::KnownHosts,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +145,22 @@ impl Bundle {
             created: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
             files: Vec::new(),
         }
+    }
+
+    /// The parts a backup holds, each with its number of files, in
+    /// [`Part::ALL`]'s order.
+    pub fn parts(&self) -> Vec<(Part, usize)> {
+        Part::ALL
+            .into_iter()
+            .filter_map(|part| {
+                let n = self
+                    .files
+                    .iter()
+                    .filter(|f| Part::of(&f.path) == Some(part))
+                    .count();
+                (n > 0).then_some((part, n))
+            })
+            .collect()
     }
 
     pub fn summary(&self) -> Summary {
@@ -159,23 +255,41 @@ fn files_with(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
 /// Packs the whole configuration. The password vault goes in as it is on
 /// disk: encrypted, and opened with the same master password.
 pub fn backup(config_dir: &Path) -> Result<Bundle, String> {
+    backup_parts(config_dir, &Part::ALL)
+}
+
+/// Packs the chosen parts of the configuration.
+pub fn backup_parts(config_dir: &Path, parts: &[Part]) -> Result<Bundle, String> {
     let mut bundle = Bundle::new(Kind::Backup);
-    for name in [
-        DEFAULTS_FILE,
-        BUTTONS_FILE,
-        KNOWN_HOSTS_FILE,
-        VAULT_FILE,
-        crate::keymap::KEYMAP_FILE,
-    ] {
-        let path = config_dir.join(name);
-        if path.is_file() {
-            add_file(&mut bundle, config_dir, &path)?;
+    let mut files = Vec::new();
+    for part in parts {
+        match part {
+            Part::Sessions => toml_files(&config_dir.join(SESSIONS_DIR), &mut files),
+            Part::Keywords => toml_files(&config_dir.join(KEYWORDS_DIR), &mut files),
+            Part::Scripts => {
+                let dir = config_dir.join(SCRIPTS_DIR);
+                files_with(&dir, crate::scripts::EXTENSION, &mut files);
+                let colors = dir.join(crate::scripts::COLORS_FILE);
+                if colors.is_file() {
+                    files.push(colors);
+                }
+            }
+            single => {
+                let name = match single {
+                    Part::Defaults => DEFAULTS_FILE,
+                    Part::Settings => PREFERENCES_FILE,
+                    Part::Buttons => BUTTONS_FILE,
+                    Part::Shortcuts => KEYMAP_FILE,
+                    Part::Vault => VAULT_FILE,
+                    _ => KNOWN_HOSTS_FILE,
+                };
+                let path = config_dir.join(name);
+                if path.is_file() {
+                    files.push(path);
+                }
+            }
         }
     }
-    let mut files = Vec::new();
-    toml_files(&config_dir.join(SESSIONS_DIR), &mut files);
-    toml_files(&config_dir.join(KEYWORDS_DIR), &mut files);
-    files_with(&config_dir.join(crate::SCRIPTS_DIR), "rhai", &mut files);
     for file in files {
         add_file(&mut bundle, config_dir, &file)?;
     }
@@ -216,6 +330,15 @@ pub fn read_bundle(path: &Path) -> Result<Bundle, String> {
 /// configuration is written first to `<config>/backups/`; its path is
 /// returned with the number of files restored.
 pub fn restore(config_dir: &Path, bundle: &Bundle) -> Result<(usize, PathBuf), String> {
+    restore_parts(config_dir, bundle, &Part::ALL)
+}
+
+/// Restores the chosen parts of a backup, as [`restore`] does.
+pub fn restore_parts(
+    config_dir: &Path,
+    bundle: &Bundle,
+    parts: &[Part],
+) -> Result<(usize, PathBuf), String> {
     if bundle.kind != Kind::Backup {
         return Err("this file is an export; import it instead".into());
     }
@@ -224,14 +347,19 @@ pub fn restore(config_dir: &Path, bundle: &Bundle) -> Result<(usize, PathBuf), S
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let safety = safety_dir.join(format!("before-restore-{stamp}.{EXTENSION}"));
     write_bundle(&safety, &backup(config_dir)?)?;
-    for f in &bundle.files {
+    let chosen: Vec<&BundleFile> = bundle
+        .files
+        .iter()
+        .filter(|f| Part::of(&f.path).is_some_and(|p| parts.contains(&p)))
+        .collect();
+    for f in &chosen {
         let path = config_dir.join(safe_path(&f.path)?);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::write(&path, &f.content).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    Ok((bundle.files.len(), safety))
+    Ok((chosen.len(), safety))
 }
 
 /// Adds an export's folders and sessions in a new folder `<into>` of the
@@ -294,6 +422,14 @@ mod tests {
         write(dir, "sessions/Lab/sw1.toml", "host = '10.0.1.1'\n");
         write(dir, "keywords/CORES.toml", "[[rule]]\ntext = 'up'\n");
         write(dir, "scripts/login.rhai", "session.send(\"ops\\r\");\n");
+        write(
+            dir,
+            "scripts/.colors.toml",
+            "[colors]\n\"login.rhai\" = \"#0f766e\"\n",
+        );
+        write(dir, "preferences.toml", "look = 'light'\n");
+        write(dir, "keymap.toml", "[[key]]\nkeys = ''\ncommand = 'find'\n");
+        write(dir, "location.toml", "not in backups: this machine's own\n");
         write(dir, "logs/old.log", "not in backups\n");
     }
 
@@ -309,10 +445,15 @@ mod tests {
                 folders: 1,
                 keyword_sets: 1,
                 vault: false,
-                other: 4
+                other: 7
             }
         );
-        assert!(!bundle.files.iter().any(|f| f.path.starts_with("logs")));
+        assert!(
+            !bundle
+                .files
+                .iter()
+                .any(|f| f.path.starts_with("logs") || f.path == "location.toml")
+        );
 
         let file = here.path().join("all.przm");
         write_bundle(&file, &bundle).unwrap();
@@ -322,7 +463,8 @@ mod tests {
         let there = tempfile::tempdir().unwrap();
         write(there.path(), "sessions/core.toml", "host = 'old'\n");
         let (n, safety) = restore(there.path(), &read).unwrap();
-        assert_eq!(n, 8);
+        assert_eq!(n, 11);
+        assert!(there.path().join("preferences.toml").is_file());
         assert!(there.path().join("scripts/login.rhai").is_file());
         assert_eq!(
             std::fs::read_to_string(there.path().join("sessions/core.toml")).unwrap(),
@@ -334,6 +476,36 @@ mod tests {
         let tree = crate::SessionTree::load(there.path());
         assert!(tree.errors.is_empty());
         assert_eq!(tree.root.all_sessions().len(), 2);
+    }
+
+    #[test]
+    fn parts_are_backed_up_and_restored_as_chosen() {
+        let here = tempfile::tempdir().unwrap();
+        sample(here.path());
+        let all = backup(here.path()).unwrap();
+        assert_eq!(
+            all.parts(),
+            [
+                (Part::Sessions, 3),
+                (Part::Defaults, 1),
+                (Part::Settings, 1),
+                (Part::Keywords, 1),
+                (Part::Buttons, 1),
+                (Part::Scripts, 2),
+                (Part::Shortcuts, 1),
+                (Part::KnownHosts, 1),
+            ]
+        );
+        assert!(all.files.iter().all(|f| Part::of(&f.path).is_some()));
+        let some = backup_parts(here.path(), &[Part::Settings, Part::Scripts]).unwrap();
+        assert_eq!(some.parts(), [(Part::Settings, 1), (Part::Scripts, 2)]);
+
+        let there = tempfile::tempdir().unwrap();
+        let (n, _) = restore_parts(there.path(), &all, &[Part::Settings, Part::Buttons]).unwrap();
+        assert_eq!(n, 2);
+        assert!(there.path().join("preferences.toml").is_file());
+        assert!(there.path().join("buttons.toml").is_file());
+        assert!(!there.path().join("sessions").exists());
     }
 
     #[test]

@@ -1089,7 +1089,11 @@ struct PrzmApp {
     script_prompts: std::collections::VecDeque<ScriptPrompt>,
     /// A backup or export being restored or imported, and the folder name
     /// for an import.
-    bundle_dialog: Option<(przmterm_session::bundle::Bundle, String)>,
+    /// A backup or export opened: the folder to import into, and for a
+    /// backup the parts it holds (with their files) and which to restore.
+    bundle_dialog: Option<BundleDialog>,
+    /// Back Up asked: which parts go in.
+    backup_choice: Option<Vec<(przmterm_session::bundle::Part, bool)>>,
     /// The "Settings folder" dialog: the folder being typed.
     folder_dialog: Option<String>,
     /// The quit was confirmed: let the window close.
@@ -1163,6 +1167,14 @@ struct NameDialog {
     /// A folder of scripts (no colour), not of sessions.
     scripts: bool,
 }
+
+/// A backup or export opened, the folder to import it into, and the parts
+/// of a backup (with their number of files) and which to restore.
+type BundleDialog = (
+    przmterm_session::bundle::Bundle,
+    String,
+    Vec<(przmterm_session::bundle::Part, usize, bool)>,
+);
 
 /// What the close confirmation would close.
 #[derive(Clone)]
@@ -1279,6 +1291,7 @@ impl PrzmApp {
             shortcuts,
             keymap_editor: None,
             bundle_dialog: None,
+            backup_choice: None,
             folder_dialog: None,
             quitting: false,
             highlights_dialog: None,
@@ -4289,6 +4302,7 @@ impl PrzmApp {
             || self.transfer_dialog.is_some()
             || self.paste_confirm.is_some()
             || self.bundle_dialog.is_some()
+            || self.backup_choice.is_some()
             || self.folder_dialog.is_some()
             || self.group_send.is_some()
             || self.group_rename.is_some()
@@ -5553,8 +5567,20 @@ impl PrzmApp {
             .count()
     }
 
-    /// Writes a backup of the whole configuration where the user chooses.
+    /// Asks which parts of the configuration go in a backup.
     fn back_up(&mut self) {
+        if self.config_dir.is_some() {
+            self.backup_choice = Some(
+                przmterm_session::bundle::Part::ALL
+                    .into_iter()
+                    .map(|p| (p, true))
+                    .collect(),
+            );
+        }
+    }
+
+    /// Writes a backup of the chosen parts where the user chooses.
+    fn write_backup(&mut self, parts: &[przmterm_session::bundle::Part]) {
         let Some(dir) = self.config_dir.clone() else {
             return;
         };
@@ -5572,13 +5598,85 @@ impl PrzmApp {
             return;
         };
         self.notice = Some(
-            match przmterm_session::bundle::backup(&dir)
+            match przmterm_session::bundle::backup_parts(&dir, parts)
                 .and_then(|b| przmterm_session::bundle::write_bundle(&path, &b).map(|()| b))
             {
                 Ok(b) => format!("Backed up {} file(s).", b.files.len()),
                 Err(e) => format!("Backup failed: {e}"),
             },
         );
+    }
+
+    /// Reads the configuration again after a restore: what is in memory
+    /// would otherwise be written back over what was restored.
+    fn reload_config(&mut self, dir: &std::path::Path) {
+        self.reload_sessions();
+        self.reload_scripts();
+        self.buttons = buttonbar::ButtonBarUi::load(Some(dir));
+        self.shortcuts = keymap::Shortcuts::load(Some(dir));
+        self.prefs = przmterm_session::preferences::Preferences::load(dir);
+        self.sessions_hidden = !self.prefs.session_list.pinned;
+        self.sessions_width = (self.prefs.session_list.width as f32).max(SESSIONS_NARROWEST);
+        self.sessions_pinnings += 1;
+        diagnostics::set_detailed(self.prefs.debug_log);
+        // The vault file may have been replaced.
+        self.vault.lock();
+    }
+
+    /// Which parts go in a backup, before choosing where it goes.
+    fn backup_choice_ui(&mut self, ctx: &egui::Context, center: egui::Pos2, escape: bool) {
+        let Some(choice) = &mut self.backup_choice else {
+            return;
+        };
+        let mut answer = None;
+        let shown = egui::Window::new("Back up")
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(center)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label("Choose what goes in the backup:");
+                ui.add_space(4.0);
+                for (part, on) in choice.iter_mut() {
+                    ui.checkbox(on, part.label()).on_hover_text(part.about());
+                }
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    if ui.small_button("All").clicked() {
+                        choice.iter_mut().for_each(|c| c.1 = true);
+                    }
+                    if ui.small_button("None").clicked() {
+                        choice.iter_mut().for_each(|c| c.1 = false);
+                    }
+                });
+                ui.add_space(4.0);
+                ui.weak("Passwords saved in the system keychain are never in it.");
+                ui.add_space(8.0);
+                let any = choice.iter().any(|c| c.1);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled_ui(any, |ui| crate::widgets::primary_button(ui, "Back Up"))
+                            .inner
+                            .clicked()
+                        {
+                            answer = Some(true);
+                        }
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
+                            answer = Some(false);
+                        }
+                    });
+                });
+            });
+        crate::widgets::keep_focus_in(ctx, shown.as_ref());
+        if let Some(go) = answer {
+            let choice = self.backup_choice.take().unwrap_or_default();
+            if go {
+                let parts: Vec<_> = choice.iter().filter(|c| c.1).map(|c| c.0).collect();
+                self.write_backup(&parts);
+            }
+        }
     }
 
     /// Exports a session or folder to a file to share.
@@ -5622,7 +5720,12 @@ impl PrzmApp {
                     .unwrap_or_else(|| "Imported".into());
                 let mut folder = format!("Imported {folder}");
                 przmterm_session::strip_forbidden(&mut folder);
-                self.bundle_dialog = Some((bundle, folder));
+                let parts = bundle
+                    .parts()
+                    .into_iter()
+                    .map(|(p, n)| (p, n, true))
+                    .collect();
+                self.bundle_dialog = Some((bundle, folder, parts));
             }
             Err(e) => self.notice = Some(format!("Cannot open the file: {e}")),
         }
@@ -5885,7 +5988,8 @@ impl PrzmApp {
                 self.tab_rename = None;
             }
         }
-        if let Some((bundle, folder)) = &mut self.bundle_dialog {
+        self.backup_choice_ui(ctx, center, escape);
+        if let Some((bundle, folder, parts)) = &mut self.bundle_dialog {
             use przmterm_session::bundle::Kind;
             let summary = bundle.summary();
             let mut answer = None; // Some(true) go, Some(false) cancel
@@ -5922,10 +6026,22 @@ impl PrzmApp {
                 ));
                 match bundle.kind {
                     Kind::Backup => {
+                        ui.add_space(6.0);
+                        ui.label("Restore:");
+                        for (part, n, on) in parts.iter_mut() {
+                            let files = if *n == 1 {
+                                "1 file".to_string()
+                            } else {
+                                format!("{n} files")
+                            };
+                            ui.checkbox(on, format!("{} ({files})", part.label()))
+                                .on_hover_text(part.about());
+                        }
+                        ui.add_space(4.0);
                         ui.colored_label(
                             ui.visuals().warn_fg_color,
-                            "Files with the same name are replaced. Your current settings \
-                             are saved first.",
+                            "What is restored replaces the same files here. Your current \
+                             settings, all of them, are saved first.",
                         );
                     }
                     Kind::Export => {
@@ -5942,8 +6058,13 @@ impl PrzmApp {
                         Kind::Backup => "Restore",
                         Kind::Export => "Import",
                     };
+                    let any = bundle.kind == Kind::Export || parts.iter().any(|p| p.2);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(go).clicked() {
+                        if ui
+                            .add_enabled_ui(any, |ui| crate::widgets::primary_button(ui, go))
+                            .inner
+                            .clicked()
+                        {
                             answer = Some(true);
                         }
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
@@ -5953,24 +6074,24 @@ impl PrzmApp {
                 });
             });
             if let Some(go) = answer {
-                let (bundle, folder) = self.bundle_dialog.take().expect("dialog open");
+                let (bundle, folder, parts) = self.bundle_dialog.take().expect("dialog open");
                 if go && let Some(dir) = self.config_dir.clone() {
+                    let chosen: Vec<przmterm_session::bundle::Part> =
+                        parts.iter().filter(|p| p.2).map(|p| p.0).collect();
                     let result = match bundle.kind {
-                        Kind::Backup => {
-                            przmterm_session::bundle::restore(&dir, &bundle).map(|(n, _)| {
-                                format!("Restored {n} file(s); the previous settings were kept.")
-                            })
-                        }
+                        Kind::Backup => przmterm_session::bundle::restore_parts(
+                            &dir, &bundle, &chosen,
+                        )
+                        .map(|(n, _)| {
+                            format!("Restored {n} file(s); the previous settings were kept.")
+                        }),
                         Kind::Export => przmterm_session::bundle::import(&dir, &bundle, &folder)
                             .map(|(n, used)| {
                                 format!("Imported {n} file(s) into the folder {used}.")
                             }),
                     };
                     self.notice = Some(result.unwrap_or_else(|e| format!("Failed: {e}")));
-                    self.reload_sessions();
-                    self.buttons = buttonbar::ButtonBarUi::load(Some(&dir));
-                    // The vault file may have been replaced.
-                    self.vault.lock();
+                    self.reload_config(&dir);
                 }
             }
         }
