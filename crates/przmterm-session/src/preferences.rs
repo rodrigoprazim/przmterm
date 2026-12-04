@@ -92,6 +92,30 @@ pub struct SessionList {
     pub width: u32,
     /// What it shows: the sessions or the scripts.
     pub page: SidePage,
+    /// The Sessions tab is on its edge (*View › Session List*).
+    pub sessions_tab: bool,
+    /// The Scripts tab is on its edge (*View › Script List*).
+    pub scripts_tab: bool,
+}
+
+impl SessionList {
+    /// Whether the tab of `page` is on the edge.
+    pub fn has_tab(&self, page: SidePage) -> bool {
+        match page {
+            SidePage::Sessions => self.sessions_tab,
+            SidePage::Scripts => self.scripts_tab,
+        }
+    }
+
+    /// What the panel shows: its page, or the other one when that page's
+    /// tab is off; none when both are.
+    pub fn shown(&self) -> Option<SidePage> {
+        let other = match self.page {
+            SidePage::Sessions => SidePage::Scripts,
+            SidePage::Scripts => SidePage::Sessions,
+        };
+        [self.page, other].into_iter().find(|p| self.has_tab(*p))
+    }
 }
 
 /// What the side panel shows.
@@ -109,6 +133,8 @@ impl Default for SessionList {
             pinned: true,
             width: 220,
             page: SidePage::Sessions,
+            sessions_tab: true,
+            scripts_tab: true,
         }
     }
 }
@@ -338,12 +364,24 @@ mod tests {
         let old: Preferences = toml::from_str("look = \"light\"\n").unwrap();
         assert!(old.session_list.pinned);
         assert_eq!(old.session_list.width, 220);
+        assert!(old.session_list.sessions_tab && old.session_list.scripts_tab);
+        // The page shown falls back to the tab that is on, or none.
+        let mut list = SessionList {
+            page: SidePage::Scripts,
+            scripts_tab: false,
+            ..SessionList::default()
+        };
+        assert_eq!(list.shown(), Some(SidePage::Sessions));
+        list.sessions_tab = false;
+        assert_eq!(list.shown(), None);
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Preferences {
             session_list: SessionList {
                 pinned: false,
                 width: 310,
                 page: SidePage::Scripts,
+                sessions_tab: true,
+                scripts_tab: false,
             },
             ..Preferences::default()
         };

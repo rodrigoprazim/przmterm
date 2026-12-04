@@ -31,7 +31,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The side panel's edge has a tab for the sessions and one for the scripts,
   pinned or not, each opening when the pointer is on it; it shows the one
   chosen, kept for the next start. *View › Session List* and *Script List*
-  show each pinned (or hide it), and the pin pins whichever is shown.
+  take a tab off the edge or put it back, as *Button Bar* does the button
+  bar; the pin pins the panel on whichever is shown.
 - The Script Guide's examples and snippets open in the script editor
   (*Open in the Editor*) instead of being saved from the guide.
 

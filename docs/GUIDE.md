@@ -26,12 +26,15 @@ How to use PrzmTerm, task by task. Two references go with it: the
 ## First steps
 
 The window has the **menus** and **Quick connect** at the top, the
-**session list** on the left, the **tabs** on the right and the **status
-bar** at the bottom. The pin above the session list (lit while pinned)
-lets it hide: it folds to a narrow *Sessions* strip at the edge, opens over
-the terminal while the pointer is on the strip, and folds again a moment
-after the pointer leaves (the terminal keeps its size); its pin, or *View ›
-Session List*, pins it again. Drag its right edge, pinned or open over the
+**side panel** on the left, the **tabs** on the right and the **status
+bar** at the bottom. The side panel shows the sessions or the scripts: its
+edge has a tab for each, *Sessions* above *Scripts*, and a click on a tab
+shows it. *View › Session List* and *Script List* take a tab off the edge
+or put it back, as *Button Bar* does the button bar; with both off there is
+no side panel. The pin above the panel (lit while pinned) lets it hide: it
+folds to its edge, opens over the terminal while the pointer is on a tab,
+and folds again a moment after the pointer leaves (the terminal keeps its
+size); its pin pins it again. Drag its right edge, pinned or open over the
 terminal, to make it wider or narrower; PrzmTerm opens with it as it was
 left, pinned or not and as wide. **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
@@ -711,8 +714,8 @@ Xmodem and Ymodem wait for an answer after each block.
 Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
 in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
-tab of the side panel (below *Sessions* on the panel's edge, or *View ›
-Script List*: double-click a script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
+tab of the side panel (below *Sessions* on the panel's edge: double-click a
+script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
 connects. **■ Stop** in the status bar stops it.
 

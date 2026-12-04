@@ -2089,12 +2089,8 @@ impl PrzmApp {
     fn menu_checked(&self, id: &str) -> bool {
         let tab = self.tab();
         match id {
-            "toggle_sessions" => {
-                !self.sessions_hidden && self.prefs.session_list.page == SidePage::Sessions
-            }
-            "toggle_scripts" => {
-                !self.sessions_hidden && self.prefs.session_list.page == SidePage::Scripts
-            }
+            "toggle_sessions" => self.prefs.session_list.sessions_tab,
+            "toggle_scripts" => self.prefs.session_list.scripts_tab,
             "toggle_buttons" => self.buttons.visible,
             "toggle_keywords" => {
                 tab.panes.iter().any(|p| p.view.highlighter.is_some())
@@ -2323,24 +2319,30 @@ impl PrzmApp {
     /// The session list: its header (pin, reload, lock, settings, +), the
     /// search and the tree. `pinned`: shown as a panel; otherwise it is the
     /// list opened over the terminal from the folded strip.
-    /// Pins or unpins the side panel. With a page: shows that page pinned,
-    /// or unpins it when it is already shown pinned.
+    /// With a page: puts its tab on the side panel's edge, or takes it off
+    /// (*View › Session List*, *Script List*), as the button bar is shown or
+    /// hidden; a tab put back is the one shown. Without: pins or unpins the
+    /// panel.
     fn toggle_side(&mut self, page: Option<SidePage>) {
-        let shown = !self.sessions_hidden;
-        let pin = match page {
-            Some(p) if shown && self.prefs.session_list.page == p => false,
+        let list = &mut self.prefs.session_list;
+        match page {
             Some(p) => {
-                self.prefs.session_list.page = p;
-                true
+                let on = !list.has_tab(p);
+                match p {
+                    SidePage::Sessions => list.sessions_tab = on,
+                    SidePage::Scripts => list.scripts_tab = on,
+                }
+                if on {
+                    list.page = p;
+                }
             }
-            None => !shown,
-        };
-        if pin != shown {
-            self.sessions_hidden = !pin;
-            self.sessions_pinnings += 1;
+            None => {
+                self.sessions_hidden = !self.sessions_hidden;
+                self.sessions_pinnings += 1;
+                list.pinned = !self.sessions_hidden;
+            }
         }
         // Kept for the next start.
-        self.prefs.session_list.pinned = pin;
         self.save_prefs();
     }
 
@@ -2384,9 +2386,10 @@ impl PrzmApp {
 
     /// What the side panel shows now.
     fn side_page_ui(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
-        match self.prefs.session_list.page {
-            SidePage::Sessions => self.sessions_ui(ui, actions, pinned),
-            SidePage::Scripts => self.scripts_ui(ui, actions, pinned),
+        match self.prefs.session_list.shown() {
+            Some(SidePage::Sessions) => self.sessions_ui(ui, actions, pinned),
+            Some(SidePage::Scripts) => self.scripts_ui(ui, actions, pinned),
+            None => {}
         }
     }
 
@@ -2721,6 +2724,10 @@ impl PrzmApp {
                     (SidePage::Scripts, "Scripts"),
                 ];
                 for (i, (page, label)) in tabs.into_iter().enumerate() {
+                    // A tab taken off in View is not on the edge.
+                    if !self.prefs.session_list.has_tab(page) {
+                        continue;
+                    }
                     let hint = &hints[i];
                     let galley = ui.painter().layout_no_wrap(
                         label.into(),
@@ -2740,7 +2747,7 @@ impl PrzmApp {
                         egui::Id::unique(("side-tab", label)),
                         egui::Sense::click(),
                     );
-                    let showing = self.prefs.session_list.page == page
+                    let showing = self.prefs.session_list.shown() == Some(page)
                         && (pinned || self.sessions_peek.is_some());
                     let color = if showing || response.hovered() {
                         pal.text_primary
@@ -8054,10 +8061,14 @@ impl eframe::App for PrzmApp {
             self.tab_mut().pane_mut().view.reset_zoom();
         }
 
-        let rail = self.side_rail(ui);
-        if self.sessions_hidden {
+        // With both tabs taken off in View, no panel at all.
+        if self.prefs.session_list.shown().is_none() {
+            self.sessions_peek = None;
+        } else if self.sessions_hidden {
+            let rail = self.side_rail(ui);
             self.side_peek(ui, &mut actions, rail);
         } else {
+            self.side_rail(ui);
             self.sessions_peek = None;
             let shown = egui::Panel::left(("sessions", self.sessions_pinnings))
                 .frame(theme::sidebar(ui.style()))
