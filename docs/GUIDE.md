@@ -68,7 +68,7 @@ macOS) hold every command, with its keyboard shortcut beside it:
 | Edit | Copy, paste, select all; find and highlights |
 | View | Session list, script list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
-| Tools | Settings, password vault, keyboard shortcuts; scripts; the settings folder |
+| Tools | Settings, password vault, keyboard shortcuts; the script manager, a new script, run and stop a script; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
 
 The **+** above the session list makes a session or a folder, or imports from
@@ -719,7 +719,8 @@ script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
 connects. **■ Stop** in the status bar stops it.
 
-The **Scripts** tab lists the scripts folder as the session list does: open
+The **Scripts** tab (*Tools › Script Manager* shows it) lists the scripts
+folder as the session list does: open
 and close folders, *Find a script*, **+** for a new script or folder, the
 lock to drag scripts and folders between folders, and right-click for the
 rest: *Color* gives a script's icon a colour, or a folder its colour, as in

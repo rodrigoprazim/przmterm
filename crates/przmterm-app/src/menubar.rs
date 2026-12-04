@@ -106,6 +106,8 @@ pub const MENUS: &[(&str, &[Entry])] = &[
             Item("vault", "Password Vault"),
             Item("shortcuts", "Keyboard Shortcuts"),
             Separator,
+            Item("act-script-manager", "Script Manager"),
+            Item("act-new-script", "New Script"),
             Item("run_script", "Run Script"),
             Item("stop_script", "Stop Script"),
             Separator,

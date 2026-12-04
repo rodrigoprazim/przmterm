@@ -2119,7 +2119,9 @@ impl PrzmApp {
             | "act-import-folder"
             | "act-restore"
             | "act-backup"
-            | "act-show-settings-folder" => self.config_dir.is_some(),
+            | "act-show-settings-folder"
+            | "act-script-manager"
+            | "act-new-script" => self.config_dir.is_some(),
             "reconnect" => tab
                 .panes
                 .iter()
@@ -2173,6 +2175,15 @@ impl PrzmApp {
             }
             "act-backup" => {
                 self.back_up();
+                None
+            }
+            "act-script-manager" => {
+                self.show_scripts();
+                None
+            }
+            "act-new-script" => {
+                let root = self.scripts.dir.clone();
+                self.open_script_editor(Ok(scripteditor::ScriptEditor::new(&root, "", "")));
                 None
             }
             "act-show-settings-folder" => {
