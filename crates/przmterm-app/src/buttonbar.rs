@@ -287,7 +287,7 @@ impl ButtonBarUi {
             let mut chosen = self.active;
             let combo = ui.scope(|ui| {
                 crate::theme::sunken_combos(ui);
-                egui::ComboBox::from_id_salt("button-groups")
+                crate::theme::combo("button-groups")
                     .selected_text(egui::RichText::new(&self.bar.tabs[self.active].name).strong())
                     .width(75.0)
                     .height(400.0)
@@ -368,7 +368,7 @@ impl ButtonBarUi {
                         removed = Some(i);
                         ui.close();
                     }
-                    ui.menu_button("Color", |ui| {
+                    crate::theme::menu_button(ui, "Color", |ui| {
                         if let Some(picked) =
                             crate::theme::color_swatches(ui, button.color.as_deref())
                         {
@@ -787,7 +787,8 @@ pub fn guard_allows(pattern: &str, line: &str) -> Result<bool, String> {
 pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>) -> bool {
     use przmterm_session::buttons::{VaultField, vault_reference};
     let mut unlock = false;
-    ui.menu_button(
+    crate::theme::menu_button(
+        ui,
         ("Vault", crate::icons::rich(crate::icons::Icon::ChevronDown)),
         |ui| {
             crate::theme::compact_menu(ui);
@@ -804,7 +805,7 @@ pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>
                 }
                 Some(names) => {
                     for name in names {
-                        ui.menu_button(name, |ui| {
+                        crate::theme::menu_button(ui, name, |ui| {
                             crate::theme::compact_menu(ui);
                             for (label, field) in [
                                 ("Password", VaultField::Password),

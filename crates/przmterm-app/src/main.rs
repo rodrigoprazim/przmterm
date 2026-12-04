@@ -205,7 +205,7 @@ pub fn font_picker(
     families: Option<&fonts::FontList>,
 ) {
     let shown = name.clone().unwrap_or_else(|| fonts::BUILT_IN.to_string());
-    egui::ComboBox::from_id_salt(id)
+    crate::theme::combo(id)
         .width(240.0)
         .selected_text(shown)
         .height(360.0)
@@ -370,7 +370,7 @@ fn tab_widget(
     ui: &mut egui::Ui,
     title: &str,
     active: bool,
-    (locked, recording): (bool, bool),
+    (locked, recording, weak): (bool, bool, bool),
     status: Option<Status>,
     group: Option<egui::Color32>,
     ink: view::Ink,
@@ -387,11 +387,13 @@ fn tab_widget(
         .layout_no_wrap(title.to_string(), font, text_color);
     let (pad, close_w, height) = (12.0, 22.0, 32.0);
     let lock_w = if locked { 18.0 } else { 0.0 };
+    // Weak algorithms: Lucide's warning before the title.
+    let weak_w = if weak { 18.0 } else { 0.0 };
     let dot_w = if status.is_some() { 18.0 } else { 0.0 };
     // The log button's icon after the title while the tab's session is
     // logged, in its colour.
     let rec_w = if recording { 20.0 } else { 0.0 };
-    let width = pad + lock_w + dot_w + galley.size().x + rec_w + 6.0 + close_w + 6.0;
+    let width = pad + lock_w + weak_w + dot_w + galley.size().x + rec_w + 6.0 + close_w + 6.0;
     // Dragged, a tab moves to another place in the bar.
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
@@ -441,6 +443,14 @@ fn tab_widget(
             );
             status.draw(painter, icon);
             x += dot_w;
+        }
+        if weak {
+            let at = egui::Rect::from_center_size(
+                egui::pos2(x + 6.0, rect.center().y),
+                egui::vec2(12.0, 12.0),
+            );
+            icons::draw(painter, icons::Icon::Warning, at, theme::p().warning);
+            x += weak_w;
         }
         let title_w = galley.size().x;
         painter.galley(
@@ -2472,7 +2482,7 @@ impl PrzmApp {
         });
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.session_filter)
-                .hint_text("🔍 Name, host or IP")
+                .hint_text(icons::hint(ui, "Name, host or IP"))
                 .desired_width(f32::INFINITY),
         );
         // Enter connects to the first match; Esc clears the search.
@@ -2954,7 +2964,7 @@ impl PrzmApp {
                     .config(egui::containers::menu::MenuConfig::new().style(style))
                     .ui(ui, |ui| {
                         for (title, entries) in menubar::MENUS {
-                            ui.menu_button(*title, |ui| {
+                            crate::theme::menu_button(ui, *title, |ui| {
                                 theme::menu(ui);
                                 self.menu_entries(ui, entries, &mut picked);
                             });
@@ -3017,7 +3027,7 @@ impl PrzmApp {
                     }
                 }
                 menubar::Entry::Sub(title, inner) => {
-                    ui.menu_button(*title, |ui| {
+                    crate::theme::menu_button(ui, *title, |ui| {
                         theme::compact_menu(ui);
                         self.menu_entries(ui, inner, picked);
                     });
@@ -5215,11 +5225,8 @@ impl PrzmApp {
             // A connection's tab: green while connected (busy, done),
             // red once ended.
             let status = Status::of_tab(tab);
-            if status.is_some_and(|s| s != Status::Disconnected)
-                && !tab.pane().transport.weak_algorithms().is_empty()
-            {
-                title = format!("⚠ {title}");
-            }
+            let weak = status.is_some_and(|s| s != Status::Disconnected)
+                && !tab.pane().transport.weak_algorithms().is_empty();
             if status == Some(Status::Busy) {
                 // To turn into Done when the output stops.
                 ui.ctx().request_repaint_after(BUSY_FOR / 3);
@@ -5265,7 +5272,7 @@ impl PrzmApp {
                 ui,
                 &title,
                 i == self.active_tab,
-                (tab.lock.is_some(), !logs.is_empty()),
+                (tab.lock.is_some(), !logs.is_empty(), weak),
                 status,
                 color,
                 tab.pane().view.ink(),
@@ -5401,10 +5408,11 @@ impl PrzmApp {
                     );
                     // Typing to all: every pane that gets the keys says so.
                     if broadcast && !pane.transport.is_closed() {
-                        ui.painter().with_clip_rect(caption).text(
+                        icons::paint_line(
+                            &ui.painter().with_clip_rect(caption),
                             caption.right_center() - egui::vec2(6.0, 0.0),
                             egui::Align2::RIGHT_CENTER,
-                            "⇶ typing to all",
+                            (icons::Icon::Broadcast, "typing to all"),
                             egui::FontId::proportional(11.0),
                             mark,
                         );
@@ -5536,10 +5544,11 @@ impl PrzmApp {
                     );
                 }
                 let name = pane_name(&tab.panes[from]);
-                ui.painter().text(
+                icons::paint_line(
+                    ui.painter(),
                     at + egui::vec2(14.0, 4.0),
                     egui::Align2::LEFT_TOP,
-                    format!("⇄ {name}"),
+                    (icons::Icon::Swap, &name),
                     egui::FontId::proportional(13.0),
                     ui.visuals().strong_text_color(),
                 );
@@ -6809,7 +6818,7 @@ impl PrzmApp {
                         } else {
                             format!("Keep the {sessions} sessions in it")
                         };
-                        ui.checkbox(keep, what);
+                        theme::checkbox(ui, keep, what);
                         ui.weak(if *keep {
                             format!(
                                 "They move up to {above}, with the folder's settings, \
@@ -7073,7 +7082,7 @@ fn tab_menu(
         send_to_tab = true;
         ui.close();
     }
-    ui.menu_button("Group", |ui| {
+    crate::theme::menu_button(ui, "Group", |ui| {
         crate::theme::menu(ui);
         item(ui, true, "New Group", "", Action::NewGroup(vec![i]));
         for g in groups {
@@ -7096,7 +7105,7 @@ fn tab_menu(
             Action::SetGroup(i, None),
         );
     });
-    ui.menu_button("Window", |ui| {
+    crate::theme::menu_button(ui, "Window", |ui| {
         crate::theme::menu(ui);
         item(
             ui,
@@ -7200,7 +7209,7 @@ fn broadcast_color() -> egui::Color32 {
 fn browser_menu(ui: &mut egui::Ui, enabled: bool, shell: Option<&str>) -> Option<bool> {
     let mut picked = None;
     ui.add_enabled_ui(enabled, |ui| {
-        ui.menu_button("File Browser", |ui| {
+        crate::theme::menu_button(ui, "File Browser", |ui| {
             crate::theme::compact_menu(ui);
             picked = browser_items(ui, shell);
         })
@@ -7449,12 +7458,17 @@ fn folder_ui(
         } else if let Some(open) = expand {
             state.set_open(open); // Expand all, Collapse all
         }
-        let (_, header, _) = state
-            .show_header(ui, |ui| {
+        let header = crate::theme::tree_node(
+            state,
+            ui,
+            |ui| {
                 let color = theme::folder_color(f.own.color.as_deref());
                 tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
-            })
-            .body(|ui| folder_ui(ui, f, picked, drag, filter, open, expand, closed));
+            },
+            |ui| {
+                folder_ui(ui, f, picked, drag, filter, open, expand, closed);
+            },
+        );
         let r = header.inner;
         // A click on the name opens or closes it, like the arrow.
         if r.clicked()
@@ -7525,7 +7539,7 @@ fn folder_ui(
                 picked.push(TreeAction::FolderSettings(f.trail.clone()));
                 ui.close();
             }
-            ui.menu_button("Color", |ui| {
+            crate::theme::menu_button(ui, "Color", |ui| {
                 if let Some(color) = theme::color_swatches(ui, f.own.color.as_deref()) {
                     picked.push(TreeAction::FolderColor(f.dir.clone(), color));
                     ui.close();
@@ -7736,7 +7750,7 @@ impl eframe::App for PrzmApp {
                     // In a split tab: give the panes their tabs back.
                     if self.tabs[self.active_tab].panes.len() > 1
                         && ui
-                            .button("⇱ Separate")
+                            .button((icons::rich(icons::Icon::Separate), "Separate"))
                             .on_hover_text(format!(
                                 "Give each pane its own tab again{}",
                                 self.keys_hint("separate_panes")
@@ -7967,13 +7981,19 @@ impl eframe::App for PrzmApp {
                         let button = if self.broadcast {
                             // Outlined in the same colour as the panes it types into.
                             let mark = broadcast_color();
-                            egui::Button::new(
-                                egui::RichText::new("⇶ Typing to all").color(mark).strong(),
-                            )
+                            egui::Button::new(icons::text_line(
+                                ui,
+                                icons::Icon::Broadcast,
+                                "Typing to all",
+                                mark,
+                            ))
                             .fill(mark.gamma_multiply(0.12))
                             .stroke(egui::Stroke::new(1.0, mark))
                         } else {
-                            egui::Button::selectable(false, "⇶ Send to all")
+                            egui::Button::selectable(
+                                false,
+                                (icons::rich(icons::Icon::Broadcast), "Send to all"),
+                            )
                         };
                         ui.add(button)
                             .on_hover_text(if self.broadcast {
@@ -7990,7 +8010,7 @@ impl eframe::App for PrzmApp {
                         && !pane.transport.is_closed()
                         && pane.transfer().is_none()
                         && ui
-                            .button("⇅ Transfer")
+                            .button((icons::rich(icons::Icon::Transfer), "Transfer"))
                             .on_hover_text("Send or receive files with Zmodem, Ymodem or Xmodem")
                             .clicked()
                     {
@@ -8035,23 +8055,32 @@ impl eframe::App for PrzmApp {
                             ),
                             _ => size(p.done),
                         };
-                        let arrow = if t.sending { "↑" } else { "↓" };
-                        ui.label(
-                            egui::RichText::new(format!("{arrow} {} {} {amount}", t.label, p.file))
-                                .color(theme::p().primary_text),
-                        );
+                        let arrow = if t.sending {
+                            icons::Icon::Up
+                        } else {
+                            icons::Icon::Down
+                        };
+                        ui.label(icons::text_line(
+                            ui,
+                            arrow,
+                            &format!("{} {} {amount}", t.label, p.file),
+                            theme::p().primary_text,
+                        ));
                     }
                     if let Some(name) = pane.script_name() {
                         if ui
-                            .button("■ Stop")
+                            .button((icons::rich(icons::Icon::Stop), "Stop"))
                             .on_hover_text("Stop the script")
                             .clicked()
                         {
                             actions.push(Action::StopScript(self.active_tab));
                         }
-                        ui.label(
-                            egui::RichText::new(format!("▶ {name}")).color(theme::p().primary_text),
-                        );
+                        ui.label(icons::text_line(
+                            ui,
+                            icons::Icon::Run,
+                            name,
+                            theme::p().primary_text,
+                        ));
                     }
                     if pane.view.offer_break
                         && ui

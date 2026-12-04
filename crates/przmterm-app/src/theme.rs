@@ -462,18 +462,74 @@ pub fn close_corner<R>(
     let response = ui
         .interact(corner, id, egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::Default);
-    if response.hovered() {
-        let painter = ctx.layer_painter(shown.response.layer_id);
-        let visuals = style.visuals.widgets.hovered;
-        let square = egui::Rect::from_center_size(cross, egui::vec2(22.0, 22.0));
-        painter.rect_filled(square, CornerRadius::same(RADIUS_CONTROL), p().bg_pressed);
-        let x = egui::Rect::from_center_size(cross, egui::vec2(half * 2.0, half * 2.0)).shrink(2.0);
-        painter.line_segment([x.left_top(), x.right_bottom()], visuals.fg_stroke);
-        painter.line_segment([x.right_top(), x.left_bottom()], visuals.fg_stroke);
-    }
+    // Lucide's cross over egui's drawn one, lit under the pointer.
+    let painter = ctx.layer_painter(shown.response.layer_id);
+    let square = egui::Rect::from_center_size(cross, egui::vec2(22.0, 22.0));
+    let (fill, color) = if response.hovered() {
+        (
+            p().bg_pressed,
+            style.visuals.widgets.hovered.fg_stroke.color,
+        )
+    } else {
+        // The title bar's own colour: egui's, lighter on the window on top.
+        let on_top = Some(shown.response.layer_id) == ctx.top_layer_id();
+        let bar = if on_top {
+            style.visuals.widgets.open.weak_bg_fill
+        } else {
+            style.visuals.window_fill
+        };
+        (bar, style.visuals.widgets.inactive.fg_stroke.color)
+    };
+    painter.rect_filled(square, CornerRadius::same(RADIUS_CONTROL), fill);
+    crate::icons::draw(&painter, crate::icons::Icon::Close, square, color);
     if response.clicked() {
         *open = false;
     }
+}
+
+/// A menu's button: in a menu, a submenu with Lucide's chevron after its
+/// text; elsewhere, a button that opens the menu.
+pub fn menu_button<'a, R>(
+    ui: &mut egui::Ui,
+    atoms: impl egui::IntoAtoms<'a>,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    if egui::containers::menu::is_in_menu(ui) {
+        let button = egui::Button::new(atoms)
+            .right_text(crate::icons::rich(crate::icons::Icon::ChevronRight));
+        let (response, inner) =
+            egui::containers::menu::SubMenuButton::from_button(button).ui(ui, add_contents);
+        egui::InnerResponse::new(inner.map(|r| r.inner), response)
+    } else {
+        ui.menu_button(atoms, add_contents)
+    }
+}
+
+/// A drop-down list with Lucide's chevron for its arrow.
+pub fn combo<'a>(id_salt: impl egui::AsIdSalt) -> egui::ComboBox<'a> {
+    egui::ComboBox::from_id_salt(id_salt).icon(crate::icons::combo_arrow)
+}
+
+/// A folder or section that opens and closes, with Lucide's chevron:
+/// `header` beside the arrow, `body` under it, indented, while open.
+/// Returns the header's inner and its row's response, and whether the body
+/// was shown.
+pub fn tree_node<H>(
+    mut state: egui::collapsing_header::CollapsingState,
+    ui: &mut egui::Ui,
+    header: impl FnOnce(&mut egui::Ui) -> H,
+    body: impl FnOnce(&mut egui::Ui),
+) -> egui::InnerResponse<H> {
+    let row = ui.horizontal(|ui| {
+        let gap = ui.spacing().item_spacing;
+        // The arrow takes the indent's width, as egui's own does.
+        ui.spacing_mut().item_spacing.x = 0.0;
+        state.show_toggle_button(ui, crate::icons::toggle_arrow);
+        ui.spacing_mut().item_spacing = gap;
+        header(ui)
+    });
+    state.show_body_indented(&row.response, ui, body);
+    row
 }
 
 /// Menus: rows close together and wide enough for their longest entries.
@@ -507,14 +563,13 @@ pub fn checkbox(
             let square = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
             if on {
                 painter.rect_filled(square, RADIUS_MARK, p().primary);
-                painter.add(egui::Shape::line(
-                    vec![
-                        square.lerp_inside(egui::vec2(0.22, 0.52)),
-                        square.lerp_inside(egui::vec2(0.42, 0.72)),
-                        square.lerp_inside(egui::vec2(0.78, 0.30)),
-                    ],
-                    Stroke::new(1.8, p().on_primary),
-                ));
+                crate::icons::draw_scaled(
+                    painter,
+                    crate::icons::Icon::Check,
+                    square,
+                    p().on_primary,
+                    0.85,
+                );
             } else {
                 painter.rect_filled(square, RADIUS_MARK, p().bg_input);
                 let border = if hovered {
@@ -769,15 +824,12 @@ pub fn color_swatches(ui: &mut egui::Ui, current: Option<&str>) -> Option<Option
                     painter.circle_filled(center, 7.0, color);
                 }
                 None => {
-                    // No colour: a ring with a slash.
-                    let stroke = Stroke::new(1.5, p().text_secondary);
-                    painter.circle_stroke(center, 6.5, stroke);
-                    painter.line_segment(
-                        [
-                            center + egui::vec2(-4.5, 4.5),
-                            center + egui::vec2(4.5, -4.5),
-                        ],
-                        stroke,
+                    // No colour.
+                    crate::icons::draw(
+                        painter,
+                        crate::icons::Icon::NoColor,
+                        rect,
+                        p().text_secondary,
                     );
                 }
             }

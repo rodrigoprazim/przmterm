@@ -29,6 +29,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Every icon is Lucide's, none drawn by hand or taken from a font's
+  symbols: the arrows of folders, drop-down lists, submenus and sections;
+  ticks and check boxes; windows' close cross; the help mark; the no-colour
+  swatch; search fields; the weak-algorithm warning on a tab; the status
+  bar's Stop, running script, Send to all, Transfer and Separate; transfer
+  arrows; the file browser's files, folders, links and sort order.
 - Menus of short entries are narrower: the button editor's *Vault* menu
   and its entries, the terminal's right-click menu, the **+** of the
   session list, the button groups' and tab groups' menus, and the pickers

@@ -337,7 +337,7 @@ impl TransferDialog {
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
                         ui.label("Protocol");
-                        egui::ComboBox::from_id_salt("transfer-protocol")
+                        crate::theme::combo("transfer-protocol")
                             .width(160.0)
                             .selected_text(self.protocol_label())
                             .show_ui(ui, |ui| {

@@ -710,10 +710,14 @@ impl TerminalView {
             } else {
                 8.0
             };
-            painter.text(
+            crate::icons::paint_line(
+                &painter,
                 rect.right_top() + Vec2::new(-10.0, down),
                 Align2::RIGHT_TOP,
-                format!("↑ {offset} lines · Shift+End to return"),
+                (
+                    crate::icons::Icon::Up,
+                    &format!("{offset} lines · Shift+End to return"),
+                ),
                 FontId::proportional(12.0),
                 CURSOR,
             );

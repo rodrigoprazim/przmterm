@@ -1896,7 +1896,7 @@ impl Editor {
                     );
                     crate::theme::checkbox(ui, &mut t.regex, "regex")
                         .on_hover_text("The text is a regular expression");
-                    ui.label("→");
+                    crate::icons::label(ui, crate::icons::Icon::Right, ui.visuals().text_color());
                     ui.add(
                         egui::TextEdit::singleline(&mut t.send)
                             .hint_text("\\r or text")
@@ -1962,7 +1962,7 @@ impl Editor {
             let buttons = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
             for (i, f) in list.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt(("tunnel-kind", i))
+                    crate::theme::combo(("tunnel-kind", i))
                         .width(90.0)
                         .selected_text(match f.kind {
                             ForwardKind::Local => "local",
@@ -1986,7 +1986,11 @@ impl Editor {
                     if f.kind == ForwardKind::Dynamic {
                         ui.weak("SOCKS proxy");
                     } else {
-                        ui.label("→");
+                        crate::icons::label(
+                            ui,
+                            crate::icons::Icon::Right,
+                            ui.visuals().text_color(),
+                        );
                         // The rest of the row: an address shows whole.
                         let width = (ui.available_width() - buttons).max(110.0);
                         ui.add(
@@ -2035,7 +2039,8 @@ impl Editor {
                         .mono()
                         .width(200.0)
                         .show(ui);
-                    ui.menu_button(
+                    crate::theme::menu_button(
+                        ui,
                         ("Ports", crate::icons::rich(crate::icons::Icon::ChevronDown)),
                         |ui| {
                             crate::theme::compact_menu(ui);
@@ -2058,7 +2063,10 @@ impl Editor {
                                 }
                             }
                             ui.separator();
-                            if ui.button("↻ Refresh").clicked() {
+                            if ui
+                                .button((crate::icons::rich(crate::icons::Icon::Reload), "Refresh"))
+                                .clicked()
+                            {
                                 self.ports = None;
                             }
                         },
@@ -2074,7 +2082,8 @@ impl Editor {
                     .mono()
                     .width(200.0)
                     .show(ui);
-                ui.menu_button(
+                crate::theme::menu_button(
+                    ui,
                     ("Rates", crate::icons::rich(crate::icons::Icon::ChevronDown)),
                     |ui| {
                         crate::theme::compact_menu(ui);
@@ -2145,7 +2154,7 @@ impl Editor {
                             c.clone()
                         }
                     });
-                    egui::ComboBox::from_id_salt("credential")
+                    crate::theme::combo("credential")
                         .width(FIELD_WIDTH - 76.0)
                         .selected_text(shown(shown_name, cx.hint("credential")))
                         .show_ui(ui, |ui| {
@@ -2359,7 +2368,7 @@ impl Editor {
                             f.clone()
                         }
                     });
-                    egui::ComboBox::from_id_salt("terminal-font")
+                    crate::theme::combo("terminal-font")
                         .width(FIELD_WIDTH)
                         .height(320.0)
                         .selected_text(shown(shown_name, cx.hint("terminal.font")))
@@ -2951,6 +2960,7 @@ fn advanced(ui: &mut egui::Ui, id: &str, open: bool, add: impl FnOnce(&mut egui:
             .color(crate::theme::p().text_primary),
     )
     .id_salt(id)
+    .icon(crate::icons::toggle_arrow)
     .default_open(open)
     .show_unindented(ui, add);
 }
@@ -3074,7 +3084,7 @@ fn folder_picker(ui: &mut egui::Ui, root: &Folder, trail: &mut Vec<String>, pick
     let new_here = !trail.is_empty() && root.find(trail).is_none();
     crate::theme::sunken_combos(ui);
     let mut showing = false;
-    egui::ComboBox::from_id_salt("session-folder")
+    crate::theme::combo("session-folder")
         .width(crate::theme::combo_width(ui))
         .height(400.0)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

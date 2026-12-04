@@ -12,7 +12,7 @@ pub fn combo<R>(
     selected: impl Into<egui::WidgetText>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
-    let shown = egui::ComboBox::from_id_salt(id_salt)
+    let shown = crate::theme::combo(id_salt)
         .width(FIELD_WIDTH)
         .selected_text(selected)
         .show_ui(ui, add);

@@ -165,6 +165,7 @@ impl ImportWizard {
                         self.report.skipped.len()
                     ))
                     .id_salt("import-skipped")
+                    .icon(crate::icons::toggle_arrow)
                     .show(ui, |ui| {
                         for (name, why) in &self.report.skipped {
                             ui.weak(format!("{name}: {why}"));

@@ -439,7 +439,7 @@ impl ScriptEditor {
                 None => "New script".to_string(),
             };
             let mut picked: Option<Option<PathBuf>> = None;
-            egui::ComboBox::from_id_salt(self.id.with("pick"))
+            crate::theme::combo(self.id.with("pick"))
                 .selected_text(shown)
                 .width(ui.available_width())
                 .height(360.0)
@@ -482,7 +482,7 @@ impl ScriptEditor {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("Folder").color(p().text_secondary));
                 let shown = folder_label(folders, &self.folder);
-                egui::ComboBox::from_id_salt(self.id.with("folder"))
+                crate::theme::combo(self.id.with("folder"))
                     .selected_text(shown)
                     .width(ui.available_width().max(160.0))
                     .show_ui(ui, |ui| {
@@ -545,7 +545,7 @@ impl ScriptEditor {
                 .map_or("None (test values)", |s| s.name.as_str())
                 .to_string();
             let room = ui.available_width() - 90.0;
-            egui::ComboBox::from_id_salt(self.id.with("as"))
+            crate::theme::combo(self.id.with("as"))
                 .selected_text(shown)
                 .width(room.max(120.0))
                 .show_ui(ui, |ui| {

@@ -34,7 +34,7 @@ full path (or `~/…`) is used as it is.
 
 A script runs in the pane where it was started, one at a time: starting
 another stops the one that was running. While it runs, the status bar
-shows its name and **■ Stop**. The terminal shows where it starts, and
+shows its name and **Stop**. The terminal shows where it starts, and
 also what it logs (in cyan) and why it failed (in red). None of these
 lines reach the session.
 
@@ -179,7 +179,7 @@ script* in the box stops the script.
   }
   ```
 
-- **■ Stop**, *Stop script* in a prompt, starting another script in the
+- **Stop**, *Stop script* in a prompt, starting another script in the
   same pane, or closing the pane stops a running script at once, even in
   the middle of a wait or a `sleep`. Stopping is not an error.
 - Scripts cannot read or write files or start programs on your computer:

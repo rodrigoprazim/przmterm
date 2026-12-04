@@ -1087,7 +1087,7 @@ impl KeymapEditor {
                         Kind::Command => {
                             let label = command(edit.command).map_or("", |c| c.label);
                             crate::theme::sunken_combos(ui);
-                            egui::ComboBox::from_id_salt("keymap-command")
+                            crate::theme::combo("keymap-command")
                                 .width(field)
                                 .selected_text(label)
                                 .show_ui(ui, |ui| {
@@ -1147,7 +1147,7 @@ impl KeymapEditor {
                         }
                         Kind::Button => {
                             crate::theme::sunken_combos(ui);
-                            egui::ComboBox::from_id_salt("keymap-button")
+                            crate::theme::combo("keymap-button")
                                 .width(field)
                                 .selected_text(if edit.text.is_empty() {
                                     "choose a button"

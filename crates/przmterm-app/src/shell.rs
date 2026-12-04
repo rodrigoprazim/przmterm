@@ -156,11 +156,12 @@ impl Shell {
                 ui.add_space(SPACE_12);
                 ui.horizontal(|ui| {
                     if footer.dirty {
-                        ui.label(
-                            egui::RichText::new("● Unsaved changes")
-                                .font(caption_font())
-                                .color(p().text_secondary),
-                        );
+                        ui.label(crate::icons::line(
+                            crate::icons::Icon::Dot,
+                            "Unsaved changes",
+                            caption_font(),
+                            p().text_secondary,
+                        ));
                     }
                     if footer.errors > 0 {
                         let text = if footer.errors == 1 {
@@ -343,11 +344,11 @@ pub fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, error: bool) -> 
             color,
         );
         if error {
-            painter.circle_filled(
+            let at = egui::Rect::from_center_size(
                 egui::pos2(rect.right() - SPACE_12, rect.center().y),
-                3.5,
-                pal.danger,
+                egui::vec2(12.0, 12.0),
             );
+            crate::icons::draw_scaled(painter, crate::icons::Icon::Error, at, pal.danger, 0.85);
         }
     }
     crate::widgets::focus_ring(ui, &response);

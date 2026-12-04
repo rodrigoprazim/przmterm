@@ -111,7 +111,7 @@ impl PrzmApp {
         });
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.script_filter)
-                .hint_text("🔍 Find a script")
+                .hint_text(crate::icons::hint(ui, "Find a script"))
                 .desired_width(f32::INFINITY),
         );
         let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -586,12 +586,17 @@ fn script_folder_ui(
         } else if let Some(open) = expand {
             state.set_open(open);
         }
-        let (_, header, _) = state
-            .show_header(ui, |ui| {
+        let header = crate::theme::tree_node(
+            state,
+            ui,
+            |ui| {
                 let color = crate::theme::folder_color(f.color.as_deref());
                 tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
-            })
-            .body(|ui| script_folder_ui(ui, f, picked, drag, filter, expand, closed));
+            },
+            |ui| {
+                script_folder_ui(ui, f, picked, drag, filter, expand, closed);
+            },
+        );
         let r = header.inner;
         if r.clicked()
             && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
@@ -649,7 +654,7 @@ fn script_folder_ui(
                 "Rename",
                 ScriptAction::RenameFolder(f.dir.clone(), f.name.clone()),
             );
-            ui.menu_button("Color", |ui| {
+            crate::theme::menu_button(ui, "Color", |ui| {
                 if let Some(color) = crate::theme::color_swatches(ui, f.color.as_deref()) {
                     picked.push(ScriptAction::Color(f.dir.clone(), color));
                     ui.close();
@@ -757,7 +762,7 @@ fn script_folder_ui(
                 "Duplicate",
                 ScriptAction::Duplicate(s.path.clone()),
             );
-            ui.menu_button("Color", |ui| {
+            crate::theme::menu_button(ui, "Color", |ui| {
                 if let Some(color) = crate::theme::color_swatches(ui, s.color.as_deref()) {
                     picked.push(ScriptAction::Color(s.path.clone(), color));
                     ui.close();

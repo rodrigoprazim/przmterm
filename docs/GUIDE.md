@@ -276,7 +276,7 @@ Switches and routers that only know old SSH algorithms connect as they are:
 so SHA-1 key exchange, CBC and 3DES ciphers, HMAC-SHA1 and DSA host keys are
 offered after the modern ones, which a modern server always picks. A
 connection that ends up on old ones shows a **legacy** badge in the status
-bar and ⚠ on its tab. With the option off, the error names the algorithms
+bar and a warning sign on its tab. With the option off, the error names the algorithms
 the server offers.
 
 ## Tunnels, jump hosts and X11
@@ -406,7 +406,7 @@ at tells you when output comes: a green pulse while it is coming in, then a
 green bell once it stops (the command you left running has finished, say)
 until you open the tab. Split panes show the same icon in their caption.
 
-In a split tab, **⇶ Send to all** in the status bar sends what you type to
+In a split tab, **Send to all** in the status bar sends what you type to
 every pane of the tab (after a warning) until you turn it off.
 
 In a split tab, drag a pane by its caption onto another to swap them, or
@@ -692,7 +692,7 @@ If the shell cannot start (`sudo su -` on a host without sudo, say), the
 browser says why and offers *Open without the SCP shell*: it then works as
 the user logged in, with that user's permissions, and says so at its top;
 closing the window gives up.
-**⇅ Transfer** › protocol *SCP* sends or fetches files the same way, beside
+**Transfer** › protocol *SCP* sends or fetches files the same way, beside
 the terminal, with the progress in the status bar. The other side needs
 `scp`; with the *Default* shell nothing else is typed, so routers and
 switches with an SCP server work too.
@@ -704,7 +704,7 @@ the file arrives in your Downloads folder; run `rz` and PrzmTerm asks which
 files to send. `rz` and `sz` come from the lrzsz package (`dnf install
 lrzsz`, `apt install lrzsz`); without it, use SFTP. Routers, switches and
 OLTs do not have it. For a device (a bootloader waiting for firmware, say) use
-**⇅ Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and
+**Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and
 the files, with *Start the other side for me* off. The status bar shows the
 progress and *Cancel*. Zmodem streams and is much faster over a network;
 Xmodem and Ymodem wait for an answer after each block.
@@ -715,16 +715,16 @@ Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
 in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
 tab of the side panel (below *Sessions* on the panel's edge: double-click a
-script, or its ▶), with *Run Script* in the tab menu, put it on a button or a
+script, or its run button), with *Run Script* in the tab menu, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
-connects. **■ Stop** in the status bar stops it.
+connects. **Stop** in the status bar stops it.
 
 The **Scripts** tab (*View › Script List*) lists the scripts
 folder as the session list does: open
 and close folders, *Find a script*, **+** for a new script or folder, the
 lock to drag scripts and folders between folders, and right-click for the
 rest: *Color* gives a script's icon a colour, or a folder its colour, as in
-the session list (kept in `scripts/.colors.toml`). Pointing at a script shows ▶ (run it in the tab in front), the pencil
+the session list (kept in `scripts/.colors.toml`). Pointing at a script shows the run button (run it in the tab in front), the pencil
 (edit) and the bin. Moving or renaming a script updates the buttons that run
 it; sessions that run it as their logon script are named, to change by hand.
 
