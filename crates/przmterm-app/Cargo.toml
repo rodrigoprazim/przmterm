@@ -42,6 +42,8 @@ semver = "1"
 # Updates (src/update.rs): the release's checksums are checked against the
 # release key's OpenPGP signature before anything is installed.
 sha2 = "0.11"
+# The update's private folder.
+tempfile.workspace = true
 ed25519-dalek = { version = "3", default-features = false }
 base64 = "0.23"
 serde = { workspace = true }
@@ -75,9 +77,6 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 [build-dependencies]
 # Windows version information (see build.rs).
 winresource = { version = "0.1.34", default-features = false }
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

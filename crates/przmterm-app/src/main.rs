@@ -4610,7 +4610,7 @@ impl PrzmApp {
             Install(update::Found),
             Cancel,
             Skip(String),
-            Restart(std::path::PathBuf),
+            Restart(update::Ready),
             Later,
         }
         let mut wanted = None;
@@ -4702,7 +4702,7 @@ impl PrzmApp {
                                 });
                             }
                             Some(update::Stage::Installed(start)) => {
-                                if update::is_setup(start) {
+                                if update::is_setup(&start.program) {
                                     ui.strong(format!(
                                         "PrzmTerm {} is ready to install.",
                                         found.version
@@ -7961,7 +7961,7 @@ impl eframe::App for PrzmApp {
                         done * 100 / total.max(1)
                     )),
                     update::Stage::Installing => Some(format!("Installing {}…", d.version)),
-                    update::Stage::Installed(start) if update::is_setup(&start) => {
+                    update::Stage::Installed(start) if update::is_setup(&start.program) => {
                         Some(format!("{} ready: restart to install", d.version))
                     }
                     update::Stage::Installed(_) => {

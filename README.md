@@ -68,7 +68,12 @@ programs in their folder elsewhere; a copy installed with the Windows
 setup program is updated by the new one, for everyone or for you as
 before, and one installed from the `.deb` by the new package (Linux asks
 for your password). When it cannot (no right to write
-there), the checked file is left in Downloads and opened. *Skip This
+there), the checked file is left in Downloads and opened. The download
+goes to a new folder of a random name (for you alone on Linux and macOS),
+and the file is checked against the signed checksum again right where it
+is used: an archive is unpacked from the bytes that were checked, and the
+Windows setup program is checked, and kept from changing, when PrzmTerm
+restarts to run it. *Skip This
 Version* stops a release from being announced at start. Nothing is
 downloaded or installed until you click.
 

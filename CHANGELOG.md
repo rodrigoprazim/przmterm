@@ -7,6 +7,18 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Updates: the download goes to a new folder of a random name (private to
+  the user on Linux and macOS) instead of one named after the version, and
+  the file is checked against the signed checksum again where it is used:
+  archives are unpacked from the checked bytes, the `.dmg` and `.deb` are
+  checked right before they are opened, and the Windows setup program is
+  checked, and held so it cannot change, when PrzmTerm restarts to run it.
+  Before, a program of the same user (or, on Linux, another user who made
+  the folder first) could replace the file between the check and its use
+  (TOCTOU, CWE-367). Leftover update folders are removed at start.
+
 ## [1.0.0-rc.17] - 2026-12-04
 
 ### Added
