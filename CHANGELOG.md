@@ -25,8 +25,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Added
 
 - *Settings › Tabs › Active tab colour*: *Default* (the terminal's
-  background, as before) or a colour of your own, with dark or light text
-  to match (`active_color` under `[tabs]`).
+  background, as before) or a colour of your own (`active_color` under
+  `[tabs]`). Its title is black or white, whichever reads better (4.5 to 1
+  at least, on any colour), and a status, warning or logging icon too
+  close to the tab's colour gets a small dark or light plate under it.
 
 ### Changed
 

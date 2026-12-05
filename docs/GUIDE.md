@@ -424,7 +424,8 @@ right-click the caption to move it left or right.
   every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
 - the **active tab's colour**: *Default* is its terminal's background, so
   the tab and the terminal read as one; *Custom* takes a colour of your
-  own, its text dark or light to read on it;
+  own, its title black or white to read on it, and its icons on a small
+  plate when their colour is too close to the tab's;
 - what a **double click on a tab** does: nothing (the default), close it,
   clone it (a new connection of its session in a tab of its own), clone it
   to a new window, move it to a new window, reconnect it (a disconnected

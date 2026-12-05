@@ -307,13 +307,22 @@ impl Status {
         }
     }
 
-    fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
-        let color = match self {
+    fn color(self) -> egui::Color32 {
+        match self {
             Status::Alert(c) => view::rgb(c),
             Status::Reconnecting => theme::p().warning,
             _ => status_color(self != Status::Disconnected),
-        };
-        icons::draw(painter, self.icon(), rect, color);
+        }
+    }
+
+    fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
+        icons::draw(painter, self.icon(), rect, self.color());
+    }
+
+    /// The icon on a tab of colour `fill` (a plate under it if they are
+    /// too alike).
+    fn draw_on(self, painter: &egui::Painter, rect: egui::Rect, fill: egui::Color32) {
+        guarded_icon(painter, self.icon(), rect, self.color(), fill);
     }
 }
 
@@ -444,7 +453,7 @@ fn tab_widget(
                 egui::pos2(x + 6.0, rect.center().y),
                 egui::vec2(14.0, 14.0),
             );
-            status.draw(painter, icon);
+            status.draw_on(painter, icon, fill);
             x += dot_w;
         }
         if weak {
@@ -452,7 +461,7 @@ fn tab_widget(
                 egui::pos2(x + 6.0, rect.center().y),
                 egui::vec2(12.0, 12.0),
             );
-            icons::draw(painter, icons::Icon::Warning, at, theme::p().warning);
+            guarded_icon(painter, icons::Icon::Warning, at, theme::p().warning, fill);
             x += weak_w;
         }
         let title_w = galley.size().x;
@@ -466,7 +475,7 @@ fn tab_widget(
                 egui::pos2(x + title_w + 6.0 + 7.0, rect.center().y),
                 egui::vec2(14.0, 14.0),
             );
-            icons::draw(painter, icons::Icon::Logging, at, theme::p().logging);
+            guarded_icon(painter, icons::Icon::Logging, at, theme::p().logging, fill);
         }
         if active || hovered {
             if close.hovered() {
@@ -7423,15 +7432,56 @@ fn tree_row(
     response
 }
 
-/// Near-black or near-white, whichever reads on `bg`.
+// Plain black and white: anything softer falls under 4.5 to 1 on some
+// middle tones (a teal like #008060).
+const BLACK_TEXT: egui::Color32 = egui::Color32::BLACK;
+const WHITE_TEXT: egui::Color32 = egui::Color32::WHITE;
+
+/// A colour's relative luminance (WCAG 2), from 0 (black) to 1 (white).
+fn luminance(c: egui::Color32) -> f32 {
+    let lin = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [r, g, b, _] = c.to_array();
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// How far apart two colours read (WCAG 2): 1 (the same) to 21.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Black or white, whichever reads better on `bg`: at least 4.5
+/// to 1 on any colour, so a tab's title always reads.
 fn readable_on(bg: egui::Color32) -> egui::Color32 {
-    let [r, g, b, _] = bg.to_array();
-    let light = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
-    if light > 150.0 {
-        egui::Color32::from_rgb(0x18, 0x18, 0x1b)
+    if contrast(BLACK_TEXT, bg) >= contrast(WHITE_TEXT, bg) {
+        BLACK_TEXT
     } else {
-        egui::Color32::from_rgb(0xf4, 0xf4, 0xf5)
+        WHITE_TEXT
     }
+}
+
+/// Draws a coloured icon (a status, a warning) on a tab of colour `fill`;
+/// when the two are too close to tell apart, a small dark or light plate
+/// goes under the icon first, so it keeps its colour and still shows.
+fn guarded_icon(
+    painter: &egui::Painter,
+    icon: icons::Icon,
+    rect: egui::Rect,
+    color: egui::Color32,
+    fill: egui::Color32,
+) {
+    if contrast(color, fill) < 2.5 {
+        let plate = readable_on(color);
+        painter.rect_filled(rect.expand(2.0), 4, plate.gamma_multiply(0.85));
+    }
+    icons::draw(painter, icon, rect, color);
 }
 
 /// A line along the bottom of the tab strip that rises around the active
@@ -8411,6 +8461,29 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_title_reads_on_any_colour() {
+        // Every 32nd step of red, green and blue: the title's colour reads
+        // at 4.5 to 1 at least.
+        for r in (0..=255).step_by(32) {
+            for g in (0..=255).step_by(32) {
+                for b in (0..=255).step_by(32) {
+                    let bg = egui::Color32::from_rgb(r as u8, g as u8, b as u8);
+                    assert!(contrast(readable_on(bg), bg) >= 4.5, "{bg:?}");
+                }
+            }
+        }
+        assert_eq!(
+            readable_on(egui::Color32::from_rgb(0xe8, 0xc5, 0x3a)),
+            BLACK_TEXT
+        );
+        assert_eq!(
+            readable_on(egui::Color32::from_rgb(0x25, 0x63, 0xeb)),
+            WHITE_TEXT
+        );
+        assert!((contrast(egui::Color32::BLACK, egui::Color32::WHITE) - 21.0).abs() < 0.01);
+    }
 
     fn tab(labels: &[&str]) -> Tab {
         let mut panes = labels.iter().map(|l| {
