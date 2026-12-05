@@ -12,6 +12,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The PrzmTerm shell (the first tab): Left and Right move the cursor in the
   line, and Home, End, Ctrl+A, Ctrl+E and Delete work, to fix a typo in the
   middle of a command.
+- The file browser's transfers use its whole width: the name about two
+  fifths, the progress bar the rest, Cancel at the end.
 
 ### Security
 

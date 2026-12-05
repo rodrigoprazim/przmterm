@@ -966,14 +966,22 @@ impl SftpBrowser {
             egui::ScrollArea::vertical()
                 .id_salt(("sftp-transfers", self.id))
                 .max_height(4.0 * 26.0)
+                // The whole width of the browser, not just what the rows ask.
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    // The name takes about two fifths, the bar the rest.
+                    let width = ui.available_width();
+                    let name_w = (width * 0.4).clamp(160.0, 480.0);
+                    let cancel_w = 72.0;
+                    let gap = ui.spacing().item_spacing.x;
+                    let bar_w = (width - name_w - cancel_w - 3.0 * gap).max(120.0);
                     for t in self.transfers.iter().rev() {
                         ui.horizontal(|ui| {
                             ui.allocate_ui_with_layout(
-                                egui::vec2(220.0, row_h),
+                                egui::vec2(name_w, row_h),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
-                                    ui.set_min_width(220.0);
+                                    ui.set_min_width(name_w);
                                     let arrow = if t.up {
                                         crate::icons::Icon::Up
                                     } else {
@@ -996,7 +1004,7 @@ impl SftpBrowser {
                                         ui,
                                         fraction,
                                         &format!("{} of {}", size_text(t.done), size_text(t.total)),
-                                        260.0,
+                                        bar_w,
                                     );
                                     if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                                         cancel = Some(t.id);
