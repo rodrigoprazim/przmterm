@@ -350,6 +350,7 @@ mod tests {
                 reuse_disconnected: false,
                 number_duplicates: false,
                 overflow: TabOverflow::Scroll,
+                active_color: Some("#2563eb".into()),
             },
             ..Preferences::default()
         };
@@ -357,7 +358,8 @@ mod tests {
         let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
         assert!(
             text.contains("double_click = \"clone_to_window\"")
-                && text.contains("overflow = \"scroll\""),
+                && text.contains("overflow = \"scroll\"")
+                && text.contains("active_color = \"#2563eb\""),
             "{text}"
         );
         assert_eq!(Preferences::load(tmp.path()), prefs);
