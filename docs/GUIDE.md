@@ -50,7 +50,9 @@ The first tab is PrzmTerm's own small shell, not a system one: `ssh
 router-lab` opens a saved session (Tab completes the name, or `Lab/Core/` for
 a folder), `ssh -p 2222 admin@10.0.0.1` a host that is not saved, `telnet host
 [port]` a Telnet one, and `sessions [text]` lists them. Up and Down go
-through what was typed; `help` lists the commands. It also adds, deletes
+through what was typed; Left and Right move in the line (Home, End,
+Ctrl+A and Ctrl+E to its ends, Delete under the cursor); `help` lists the
+commands. It also adds, deletes
 and exports saved sessions; see [Sessions from the PrzmTerm shell](#sessions-from-the-przmterm-shell). Open another with **+**
 at the end of the tabs, a double click on the free part of the tab bar, or
 Ctrl+Shift+N (⌘⇧N on macOS).
@@ -114,8 +116,8 @@ names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
 *Sessions* (or *File* › *New Session*), or right-click a session for
-*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's; green
-still shows it open in a tab) and *Delete*. Right-click
+*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's) and
+*Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
@@ -398,8 +400,9 @@ they move into this tab. To see one session twice, clone it first (*Clone
 Session* in the tab menu). In a split tab the **⋯** menu rearranges the
 panes, moves the active pane to a tab of its own or
 separates them all into tabs again. Each pane shows its session's name, and
-connected sessions have a green icon in the session list (a terminal for
-SSH, a screen for Telnet, a cable for serial, a laptop for a local shell).
+connected sessions have a green plug before their icon in the session list,
+the icon keeping its colour (a terminal for SSH, a screen for
+Telnet, a cable for serial, a laptop for a local shell).
 
 A tab of a connection starts with an icon: a green plug while connected, a
 red unplugged one once the connection has ended. A tab you are not looking
@@ -419,6 +422,10 @@ right-click the caption to move it left or right.
   default) gives it another row; *One row* keeps it to a row that scrolls,
   with the mouse wheel or the **‹ ›** arrows at its end, and a **⌄** list of
   every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
+- the **active tab's colour**: *Default* is its terminal's background, so
+  the tab and the terminal read as one; *Custom* takes a colour of your
+  own, its title black or white to read on it, and its icons on a small
+  plate when their colour is too close to the tab's;
 - what a **double click on a tab** does: nothing (the default), close it,
   clone it (a new connection of its session in a tab of its own), clone it
   to a new window, move it to a new window, reconnect it (a disconnected

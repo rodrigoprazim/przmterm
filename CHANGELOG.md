@@ -7,6 +7,38 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The PrzmTerm shell (the first tab): Left and Right move the cursor in the
+  line, and Home, End, Ctrl+A, Ctrl+E and Delete work, to fix a typo in the
+  middle of a command.
+- The file browser's transfers use its whole width: the name about two
+  fifths, the progress bar the rest, Cancel at the end.
+- The terminal's last line stays just above the bottom edge at every font
+  size and zoom: the space left over, less than a line, goes above the
+  first line instead of under the last.
+- The active tab stands out on every background: a line runs along the
+  bottom of the tab strip and rises around the active tab, open into the
+  terminal, so the tab and its terminal read as one sheet (on Windows the
+  tabs could hardly be told from the strip).
+
+### Added
+
+- *Settings › Tabs › Active tab colour*: *Default* (the terminal's
+  background, as before) or a colour of your own (`active_color` under
+  `[tabs]`). Its title is black or white, whichever reads better (4.5 to 1
+  at least, on any colour), and a status, warning or logging icon too
+  close to the tab's colour gets a small dark or light plate under it.
+
+### Changed
+
+- *File Browser › SCP*'s hint is as short as SFTP's: "Browse and transfer
+  files over SCP".
+- Folders, sessions and scripts are offered the lively colours again (red,
+  orange, yellow, green, teal, blue, purple, pink), the buttons' own. A
+  session open in a tab no longer turns its icon green, which hid its
+  colour: a green plug, the tab's, shows before its icon.
+
 ### Security
 
 - Updates: the download goes to a new folder of a random name (private to

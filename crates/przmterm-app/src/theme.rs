@@ -787,19 +787,10 @@ pub fn question_frame(ctx: &egui::Context) -> egui::Frame {
 /// fields reach the dialog's edge and longer messages wrap inside it.
 pub const DIALOG_WIDTH: f32 = 360.0;
 
-/// The colours of folders, sessions and scripts in the side panel, by
-/// name. None of the app's own, which would read as a state: no green
-/// (connected), red (disconnected, errors), orange or amber (reconnecting,
-/// warnings, a folder's own colour) or teal (logging).
-pub const LIST_COLORS: [(&str, &str); 7] = [
-    ("Brown", "#a8795a"),
-    ("Sky", "#3db4dc"),
-    ("Blue", "#4a7ee0"),
-    ("Indigo", "#7a73f0"),
-    ("Purple", "#b062d9"),
-    ("Pink", "#d6609f"),
-    ("Slate", "#8494b0"),
-];
+/// The colours of folders, sessions and scripts in the side panel: the
+/// buttons' own. An open session shows it with a plug after its name, not
+/// with its icon's colour, so green is free to be a colour.
+pub const LIST_COLORS: [(&str, &str); 8] = BUTTON_COLORS;
 
 /// The colours of the button bar's buttons, by name: a button's fill says
 /// nothing about a session's state, so green and red are among them.
