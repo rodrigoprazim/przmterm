@@ -41,7 +41,9 @@ eframe = "0.37"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util", "fs"] }
 # ring instead of aws-lc-rs: no cmake/nasm needed to build on Windows.
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2", "des", "dsa"] }
+# 0.65.1 and up: GHSA-736f-c93q-9fwx and GHSA-9264-jvgf-6w2f fixed. The
+# floor, not only the lockfile, keeps a `cargo update` from going below.
+russh = { version = "0.65.1", default-features = false, features = ["ring", "rsa", "flate2", "des", "dsa"] }
 rand = "0.10"
 # No libudev: Linux port listing reads /sys, so no system library is needed.
 serialport = { version = "4.10", default-features = false }

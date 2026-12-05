@@ -8,17 +8,14 @@ all-features = false
 # RustSec advisories fail the check; an exception needs an entry here with
 # the advisory id and why it does not apply.
 ignore = [
-    # rsa (through russh, for RSA keys): the Marvin timing attack needs many
-    # timed RSA decryptions observed over the network. PrzmTerm only signs
-    # once per login with the user's own key and never decrypts with RSA,
-    # and no fixed release exists yet.
-    { id = "RUSTSEC-2023-0071", reason = "RSA only signs at login; no decryption oracle" },
     # chrono is unmaintained (informational, no vulnerability). PrzmTerm only
     # formats local dates and times with it (log names and headers, backups,
     # the SFTP Modified column), and russh-sftp depends on it as well. Move
     # to jiff once russh-sftp has moved off chrono.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained only; leave with russh-sftp, for jiff" },
 ]
+# A version withdrawn from crates.io fails the check: `cargo update` it.
+yanked = "deny"
 # Unmaintained crates deeper in the tree (fonts, D-Bus, Rhai's strings) are
 # reported only when PrzmTerm depends on them directly.
 unmaintained = "workspace"

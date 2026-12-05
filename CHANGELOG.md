@@ -18,6 +18,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   Before, a program of the same user (or, on Linux, another user who made
   the folder first) could replace the file between the check and its use
   (TOCTOU, CWE-367). Leftover update folders are removed at start.
+- russh 0.65.4 (GHSA-736f-c93q-9fwx and GHSA-9264-jvgf-6w2f, in parts of
+  russh PrzmTerm does not use: the agent server, and a key-exchange
+  callback that ignores the shared secret), now required from 0.65.1; with
+  it rsa 0.10.0, fixed for RUSTSEC-2023-0071 (Marvin), so `deny.toml`
+  needs no exception for it. pin-project-lite 0.2.19 (0.2.17 was yanked),
+  and `cargo deny` now fails on a yanked crate.
 
 ## [1.0.0-rc.17] - 2026-12-04
 
