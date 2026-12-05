@@ -3,22 +3,38 @@
 //! --armor --detach-sign`, as the release workflow does). Version 4 packets,
 //! the EdDSA algorithm (22) with SHA-256 or SHA-512, binary signatures;
 //! anything else is refused rather than guessed.
+//!
+//! A key's life counts: a signature is good only when the key was valid
+//! then and still is now (its expiry, from its self-signature, as `gpg`
+//! reads it). Releases may be signed by any of [`RELEASE_KEYS`], so a new
+//! key can come in a release signed by the old one before it signs any;
+//! a key taken out of the list is refused by every build after (see
+//! docs/VERSIONING.md, "Release key").
 
 use base64::Engine as _;
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256, Sha512};
 
-/// The key releases are signed with.
-pub const RELEASE_KEY: &str = include_str!("../../../docs/release-key.asc");
+/// The keys releases may be signed with: the current one, and the next
+/// one while a change of key is under way.
+pub const RELEASE_KEYS: &[&str] = &[include_str!("../../../docs/release-key.asc")];
 
 /// The OID of Ed25519 in OpenPGP's legacy EdDSA keys.
 const ED25519_OID: [u8; 9] = [0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01];
 const EDDSA: u8 = 22;
 
 /// Checks that `signature` (ASCII-armoured) is a valid signature of `data`
-/// by the primary key in `key` (ASCII-armoured).
-pub fn verify(key: &str, data: &[u8], signature: &str) -> Result<(), String> {
-    let key = public_key(&dearmor(key)?)?;
+/// by one of `keys` (ASCII-armoured public keys), made while that key was
+/// valid, and that the key has not expired since.
+pub fn verify(keys: &[&str], data: &[u8], signature: &str) -> Result<(), String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    verify_at(keys, data, signature, now)
+}
+
+/// [`verify`], `now` seconds after 1970.
+fn verify_at(keys: &[&str], data: &[u8], signature: &str, now: u64) -> Result<(), String> {
     let packets = dearmor(signature)?;
     let (tag, body) = packets_of(&packets)?
         .into_iter()
@@ -27,7 +43,43 @@ pub fn verify(key: &str, data: &[u8], signature: &str) -> Result<(), String> {
     if tag != 2 {
         return Err("not a signature".into());
     }
-    check_signature(&key, data, body)
+    let mut why = String::from("no release key");
+    for key in keys {
+        let key = public_key(&dearmor(key)?)?;
+        match check_signature(&key.key, data, body)
+            .and_then(|made| key.valid(made, now).map_err(|e| e.to_string()))
+        {
+            Ok(()) => return Ok(()),
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
+}
+
+/// A release key: its Ed25519 key, when it was made and when it expires,
+/// in seconds after 1970.
+struct Key {
+    key: VerifyingKey,
+    created: u64,
+    expires: Option<u64>,
+}
+
+impl Key {
+    /// Whether a signature made at `made` is good `now`.
+    fn valid(&self, made: u64, now: u64) -> Result<(), &'static str> {
+        if made < self.created {
+            return Err("the signature is older than the release key");
+        }
+        if let Some(end) = self.expires {
+            if made >= end {
+                return Err("the signature was made after the release key expired");
+            }
+            if now >= end {
+                return Err("the release key has expired: download the new version by hand");
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The bytes inside `-----BEGIN PGP …-----` / `-----END PGP …-----`.
@@ -117,12 +169,57 @@ fn mpi(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
         .ok_or_else(|| "truncated number".into())
 }
 
-/// The primary key of an armoured public key block.
-fn public_key(bytes: &[u8]) -> Result<VerifyingKey, String> {
-    let (tag, body) = packets_of(bytes)?
-        .into_iter()
-        .next()
-        .ok_or("the key is empty")?;
+/// Reads the subpackets of a signature's hashed area: (type, data).
+fn subpackets(mut bytes: &[u8]) -> Result<Vec<(u8, &[u8])>, String> {
+    let mut found = Vec::new();
+    while let Some((&first, rest)) = bytes.split_first() {
+        let (len, rest) = match first {
+            0..=191 => (first as usize, rest),
+            192..=254 => {
+                let (&second, rest) = rest.split_first().ok_or("truncated subpacket")?;
+                (
+                    (((first as usize) - 192) << 8) + second as usize + 192,
+                    rest,
+                )
+            }
+            255 => {
+                let (len, rest) = rest.split_at_checked(4).ok_or("truncated subpacket")?;
+                (len.iter().fold(0usize, |n, b| (n << 8) | *b as usize), rest)
+            }
+        };
+        let (packet, rest) = rest.split_at_checked(len).ok_or("truncated subpacket")?;
+        let (&kind, data) = packet.split_first().ok_or("empty subpacket")?;
+        // The top bit only marks the subpacket critical.
+        found.push((kind & 0x7F, data));
+        bytes = rest;
+    }
+    Ok(found)
+}
+
+/// A four-byte time or span, in seconds.
+fn seconds(data: &[u8]) -> Option<u64> {
+    let bytes: [u8; 4] = data.try_into().ok()?;
+    Some(u32::from_be_bytes(bytes).into())
+}
+
+/// The hashed subpackets of a version 4 signature packet, and where they
+/// end.
+fn hashed_area(body: &[u8]) -> Result<(&[u8], usize), String> {
+    let hashed_len = u16::from_be_bytes([
+        *body.get(4).ok_or("truncated signature")?,
+        *body.get(5).ok_or("truncated signature")?,
+    ]) as usize;
+    let end = 6 + hashed_len;
+    let area = body.get(6..end).ok_or("truncated signature")?;
+    Ok((area, end))
+}
+
+/// The primary key of an armoured public key block, with its life: the
+/// expiry is the one of its newest self-signature (on its user ID, or on
+/// the key itself). The block is compiled in, so it is trusted as it is.
+fn public_key(bytes: &[u8]) -> Result<Key, String> {
+    let packets = packets_of(bytes)?;
+    let (tag, body) = *packets.first().ok_or("the key is empty")?;
     if tag != 6 {
         return Err("not a public key".into());
     }
@@ -141,10 +238,51 @@ fn public_key(bytes: &[u8]) -> Result<VerifyingKey, String> {
         [0x40, rest @ ..] => rest.try_into().map_err(|_| "bad Ed25519 point")?,
         _ => return Err("bad Ed25519 point".into()),
     };
-    VerifyingKey::from_bytes(&point).map_err(|e| e.to_string())
+    let key = VerifyingKey::from_bytes(&point).map_err(|e| e.to_string())?;
+    let created = seconds(&body[1..5]).ok_or("truncated key")?;
+    // The newest certification of the key: (made, expiry span).
+    let mut newest: Option<(u64, Option<u64>)> = None;
+    for (tag, sig) in &packets[1..] {
+        if *tag == 14 {
+            // A subkey: what follows is its own.
+            break;
+        }
+        let self_signature = *tag == 2
+            && sig.first() == Some(&4)
+            && sig
+                .get(1)
+                .is_some_and(|k| (0x10..=0x13).contains(k) || *k == 0x1F);
+        if !self_signature {
+            continue;
+        }
+        let (area, _) = hashed_area(sig)?;
+        let (mut made, mut span) = (0, None);
+        for (kind, data) in subpackets(area)? {
+            match kind {
+                2 => made = seconds(data).unwrap_or(0),
+                9 => span = seconds(data),
+                _ => {}
+            }
+        }
+        if newest.is_none_or(|(m, _)| made >= m) {
+            newest = Some((made, span));
+        }
+    }
+    // An expiry span of 0 means none.
+    let expires = newest
+        .and_then(|(_, span)| span)
+        .filter(|s| *s > 0)
+        .map(|s| created + s);
+    Ok(Key {
+        key,
+        created,
+        expires,
+    })
 }
 
-fn check_signature(key: &VerifyingKey, data: &[u8], body: &[u8]) -> Result<(), String> {
+/// Checks the signature packet `body` over `data`; returns when it was
+/// made (seconds after 1970).
+fn check_signature(key: &VerifyingKey, data: &[u8], body: &[u8]) -> Result<u64, String> {
     // Version, type, key algorithm, hash algorithm, hashed subpackets.
     let [4, kind, algorithm, hash, ..] = *body else {
         return Err("not a version 4 signature".into());
@@ -155,11 +293,12 @@ fn check_signature(key: &VerifyingKey, data: &[u8], body: &[u8]) -> Result<(), S
     if algorithm != EDDSA {
         return Err("not an EdDSA signature".into());
     }
-    let hashed_len = u16::from_be_bytes([
-        *body.get(4).ok_or("truncated signature")?,
-        *body.get(5).ok_or("truncated signature")?,
-    ]) as usize;
-    let hashed_end = 6 + hashed_len;
+    let (area, hashed_end) = hashed_area(body)?;
+    // When it was made: required, and part of what is signed.
+    let made = subpackets(area)?
+        .into_iter()
+        .find_map(|(kind, data)| (kind == 2).then(|| seconds(data)).flatten())
+        .ok_or("the signature does not say when it was made")?;
     let trailer_part = body.get(..hashed_end).ok_or("truncated signature")?;
     let rest = &body[hashed_end..];
     let (unhashed_len, rest) = rest.split_at_checked(2).ok_or("truncated signature")?;
@@ -197,7 +336,8 @@ fn check_signature(key: &VerifyingKey, data: &[u8], body: &[u8]) -> Result<(), S
         raw[at + 32 - part.len()..at + 32].copy_from_slice(part);
     }
     key.verify_strict(&digest, &Signature::from_bytes(&raw))
-        .map_err(|_| "the signature does not match the file".into())
+        .map_err(|_| "the signature does not match the file".to_string())?;
+    Ok(made)
 }
 
 #[cfg(test)]
@@ -207,17 +347,60 @@ mod tests {
     const SUMS: &[u8] = include_bytes!("../testdata/rc1-SHA256SUMS.txt");
     const SIG: &str = include_str!("../testdata/rc1-SHA256SUMS.txt.asc");
 
+    const RELEASE_KEY: &str = RELEASE_KEYS[0];
+
     #[test]
     fn checks_a_real_release() {
-        assert_eq!(verify(RELEASE_KEY, SUMS, SIG), Ok(()));
+        assert_eq!(verify(RELEASE_KEYS, SUMS, SIG), Ok(()));
+    }
+
+    #[test]
+    fn reads_the_release_key_life() {
+        // gpg --show-keys: made 2026-11-08, expires 2031-11-07.
+        let key = public_key(&dearmor(RELEASE_KEY).unwrap()).unwrap();
+        assert_eq!(key.created, 1_794_112_317);
+        assert_eq!(key.expires, Some(1_951_792_317));
+    }
+
+    #[test]
+    fn an_expired_key_signs_nothing() {
+        let key = public_key(&dearmor(RELEASE_KEY).unwrap()).unwrap();
+        let end = key.expires.unwrap();
+        // The real signature, checked on the key's last day and after it.
+        assert_eq!(verify_at(&[RELEASE_KEY], SUMS, SIG, end - 1), Ok(()));
+        let late = verify_at(&[RELEASE_KEY], SUMS, SIG, end).unwrap_err();
+        assert!(late.contains("expired"), "{late}");
+        // Signatures made outside the key's life.
+        assert!(key.valid(key.created - 1, key.created).is_err());
+        assert!(key.valid(end, end - 1).is_err());
+        assert!(key.valid(key.created, end - 1).is_ok());
+        let forever = Key {
+            expires: None,
+            ..key
+        };
+        assert!(forever.valid(u64::from(u32::MAX), u64::MAX).is_ok());
+    }
+
+    #[test]
+    fn any_listed_key_may_sign() {
+        // A day after the key was made.
+        let made = 1_794_200_000;
+        assert_eq!(
+            verify_at(&[RELEASE_KEY, RELEASE_KEY], SUMS, SIG, made),
+            Ok(())
+        );
+        assert!(
+            verify_at(&[], SUMS, SIG, made).is_err(),
+            "no key, no release"
+        );
     }
 
     #[test]
     fn refuses_changed_files_and_other_keys() {
         let mut changed = SUMS.to_vec();
         changed[0] ^= 1;
-        assert!(verify(RELEASE_KEY, &changed, SIG).is_err());
-        assert!(verify(RELEASE_KEY, b"", SIG).is_err());
+        assert!(verify(RELEASE_KEYS, &changed, SIG).is_err());
+        assert!(verify(RELEASE_KEYS, b"", SIG).is_err());
         // A signature that is not the release key's: one bit of the
         // numbers flipped.
         let packets = dearmor(SIG).unwrap();
@@ -228,8 +411,11 @@ mod tests {
             "-----BEGIN PGP SIGNATURE-----\n\n{}\n-----END PGP SIGNATURE-----\n",
             base64::engine::general_purpose::STANDARD.encode(&bent)
         );
-        assert!(verify(RELEASE_KEY, SUMS, &armour).is_err());
-        assert!(verify(RELEASE_KEY, SUMS, "nonsense").is_err());
-        assert!(verify(SIG, SUMS, SIG).is_err(), "a signature is not a key");
+        assert!(verify(RELEASE_KEYS, SUMS, &armour).is_err());
+        assert!(verify(RELEASE_KEYS, SUMS, "nonsense").is_err());
+        assert!(
+            verify(&[SIG], SUMS, SIG).is_err(),
+            "a signature is not a key"
+        );
     }
 }

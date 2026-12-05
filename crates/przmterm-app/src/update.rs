@@ -616,7 +616,7 @@ fn fetch_and_install(
     // them and the file matches.
     let sums = small(sums_url)?;
     let signature = small(sig_url)?;
-    crate::openpgp::verify(crate::openpgp::RELEASE_KEY, sums.as_bytes(), &signature)
+    crate::openpgp::verify(crate::openpgp::RELEASE_KEYS, sums.as_bytes(), &signature)
         .map_err(|e| format!("the checksums are not signed by the release key: {e}"))?;
     let expected = expected_sum(&sums, &asset.name)
         .ok_or_else(|| format!("{} is not in the signed checksums", asset.name))?;

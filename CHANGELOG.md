@@ -24,6 +24,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
   it rsa 0.10.0, fixed for RUSTSEC-2023-0071 (Marvin), so `deny.toml`
   needs no exception for it. pin-project-lite 0.2.19 (0.2.17 was yanked),
   and `cargo deny` now fails on a yanked crate.
+- The update check honours the release key's life: a signature counts only
+  if it was made while the key was valid and the key has not expired since
+  (today's key expires on 2031-11-07). Releases may be signed by any of a
+  list of keys compiled in, so the key can be changed without breaking
+  updates; docs/VERSIONING.md describes how, and what to do if it leaks.
+  Publishing a release now goes through the `release` environment, which
+  can hold the key and require the maintainer's approval.
 
 ## [1.0.0-rc.17] - 2026-12-04
 
