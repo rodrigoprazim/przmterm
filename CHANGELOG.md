@@ -14,6 +14,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   middle of a command.
 - The file browser's transfers use its whole width: the name about two
   fifths, the progress bar the rest, Cancel at the end.
+- The terminal's last line stays just above the bottom edge at every font
+  size and zoom: the space left over, less than a line, goes above the
+  first line instead of under the last.
 
 ### Security
 
