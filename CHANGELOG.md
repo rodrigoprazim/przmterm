@@ -17,6 +17,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The terminal's last line stays just above the bottom edge at every font
   size and zoom: the space left over, less than a line, goes above the
   first line instead of under the last.
+- The active tab stands out on every background: a line runs along the
+  bottom of the tab strip and rises around the active tab, open into the
+  terminal, so the tab and its terminal read as one sheet (on Windows the
+  tabs could hardly be told from the strip).
 
 ### Security
 

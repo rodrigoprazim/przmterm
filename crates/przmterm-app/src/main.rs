@@ -1009,6 +1009,9 @@ struct PrzmApp {
     tab_scroll: Option<f32>,
     /// The tab last scrolled into view in the tab bar.
     tab_revealed: Option<usize>,
+    /// Where the active tab was drawn (what of it showed) and its colour,
+    /// for the outline that joins it to the terminal.
+    active_tab_place: Option<(egui::Rect, egui::Color32)>,
     /// A message for the status bar, set anywhere during a frame.
     notice: Option<String>,
     /// The message the status bar shows, and since when.
@@ -1248,6 +1251,7 @@ impl PrzmApp {
             tab_scroll: None,
             window_watch: diagnostics::WindowWatch::default(),
             tab_revealed: None,
+            active_tab_place: None,
             notice: None,
             status: None,
             import_result: None,
@@ -1757,10 +1761,7 @@ impl PrzmApp {
                         closing = true;
                     }
                     actions.extend(self.shortcuts(&ctx));
-                    egui::Panel::top("tabs")
-                        .frame(theme::tab_strip())
-                        .show_separator_line(false)
-                        .show(ui, |ui| self.tab_bar(ui, &mut actions));
+                    self.tab_strip(ui, &mut actions);
                     self.terminal_area(ui, &mut actions);
                 },
             );
@@ -5064,6 +5065,22 @@ impl PrzmApp {
     }
 
     /// The tabs of the current window, with + at the end.
+    /// The tab strip, then the outline that joins the active tab to the
+    /// terminal under it.
+    fn tab_strip(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        self.active_tab_place = None;
+        let shown = egui::Panel::top("tabs")
+            .frame(theme::tab_strip())
+            .show_separator_line(false)
+            .show(ui, |ui| self.tab_bar(ui, actions));
+        let strip = shown.response.rect;
+        let painter = ui
+            .ctx()
+            .layer_painter(shown.response.layer_id)
+            .with_clip_rect(strip);
+        outline_active_tab(&painter, strip, self.active_tab_place);
+    }
+
     fn tab_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         // The active tab is on screen: its output has been seen.
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -5288,6 +5305,11 @@ impl PrzmApp {
                 tab.pane().view.ink(),
             );
             placed.push((i, tab_button.rect));
+            if i == self.active_tab {
+                let shown = tab_button.rect.intersect(ui.clip_rect());
+                let fill = view::rgb(tab.pane().view.ink().bg);
+                self.active_tab_place = Some((shown, fill));
+            }
             if reveal && i == self.active_tab {
                 tab_button.scroll_to_me(None);
             }
@@ -7394,6 +7416,38 @@ fn tree_row(
     response
 }
 
+/// A line along the bottom of the tab strip that rises around the active
+/// tab (`tab`: where it showed, and its fill): the tab and the terminal
+/// under it read as one sheet, whatever the colours.
+fn outline_active_tab(
+    painter: &egui::Painter,
+    strip: egui::Rect,
+    tab: Option<(egui::Rect, egui::Color32)>,
+) {
+    let stroke = egui::Stroke::new(1.0, theme::p().border_strong);
+    let y = strip.bottom() - 0.5;
+    let Some((tab, fill)) = tab.filter(|(t, _)| t.width() > 1.0) else {
+        painter.hline(strip.x_range(), y, stroke);
+        return;
+    };
+    painter.hline(strip.left()..=tab.left(), y, stroke);
+    painter.hline(tab.right()..=strip.right(), y, stroke);
+    let sheet = egui::Rect::from_min_max(tab.min, egui::pos2(tab.right(), y + 0.5));
+    let top = egui::CornerRadius {
+        nw: 6,
+        ne: 6,
+        sw: 0,
+        se: 0,
+    };
+    painter.rect_stroke(sheet, top, stroke, egui::StrokeKind::Inside);
+    // Open at the bottom: the tab runs into the terminal.
+    painter.hline(
+        (tab.left() + 1.0)..=(tab.right() - 1.0),
+        y,
+        egui::Stroke::new(1.0, fill),
+    );
+}
+
 /// Starts dragging `path` from `response`, with its name following the
 /// pointer.
 fn drag_item(ui: &egui::Ui, response: &egui::Response, path: &std::path::Path, name: &str) {
@@ -8164,10 +8218,7 @@ impl eframe::App for PrzmApp {
 
         // Added after the session list: the tabs and buttons span the
         // terminal only, and the session list reaches up to the toolbar.
-        egui::Panel::top("tabs")
-            .frame(theme::tab_strip())
-            .show_separator_line(false)
-            .show(ui, |ui| self.tab_bar(ui, &mut actions));
+        self.tab_strip(ui, &mut actions);
 
         if self.buttons.visible {
             egui::Panel::bottom("buttons").show(ui, |ui| {
