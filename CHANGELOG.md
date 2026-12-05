@@ -31,6 +31,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   updates; docs/VERSIONING.md describes how, and what to do if it leaks.
   Publishing a release now goes through the `release` environment, which
   can hold the key and require the maintainer's approval.
+- Regular expressions run on what the remote sends (keyword highlighting,
+  triggers, find, the CLI's `--prompt`) give up after 100,000 backtracking
+  steps on a piece of text instead of the library's million, so a rule that
+  backtracks badly cannot stall the terminal; the escape sequence reader no
+  longer relies on every parameter group having a number.
 
 ## [1.0.0-rc.17] - 2026-12-04
 

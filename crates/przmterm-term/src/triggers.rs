@@ -45,7 +45,7 @@ impl TriggerEngine {
                 continue;
             }
             let matcher = if t.regex {
-                match fancy_regex::Regex::new(&t.pattern) {
+                match crate::remote_regex(&t.pattern) {
                     Ok(re) => Matcher::Regex(re),
                     Err(e) => {
                         problems.push(format!("trigger {}: bad regular expression: {e}", i + 1));

@@ -79,7 +79,7 @@ impl Highlighter {
                 } else {
                     format!("(?i){}", k.regex)
                 };
-                match fancy_regex::Regex::new(&pattern) {
+                match crate::remote_regex(&pattern) {
                     Ok(re) => Matcher::Regex(re),
                     Err(e) => {
                         problems.push(format!("rule {}: bad regular expression: {e}", i + 1));

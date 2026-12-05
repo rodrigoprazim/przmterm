@@ -164,7 +164,7 @@ fn real_main() -> Result<()> {
             };
             let opts = run::Options {
                 commands,
-                prompt: fancy_regex::Regex::new(&prompt)
+                prompt: przmterm_term::remote_regex(&prompt)
                     .with_context(|| format!("--prompt `{prompt}`"))?,
                 timeout: std::time::Duration::from_secs(timeout),
                 settle: std::time::Duration::from_millis(settle),

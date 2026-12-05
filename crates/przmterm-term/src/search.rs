@@ -36,7 +36,7 @@ impl Pattern {
             } else {
                 format!("(?i){text}")
             };
-            Matcher::Regex(fancy_regex::Regex::new(&pattern).map_err(|e| e.to_string())?)
+            Matcher::Regex(crate::remote_regex(&pattern).map_err(|e| e.to_string())?)
         } else {
             Matcher::Text(fold(text.chars(), match_case))
         };
