@@ -15,6 +15,19 @@
 //! scrollback [display offset](Screen::display_offset)) and combined indices
 //! (`0..total_lines()`: scrollback first, then the screen) for selections.
 
+/// Backtracking steps a regular expression may take on one piece of the
+/// remote's text before it gives up there (no match): a highlighting rule,
+/// trigger or search that backtracks badly cannot stall the terminal.
+pub const BACKTRACK_LIMIT: usize = 100_000;
+
+/// A regular expression to run on text from the remote: highlighting,
+/// triggers and search, with [`BACKTRACK_LIMIT`].
+pub fn remote_regex(pattern: &str) -> Result<fancy_regex::Regex, fancy_regex::Error> {
+    fancy_regex::RegexBuilder::new(pattern)
+        .backtrack_limit(BACKTRACK_LIMIT)
+        .build()
+}
+
 pub mod highlight;
 pub mod log;
 pub mod plain;
@@ -991,7 +1004,8 @@ impl Screen {
         let mut i = 0;
         while i < groups.len() {
             let group = groups[i];
-            let code = group[0];
+            // vte gives every group a first number; not taken on trust.
+            let code = group.first().copied().unwrap_or(0);
             match code {
                 0 => self.pen = Style::default(),
                 1 => self.pen.bold = true,
@@ -1018,7 +1032,10 @@ impl Screen {
                     let (spec, used): (Vec<u16>, usize) = if group.len() > 1 {
                         (group[1..].to_vec(), 0)
                     } else {
-                        let rest: Vec<u16> = groups[i + 1..].iter().map(|g| g[0]).collect();
+                        let rest: Vec<u16> = groups[i + 1..]
+                            .iter()
+                            .map(|g| g.first().copied().unwrap_or(0))
+                            .collect();
                         let used = match rest.first() {
                             Some(5) => 2,
                             Some(2) => 4,
@@ -1090,7 +1107,11 @@ impl Perform for Screen {
             return;
         }
         let private = intermediates.first() == Some(&b'?');
-        let raw: Vec<u16> = params.iter().map(|g| g[0]).collect();
+        // A group without a number counts as missing (the default).
+        let raw: Vec<u16> = params
+            .iter()
+            .map(|g| g.first().copied().unwrap_or(0))
+            .collect();
         // Missing or zero parameters mean "use the default".
         let arg = |i: usize, default: usize| -> usize {
             match raw.get(i) {
@@ -1298,6 +1319,19 @@ fn unsupported(what: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_regex_that_backtracks_badly_gives_up() {
+        // A backreference makes fancy-regex backtrack: exponential here.
+        let re = remote_regex(r"(a|aa)+\1c").unwrap();
+        let line = "a".repeat(40);
+        let started = std::time::Instant::now();
+        assert!(re.is_match(&line).is_err(), "stopped, not matched");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        // Ordinary rules are not affected.
+        let ok = remote_regex(r"(?i)\berror\b").unwrap();
+        assert_eq!(ok.is_match("Link ERROR on port 3").ok(), Some(true));
+    }
 
     #[test]
     fn a_smaller_history_drops_the_oldest_lines() {

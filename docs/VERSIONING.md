@@ -79,7 +79,7 @@ when its secret is set, so a release still builds without them:
 | --- | --- | --- |
 | Windows `.exe` | Authenticode through the [SignPath Foundation](https://signpath.org) (free for open source; not approved yet, so releases are unsigned); the job waits until the request is approved on SignPath | secret `SIGNPATH_API_TOKEN`; variable `SIGNPATH_ORGANIZATION_ID`; optional `SIGNPATH_PROJECT_SLUG` (default `przmterm`) and `SIGNPATH_POLICY_SLUG` (default `release-signing`) |
 | macOS app | `PrzmTerm.app` on a disk image, made by `scripts/macos-app.sh`, with an ad-hoc signature (`codesign -s -`); not notarised, which needs a paid Apple Developer account | none |
-| `SHA256SUMS.txt` | detached GPG signature `SHA256SUMS.txt.asc`, covering every archive | secrets `RELEASE_GPG_KEY` (armoured private key) and `RELEASE_GPG_PASSPHRASE` |
+| `SHA256SUMS.txt` | detached GPG signature `SHA256SUMS.txt.asc`, covering every archive | secrets `RELEASE_GPG_KEY` (armoured private key) and `RELEASE_GPG_PASSPHRASE`, in the `release` environment (see [Release key](#release-key)) |
 
 SignPath checks the files against [.signpath/artifact-configuration.xml](../.signpath/artifact-configuration.xml),
 which goes into the SignPath project: both executables must say product
@@ -94,6 +94,46 @@ gpg --armor --export-secret-keys "PrzmTerm releases" | gh secret set RELEASE_GPG
 gh secret set RELEASE_GPG_PASSPHRASE          # the passphrase chosen above
 gpg --armor --export "PrzmTerm releases" > docs/release-key.asc   # commit it
 ```
+
+## Release key
+
+The app checks an update's `SHA256SUMS.txt.asc` against the keys compiled
+into it (`RELEASE_KEYS` in `crates/przmterm-app/src/openpgp.rs`, today only
+`docs/release-key.asc`). A signature is good only when it was made while
+the key was valid and the key has not expired since; the expiry is read from
+the key's newest self-signature, as `gpg` reads it. The current key was made
+on 2026-11-08 and expires on 2031-11-07.
+
+**Changing the key** (before the old one expires, or to shorten its life):
+
+1. Make the next key and keep it offline:
+   `gpg --quick-generate-key "PrzmTerm releases <date>" ed25519 sign 2y`.
+2. Commit its public key as `docs/release-key-next.asc` and add it to
+   `RELEASE_KEYS`. Release this version as usual, signed with the current
+   key: every copy that installs it trusts both.
+3. From the next release, sign with the new key: put it in the
+   `RELEASE_GPG_KEY` secret, move it to `docs/release-key.asc`, update the
+   fingerprint in README.md, and keep the old one listed for a release or
+   two (copies that skipped a version still find it).
+4. Take the old key out of `RELEASE_KEYS`.
+
+A copy whose keys have all expired says so and asks for the new version to
+be downloaded by hand. To give a key longer, `gpg --quick-set-expire <fpr>
+2y` and commit the exported key: the newest self-signature counts.
+
+**A key that leaked** cannot be revoked in copies already installed: they
+have no way to learn of it but an update. Release at once, signed with a new
+key, a version that lists only the new key, and announce it; copies that
+install it stop trusting the old one. What keeps the key from leaking:
+
+- The private key lives only in the `RELEASE_GPG_KEY` secret of the
+  `release` environment (repository *Settings › Environments*), with the
+  maintainer as required reviewer and *Deployment branches and tags*
+  limited to tags `v*`: the publish job, the only one that signs, waits for
+  that approval, and test builds never reach it.
+- A tag ruleset (*Settings › Rules › Rulesets*, target tags `v*`) lets only
+  the maintainer create, move or delete release tags.
+- Two-factor authentication on the GitHub account.
 
 ## Test builds
 

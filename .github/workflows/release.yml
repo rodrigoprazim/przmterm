@@ -207,6 +207,10 @@ jobs:
     needs: [verify, build]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    # Signing waits for the maintainer's approval when the `release`
+    # environment requires it and holds the key (docs/VERSIONING.md,
+    # "Release key"). Test builds never get here.
+    environment: release
     env:
       # The checksums are signed when the release key is set
       # (docs/VERSIONING.md, "Signing").

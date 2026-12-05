@@ -7,6 +7,36 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Updates: the download goes to a new folder of a random name (private to
+  the user on Linux and macOS) instead of one named after the version, and
+  the file is checked against the signed checksum again where it is used:
+  archives are unpacked from the checked bytes, the `.dmg` and `.deb` are
+  checked right before they are opened, and the Windows setup program is
+  checked, and held so it cannot change, when PrzmTerm restarts to run it.
+  Before, a program of the same user (or, on Linux, another user who made
+  the folder first) could replace the file between the check and its use
+  (TOCTOU, CWE-367). Leftover update folders are removed at start.
+- russh 0.65.4 (GHSA-736f-c93q-9fwx and GHSA-9264-jvgf-6w2f, in parts of
+  russh PrzmTerm does not use: the agent server, and a key-exchange
+  callback that ignores the shared secret), now required from 0.65.1; with
+  it rsa 0.10.0, fixed for RUSTSEC-2023-0071 (Marvin), so `deny.toml`
+  needs no exception for it. pin-project-lite 0.2.19 (0.2.17 was yanked),
+  and `cargo deny` now fails on a yanked crate.
+- The update check honours the release key's life: a signature counts only
+  if it was made while the key was valid and the key has not expired since
+  (today's key expires on 2031-11-07). Releases may be signed by any of a
+  list of keys compiled in, so the key can be changed without breaking
+  updates; docs/VERSIONING.md describes how, and what to do if it leaks.
+  Publishing a release now goes through the `release` environment, which
+  can hold the key and require the maintainer's approval.
+- Regular expressions run on what the remote sends (keyword highlighting,
+  triggers, find, the CLI's `--prompt`) give up after 100,000 backtracking
+  steps on a piece of text instead of the library's million, so a rule that
+  backtracks badly cannot stall the terminal; the escape sequence reader no
+  longer relies on every parameter group having a number.
+
 ## [1.0.0-rc.17] - 2026-12-04
 
 ### Added

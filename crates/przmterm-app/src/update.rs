@@ -442,7 +442,7 @@ pub enum Stage {
     /// Installed: start the new version from here. On Windows, when the
     /// setup program installed this copy, the new setup program (see
     /// [`is_setup`]), which installs it once this copy has quit.
-    Installed(PathBuf),
+    Installed(Ready),
     /// Not installed (a development build, or no right to replace the
     /// files): the checked file, left in Downloads and opened.
     Saved {
@@ -451,6 +451,95 @@ pub enum Stage {
     },
     Failed(String),
     Cancelled,
+}
+
+/// What to start once this copy has quit: the new version, or the new
+/// setup program with its signed checksum, checked again right before it
+/// runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ready {
+    pub program: PathBuf,
+    checksum: Option<String>,
+}
+
+impl Ready {
+    fn program(program: PathBuf) -> Self {
+        Self {
+            program,
+            checksum: None,
+        }
+    }
+}
+
+/// The folders an update works in: `przmterm-update-` and a random part,
+/// under the temporary folder, made anew (never one already there) and,
+/// on Linux and macOS, for this user alone.
+const WORK_PREFIX: &str = "przmterm-update-";
+
+fn work_dir() -> Result<tempfile::TempDir, String> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(WORK_PREFIX);
+    // Not left to the umask: no one else may look in or write.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder
+        .tempdir()
+        .map_err(|e| format!("cannot make a folder for the update: {e}"))
+}
+
+/// The contents of `path`, if their SHA-256 is `expected`: what is used is
+/// what was checked, whatever happens to the file afterwards.
+fn read_checked(path: &Path, expected: &str) -> Result<Vec<u8>, String> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let got = hex(&Sha256::digest(&data));
+    if got != expected {
+        return Err(format!(
+            "{} changed after it was checked ({got} instead of {expected})",
+            path.display()
+        ));
+    }
+    Ok(data)
+}
+
+/// Opens `path` and checks its SHA-256 is `expected`, for another program
+/// to use it next. On Windows the file stays open with others allowed to
+/// read it but not to write, rename or delete it, so it cannot change
+/// between the check and its use while the returned file is held.
+fn open_checked(path: &Path, expected: &str) -> Result<std::fs::File, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// FILE_SHARE_READ: others may read, not write or delete.
+        const SHARE_READ: u32 = 0x1;
+        options.share_mode(SHARE_READ);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let got = hex(&hasher.finalize());
+    if got != expected {
+        return Err(format!(
+            "{} changed after it was checked ({got} instead of {expected})",
+            path.display()
+        ));
+    }
+    Ok(file)
 }
 
 /// A release being downloaded, checked and installed in the background.
@@ -527,15 +616,15 @@ fn fetch_and_install(
     // them and the file matches.
     let sums = small(sums_url)?;
     let signature = small(sig_url)?;
-    crate::openpgp::verify(crate::openpgp::RELEASE_KEY, sums.as_bytes(), &signature)
+    crate::openpgp::verify(crate::openpgp::RELEASE_KEYS, sums.as_bytes(), &signature)
         .map_err(|e| format!("the checksums are not signed by the release key: {e}"))?;
     let expected = expected_sum(&sums, &asset.name)
         .ok_or_else(|| format!("{} is not in the signed checksums", asset.name))?;
 
-    let work = std::env::temp_dir().join(format!("przmterm-update-{}", found.version));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let file = work.join(&asset.name);
+    // A new folder of a name no one can guess (never one left there), the
+    // file checked again whenever it is used.
+    let work = work_dir()?;
+    let file = work.path().join(&asset.name);
     let mut response = net.get(&asset.url).call().map_err(|e| e.to_string())?;
     let total = response
         .body()
@@ -563,7 +652,6 @@ fn fetch_and_install(
     drop(out);
     let got = hex(&hasher.finalize());
     if got != expected {
-        let _ = std::fs::remove_dir_all(&work);
         return Err(format!(
             "the download does not match the signed checksum ({got} instead of {expected})"
         ));
@@ -572,21 +660,25 @@ fn fetch_and_install(
     set(Stage::Installing);
     let why = match place() {
         None => Some("this is not an installed release".to_string()),
-        Some(place) => match install(&file, &place, &work) {
-            Ok(start) => {
-                let _ = std::fs::remove_dir_all(&work);
-                return Ok(Stage::Installed(start));
+        Some(place) => match install(&file, &expected, &place, work.path()) {
+            // The setup program runs once this copy has quit: its folder
+            // stays until then (and goes at the next start).
+            Ok(ready) if ready.checksum.is_some() => {
+                let _ = work.keep();
+                return Ok(Stage::Installed(ready));
             }
+            Ok(ready) => return Ok(Stage::Installed(ready)),
             Err(e) => Some(e),
         },
     };
-    // Kept for the user to install by hand.
+    // Kept for the user to install by hand: the bytes that were checked.
     let downloads = dirs::download_dir()
         .or_else(dirs::home_dir)
         .ok_or("no Downloads folder")?;
     let saved = downloads.join(&asset.name);
-    std::fs::copy(&file, &saved).map_err(|e| format!("{}: {e}", saved.display()))?;
-    let _ = std::fs::remove_dir_all(&work);
+    let data = read_checked(&file, &expected)?;
+    std::fs::write(&saved, data).map_err(|e| format!("{}: {e}", saved.display()))?;
+    drop(work);
     if cfg!(target_os = "macos") {
         // Opening the disk image shows PrzmTerm.app to drag to Applications.
         let _ = std::process::Command::new("open").arg(&saved).spawn();
@@ -611,27 +703,38 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Puts the checked release in place of this copy; returns what to start.
-fn install(file: &Path, place: &Place, work: &Path) -> Result<PathBuf, String> {
+/// Puts the checked release (`file`, whose SHA-256 is `expected`) in place
+/// of this copy; returns what to start. The file is checked again where it
+/// is used: an archive is read once and unpacked from what was checked, and
+/// what another program opens is checked right before.
+fn install(file: &Path, expected: &str, place: &Place, work: &Path) -> Result<Ready, String> {
     match place {
-        Place::Bundle(bundle) => install_bundle(file, bundle, work),
-        Place::Folder(dir) => install_folder(file, dir),
-        Place::Setup(_) if is_setup(file) => {
-            // Kept out of `work`, which goes; removed at the next start.
-            let setup = std::env::temp_dir().join(file.file_name().ok_or("no file name")?);
-            std::fs::copy(file, &setup).map_err(|e| format!("{}: {e}", setup.display()))?;
-            Ok(setup)
+        Place::Bundle(bundle) => {
+            let _held = open_checked(file, expected)?;
+            install_bundle(file, bundle, work).map(Ready::program)
         }
+        Place::Folder(dir) => {
+            install_folder(&read_checked(file, expected)?, dir).map(Ready::program)
+        }
+        // Runs once this copy has quit, checked again then
+        // ([`start_after_exit`]).
+        Place::Setup(_) if is_setup(file) => Ok(Ready {
+            program: file.to_path_buf(),
+            checksum: Some(expected.to_string()),
+        }),
         // A release without a setup program: its files, if they can be
         // written.
-        Place::Setup(dir) => install_folder(file, dir),
+        Place::Setup(dir) => {
+            install_folder(&read_checked(file, expected)?, dir).map(Ready::program)
+        }
         Place::Deb(dir) if is_deb(file) => {
+            let _held = open_checked(file, expected)?;
             run(
                 "pkexec",
                 &["dpkg".as_ref(), "-i".as_ref(), file.as_os_str()],
             )
             .map_err(|e| format!("the package was not installed ({e})"))?;
-            Ok(dir.join(PROGRAMS[0]))
+            Ok(Ready::program(dir.join(PROGRAMS[0])))
         }
         // /usr/bin is not ours to write: left in Downloads.
         Place::Deb(_) => Err("this copy came from the .deb, and the release has none".into()),
@@ -712,7 +815,7 @@ const PROGRAMS: [&str; 2] = if cfg!(windows) {
 /// puts them in place of these. A running program cannot be overwritten on
 /// Windows, but it can be renamed: the old one becomes `….old`, deleted at
 /// the next start ([`clean_up`]).
-fn install_folder(archive: &Path, dir: &Path) -> Result<PathBuf, String> {
+fn install_folder(archive: &[u8], dir: &Path) -> Result<PathBuf, String> {
     writable(dir)?;
     let mut new = Vec::new();
     unpack(archive, &mut |name, data| {
@@ -756,11 +859,10 @@ type Take<'a> = dyn FnMut(&str, &[u8]) -> Result<(), String> + 'a;
 
 /// Calls `take(file name, contents)` for each file in the release archive.
 #[allow(unused_variables)]
-fn unpack(archive: &Path, take: &mut Take) -> Result<(), String> {
+fn unpack(archive: &[u8], take: &mut Take) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
         for entry in tar.entries().map_err(|e| e.to_string())? {
             let mut entry = entry.map_err(|e| e.to_string())?;
             if !entry.header().entry_type().is_file() {
@@ -779,8 +881,8 @@ fn unpack(archive: &Path, take: &mut Take) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-        let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        let mut zip =
+            zip::ZipArchive::new(std::io::Cursor::new(archive)).map_err(|e| e.to_string())?;
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
             if !entry.is_file() {
@@ -810,23 +912,31 @@ fn writable(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot write in {}: {e}", dir.display()))
 }
 
-/// Deletes what an update on Windows left behind (`….exe.old`, the setup
-/// program).
+/// Deletes what an update left behind: its folders (the setup program's,
+/// kept until it ran) and, on Windows, `….exe.old` and the setup program of
+/// versions before 1.0.0-rc.18.
 pub fn clean_up() {
-    if !cfg!(windows) {
-        return;
-    }
     if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+        // An hour old at least: not another copy's update under way.
+        let hour = std::time::Duration::from_secs(3600);
         for entry in entries.flatten() {
             let path = entry.path();
-            let ours = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("przmterm-"));
-            if ours && is_setup(&path) {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age >= hour);
+            if name.starts_with(WORK_PREFIX) && old && path.is_dir() {
+                let _ = std::fs::remove_dir_all(&path);
+            } else if cfg!(windows) && name.starts_with("przmterm-") && is_setup(&path) {
                 let _ = std::fs::remove_file(&path);
             }
         }
+    }
+    if !cfg!(windows) {
+        return;
     }
     if let Some(dir) = std::env::current_exe()
         .ok()
@@ -838,8 +948,15 @@ pub fn clean_up() {
     }
 }
 
-/// Starts `program` (the new version) once this process has ended.
-pub fn start_after_exit(program: &Path) -> Result<(), String> {
+/// Starts the new version once this process has ended. A setup program is
+/// checked against its signed checksum first and held open, so it cannot
+/// change, until it has started.
+pub fn start_after_exit(ready: &Ready) -> Result<(), String> {
+    let program = ready.program.as_path();
+    let _held = match &ready.checksum {
+        Some(sum) => Some(open_checked(program, sum)?),
+        None => None,
+    };
     let mut cmd;
     if cfg!(windows) && is_setup(program) {
         // Installs quietly over this copy, for everyone or for this user as
@@ -1032,6 +1149,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_update_works_in_a_new_private_folder() {
+        let (a, b) = (work_dir().unwrap(), work_dir().unwrap());
+        assert_ne!(a.path(), b.path(), "a name no one can guess");
+        for dir in [&a, &b] {
+            let name = dir.path().file_name().unwrap().to_str().unwrap();
+            assert!(name.starts_with(WORK_PREFIX) && name.len() > WORK_PREFIX.len());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(a.path()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "this user's alone");
+        }
+    }
+
+    #[test]
+    fn a_file_changed_after_its_check_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("przmterm-9-windows-x86_64-setup.exe");
+        std::fs::write(&file, b"the release").unwrap();
+        let sum = hex(&Sha256::digest(b"the release"));
+        assert_eq!(read_checked(&file, &sum).unwrap(), b"the release");
+        assert!(open_checked(&file, &sum).is_ok());
+
+        std::fs::write(&file, b"something else").unwrap();
+        assert!(read_checked(&file, &sum).unwrap_err().contains("changed"));
+        assert!(open_checked(&file, &sum).unwrap_err().contains("changed"));
+        // A setup program is checked again when it is about to run.
+        let ready = Ready {
+            program: file,
+            checksum: Some(sum),
+        };
+        assert!(start_after_exit(&ready).unwrap_err().contains("changed"));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn installs_the_programs_of_an_archive() {
@@ -1059,7 +1212,7 @@ mod tests {
         let dir = tmp.path().join("bin");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("przmterm"), "old").unwrap();
-        let start = install_folder(&archive, &dir).unwrap();
+        let start = install_folder(&std::fs::read(&archive).unwrap(), &dir).unwrap();
         assert_eq!(start, dir.join("przmterm"));
         assert_eq!(std::fs::read(dir.join("przmterm")).unwrap(), b"new app");
         assert_eq!(std::fs::read(dir.join("przm")).unwrap(), b"new cli");
