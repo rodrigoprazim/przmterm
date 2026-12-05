@@ -400,8 +400,8 @@ they move into this tab. To see one session twice, clone it first (*Clone
 Session* in the tab menu). In a split tab the **⋯** menu rearranges the
 panes, moves the active pane to a tab of its own or
 separates them all into tabs again. Each pane shows its session's name, and
-connected sessions have a green plug at the end of their row in the session
-list, their icon keeping its colour (a terminal for SSH, a screen for
+connected sessions have a green plug before their icon in the session list,
+the icon keeping its colour (a terminal for SSH, a screen for
 Telnet, a cable for serial, a laptop for a local shell).
 
 A tab of a connection starts with an icon: a green plug while connected, a

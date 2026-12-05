@@ -7303,7 +7303,8 @@ enum RowKind {
     /// A folder, in its colour if it has one.
     Folder(Option<egui::Color32>),
     /// A session of this protocol, its icon in its colour if it has one;
-    /// `open`: connected in a tab, a green plug at the row's end.
+    /// `open`: connected in a tab, a green plug before it, where a folder
+    /// has its arrow.
     Session {
         protocol: przmterm_core::Protocol,
         open: bool,
@@ -7403,31 +7404,20 @@ fn tree_row(
                     icon_rect(x),
                     icon_color,
                 );
-                // Open in a tab: the tab's own plug, at the end of the row.
+                // Open in a tab: the tab's own plug, in the room a folder's
+                // arrow takes, so the names stay lined up.
                 if open {
-                    let end = ui.clip_rect().right().min(rect.right()) - pad;
-                    icons::draw(
-                        painter,
-                        icons::Icon::Connected,
-                        icon_rect(end - ICON),
-                        status_color(true),
+                    let slot = egui::Rect::from_min_size(
+                        egui::pos2(rect.left() + pad, rect.top()),
+                        egui::vec2(arrow, height),
                     );
+                    icons::draw(painter, icons::Icon::Connected, slot, status_color(true));
                 }
             }
         }
         x += ICON + 2.0;
         let y = rect.center().y - galley.size().y / 2.0;
-        // A long name stops short of an open session's plug.
-        let mut clip = painter.clip_rect();
-        if matches!(kind, RowKind::Session { open: true, .. }) {
-            clip.max.x = clip
-                .max
-                .x
-                .min(ui.clip_rect().right().min(rect.right()) - pad - ICON - 2.0);
-        }
-        painter
-            .with_clip_rect(clip)
-            .galley(egui::pos2(x, y), galley, color);
+        painter.galley(egui::pos2(x, y), galley, color);
     }
     response
 }

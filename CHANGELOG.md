@@ -27,7 +27,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Folders, sessions and scripts are offered the lively colours again (red,
   orange, yellow, green, teal, blue, purple, pink), the buttons' own. A
   session open in a tab no longer turns its icon green, which hid its
-  colour: a green plug, the tab's, shows at the end of its row.
+  colour: a green plug, the tab's, shows before its icon.
 
 ### Security
 
