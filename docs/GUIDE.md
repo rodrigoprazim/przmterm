@@ -50,7 +50,9 @@ The first tab is PrzmTerm's own small shell, not a system one: `ssh
 router-lab` opens a saved session (Tab completes the name, or `Lab/Core/` for
 a folder), `ssh -p 2222 admin@10.0.0.1` a host that is not saved, `telnet host
 [port]` a Telnet one, and `sessions [text]` lists them. Up and Down go
-through what was typed; `help` lists the commands. It also adds, deletes
+through what was typed; Left and Right move in the line (Home, End,
+Ctrl+A and Ctrl+E to its ends, Delete under the cursor); `help` lists the
+commands. It also adds, deletes
 and exports saved sessions; see [Sessions from the PrzmTerm shell](#sessions-from-the-przmterm-shell). Open another with **+**
 at the end of the tabs, a double click on the free part of the tab bar, or
 Ctrl+Shift+N (⌘⇧N on macOS).

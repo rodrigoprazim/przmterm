@@ -120,6 +120,8 @@ pub type Requests = Arc<Mutex<Vec<Request>>>;
 pub struct Launcher {
     out: VecDeque<u8>,
     line: String,
+    /// Where the cursor is in the line, in characters; none: at its end.
+    cursor: Option<usize>,
     /// The start of a UTF-8 character typed in pieces.
     pending: Vec<u8>,
     size: Size,
@@ -141,6 +143,7 @@ impl Launcher {
         let mut shell = Self {
             out: VecDeque::new(),
             line: String::new(),
+            cursor: None,
             pending: Vec::new(),
             size: Size::default(),
             escape: None,
@@ -175,10 +178,79 @@ impl Launcher {
         }
     }
 
-    /// Shows the prompt and the line again (after it changed).
+    /// Shows the prompt and the line again (after it changed), the cursor
+    /// back where it was.
     fn redraw(&mut self) {
         let line = self.line.clone();
         self.emit(&format!("\r\x1b[K{PROMPT}{line}"));
+        let back = self.chars() - self.at();
+        if back > 0 {
+            self.emit(&format!("\x1b[{back}D"));
+        }
+    }
+
+    /// The line's length, in characters.
+    fn chars(&self) -> usize {
+        self.line.chars().count()
+    }
+
+    /// Where the cursor is, in characters.
+    fn at(&self) -> usize {
+        self.cursor.unwrap_or_else(|| self.chars())
+    }
+
+    /// The byte offset of character `n` of the line.
+    fn byte_at(&self, n: usize) -> usize {
+        self.line
+            .char_indices()
+            .nth(n)
+            .map_or(self.line.len(), |(i, _)| i)
+    }
+
+    /// Moves the cursor to character `n` (the end: none).
+    fn move_to(&mut self, n: usize) {
+        let n = n.min(self.chars());
+        let from = self.at();
+        self.cursor = (n < self.chars()).then_some(n);
+        match n.cmp(&from) {
+            std::cmp::Ordering::Less => self.emit(&format!("\x1b[{}D", from - n)),
+            std::cmp::Ordering::Greater => self.emit(&format!("\x1b[{}C", n - from)),
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+
+    /// Types `s` where the cursor is.
+    fn insert(&mut self, s: &str) {
+        match self.cursor {
+            None => {
+                self.line.push_str(s);
+                self.emit(s);
+            }
+            Some(n) => {
+                let at = self.byte_at(n);
+                self.line.insert_str(at, s);
+                self.cursor = Some(n + s.chars().count());
+                self.redraw();
+            }
+        }
+    }
+
+    /// Deletes the character before the cursor (Backspace) or under it
+    /// (Delete).
+    fn delete_char(&mut self, before: bool) {
+        let n = self.at();
+        let gone = if before { n.checked_sub(1) } else { Some(n) };
+        let Some(gone) = gone.filter(|g| *g < self.chars()) else {
+            return;
+        };
+        let at = self.byte_at(gone);
+        self.line.remove(at);
+        if self.cursor.is_none() && before {
+            self.emit("\x08 \x08");
+            return;
+        }
+        self.cursor = (gone < self.chars()).then_some(gone);
+        self.redraw();
     }
 
     fn run(&mut self, cmd: &str) {
@@ -581,6 +653,8 @@ impl Launcher {
     /// Tab: completes the command, the session name after `ssh`, `open`
     /// or `delete`, or the folder after `-f`.
     fn complete(&mut self) {
+        // Completes the end of the line.
+        self.move_to(usize::MAX);
         let folder = [" -f ", " --folder "];
         if let Some((head, partial)) =
             arg_word(&self.line, &["add", "new", "delete", "rm"], &folder)
@@ -725,6 +799,7 @@ impl Launcher {
 
     /// Up (`back`) or down through the lines typed before.
     fn history_step(&mut self, back: bool) {
+        self.cursor = None;
         let next = match (self.browsing, back) {
             (None, true) if !self.history.is_empty() => {
                 self.draft = self.line.clone();
@@ -756,7 +831,12 @@ impl Launcher {
                 match seq.as_slice() {
                     [b'[' | b'O', b'A'] => self.history_step(true),
                     [b'[' | b'O', b'B'] => self.history_step(false),
-                    // Other keys (left, right, F-keys…) do nothing here.
+                    [b'[' | b'O', b'C'] => self.move_to(self.at() + 1),
+                    [b'[' | b'O', b'D'] => self.move_to(self.at().saturating_sub(1)),
+                    [b'[' | b'O', b'H'] | [b'[', b'1' | b'7', b'~'] => self.move_to(0),
+                    [b'[' | b'O', b'F'] | [b'[', b'4' | b'8', b'~'] => self.move_to(usize::MAX),
+                    [b'[', b'3', b'~'] => self.delete_char(false),
+                    // Other keys (F-keys…) do nothing here.
                     _ => {}
                 }
             }
@@ -768,8 +848,7 @@ impl Launcher {
                 Ok(s) => {
                     let s = s.to_string();
                     self.pending.clear();
-                    self.line.push_str(&s);
-                    self.emit(&s);
+                    self.insert(&s);
                 }
                 Err(e) if e.error_len().is_some() || self.pending.len() >= 4 => {
                     self.pending.clear();
@@ -784,6 +863,7 @@ impl Launcher {
             b'\r' | b'\n' => {
                 self.emit("\r\n");
                 let line = std::mem::take(&mut self.line);
+                self.cursor = None;
                 self.browsing = None;
                 if let Some(entry) = self.confirm_delete.take() {
                     self.answer_delete(&line, entry);
@@ -800,13 +880,13 @@ impl Launcher {
                 }
             }
             b'\t' => self.complete(),
-            0x7f | 0x08 => {
-                if self.line.pop().is_some() {
-                    self.emit("\x08 \x08");
-                }
-            }
+            0x7f | 0x08 => self.delete_char(true),
+            // Ctrl+A, Ctrl+E: start and end of the line.
+            0x01 => self.move_to(0),
+            0x05 => self.move_to(usize::MAX),
             0x03 => {
                 self.line.clear();
+                self.cursor = None;
                 self.browsing = None;
                 if self.confirm_delete.take().is_some() {
                     self.emit("^C Not deleted.\r\n");
@@ -819,16 +899,14 @@ impl Launcher {
             // Ctrl+U: clear the line.
             0x15 => {
                 self.line.clear();
+                self.cursor = None;
                 self.redraw();
             }
             0x0c => {
                 self.emit("\x1b[2J\x1b[H");
                 self.redraw();
             }
-            b if b >= 0x20 => {
-                self.line.push(b as char);
-                self.out.push_back(b);
-            }
+            b if b >= 0x20 => self.insert(&(b as char).to_string()),
             _ => {}
         }
     }
@@ -1176,8 +1254,35 @@ mod tests {
         t.write(b"\x1bOB").unwrap();
         assert_eq!(t.line, "x");
         // Other keys are swallowed.
-        t.write(b"\x1b[C\x1b[1;5D\x1b[15~").unwrap();
+        t.write(b"\x1b[1;5D\x1b[15~").unwrap();
         assert_eq!(t.line, "x");
+    }
+
+    #[test]
+    fn the_arrows_move_the_cursor_in_the_line() {
+        let (mut t, _) = shell();
+        t.write(b"sh ").unwrap();
+        // Left twice, then type: in the middle.
+        t.write(b"\x1b[D\x1b[Ds").unwrap();
+        assert_eq!(t.line, "ssh ");
+        assert_eq!(t.at(), 2);
+        // Right, Backspace there; Home, Delete; End, type.
+        t.write(b"\x1b[C\x7f").unwrap();
+        assert_eq!((t.line.as_str(), t.at()), ("ss ", 2));
+        t.write(b"\x1b[H\x1b[3~").unwrap();
+        assert_eq!((t.line.as_str(), t.at()), ("s ", 0));
+        t.write(b"\x1b[Fgw").unwrap();
+        assert_eq!(t.line, "s gw");
+        // Ctrl+A and Ctrl+E; accents count as one character.
+        t.write("\x01é".as_bytes()).unwrap();
+        assert_eq!((t.line.as_str(), t.at()), ("és gw", 1));
+        t.write(b"\x05!").unwrap();
+        assert_eq!(t.line, "és gw!");
+        let out = drain(&mut t);
+        assert!(out.contains("\x1b[2D"), "the cursor goes back on screen");
+        // Right at the end and left at the start stay put.
+        t.write(b"\x1b[C\x01\x1b[D").unwrap();
+        assert_eq!(t.at(), 0);
     }
 
     #[test]

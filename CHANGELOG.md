@@ -7,6 +7,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The PrzmTerm shell (the first tab): Left and Right move the cursor in the
+  line, and Home, End, Ctrl+A, Ctrl+E and Delete work, to fix a typo in the
+  middle of a command.
+
 ### Security
 
 - Updates: the download goes to a new folder of a random name (private to
