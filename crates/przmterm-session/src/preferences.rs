@@ -140,7 +140,7 @@ impl Default for SessionList {
 }
 
 /// How tabs open, close and are switched (`[tabs]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabOptions {
     /// What a double click on a tab does.
@@ -161,6 +161,9 @@ pub struct TabOptions {
     pub number_duplicates: bool,
     /// What the bar does with tabs that do not fit in it.
     pub overflow: TabOverflow,
+    /// The active tab's colour, `#rrggbb`; none: its terminal's background.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_color: Option<String>,
 }
 
 impl Default for TabOptions {
@@ -173,6 +176,7 @@ impl Default for TabOptions {
             reuse_disconnected: true,
             number_duplicates: true,
             overflow: TabOverflow::Wrap,
+            active_color: None,
         }
     }
 }

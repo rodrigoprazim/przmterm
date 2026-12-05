@@ -22,6 +22,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   terminal, so the tab and its terminal read as one sheet (on Windows the
   tabs could hardly be told from the strip).
 
+### Added
+
+- *Settings › Tabs › Active tab colour*: *Default* (the terminal's
+  background, as before) or a colour of your own, with dark or light text
+  to match (`active_color` under `[tabs]`).
+
 ### Changed
 
 - Folders, sessions and scripts are offered the lively colours again (red,

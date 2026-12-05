@@ -373,14 +373,17 @@ fn tab_widget(
     (locked, recording, weak): (bool, bool, bool),
     status: Option<Status>,
     group: Option<egui::Color32>,
-    ink: view::Ink,
+    // The terminal's colours, and the tab's own if one was chosen.
+    (ink, own): (view::Ink, Option<egui::Color32>),
 ) -> (egui::Response, bool) {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    // The active tab wears the terminal's colours.
-    let text_color = if active {
-        view::rgb(ink.fg)
-    } else {
-        theme::p().text_secondary
+    // The active tab wears the terminal's colours, or the one chosen for it
+    // (Settings › Tabs) with text that reads on it.
+    let fill = own.unwrap_or_else(|| view::rgb(ink.bg));
+    let text_color = match (active, own) {
+        (false, _) => theme::p().text_secondary,
+        (true, None) => view::rgb(ink.fg),
+        (true, Some(c)) => readable_on(c),
     };
     let galley = ui
         .painter()
@@ -415,7 +418,7 @@ fn tab_widget(
         // The active tab in the terminal's colour, the one under the pointer
         // a shade lighter than the strip: both shaped as a tab.
         if active {
-            painter.rect_filled(rect, top, view::rgb(ink.bg));
+            painter.rect_filled(rect, top, fill);
         } else if hovered {
             painter.rect_filled(rect, top, theme::p().tab_hover);
         }
@@ -5295,6 +5298,7 @@ impl PrzmApp {
             } else {
                 format!("{hover}\nLogging to {}", logs.join(", "))
             };
+            let own = theme::folder_color(self.prefs.tabs.active_color.as_deref());
             let (tab_button, close) = tab_widget(
                 ui,
                 &title,
@@ -5302,12 +5306,12 @@ impl PrzmApp {
                 (tab.lock.is_some(), !logs.is_empty(), weak),
                 status,
                 color,
-                tab.pane().view.ink(),
+                (tab.pane().view.ink(), own),
             );
             placed.push((i, tab_button.rect));
             if i == self.active_tab {
                 let shown = tab_button.rect.intersect(ui.clip_rect());
-                let fill = view::rgb(tab.pane().view.ink().bg);
+                let fill = own.unwrap_or_else(|| view::rgb(tab.pane().view.ink().bg));
                 self.active_tab_place = Some((shown, fill));
             }
             if reveal && i == self.active_tab {
@@ -7420,6 +7424,17 @@ fn tree_row(
         painter.galley(egui::pos2(x, y), galley, color);
     }
     response
+}
+
+/// Near-black or near-white, whichever reads on `bg`.
+fn readable_on(bg: egui::Color32) -> egui::Color32 {
+    let [r, g, b, _] = bg.to_array();
+    let light = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    if light > 150.0 {
+        egui::Color32::from_rgb(0x18, 0x18, 0x1b)
+    } else {
+        egui::Color32::from_rgb(0xf4, 0xf4, 0xf5)
+    }
 }
 
 /// A line along the bottom of the tab strip that rises around the active
