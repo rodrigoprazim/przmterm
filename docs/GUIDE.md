@@ -116,8 +116,8 @@ names the sessions this applies to.
 
 Sessions can also be created and edited from the app: **+** next to
 *Sessions* (or *File* › *New Session*), or right-click a session for
-*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's; green
-still shows it open in a tab) and *Delete*. Right-click
+*Edit*, *Duplicate*, *Color* (its icon's colour, as a script's) and
+*Delete*. Right-click
 a folder to add a session or subfolder there, rename it, give it a colour
 (*Color*, also in its settings), edit the settings its sessions inherit, or
 delete it. Right-click the free space below the list for a new session or
@@ -400,8 +400,9 @@ they move into this tab. To see one session twice, clone it first (*Clone
 Session* in the tab menu). In a split tab the **⋯** menu rearranges the
 panes, moves the active pane to a tab of its own or
 separates them all into tabs again. Each pane shows its session's name, and
-connected sessions have a green icon in the session list (a terminal for
-SSH, a screen for Telnet, a cable for serial, a laptop for a local shell).
+connected sessions have a green plug at the end of their row in the session
+list, their icon keeping its colour (a terminal for SSH, a screen for
+Telnet, a cable for serial, a laptop for a local shell).
 
 A tab of a connection starts with an icon: a green plug while connected, a
 red unplugged one once the connection has ended. A tab you are not looking

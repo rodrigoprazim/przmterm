@@ -7303,7 +7303,7 @@ enum RowKind {
     /// A folder, in its colour if it has one.
     Folder(Option<egui::Color32>),
     /// A session of this protocol, its icon in its colour if it has one;
-    /// `open`: connected in a tab, its icon green.
+    /// `open`: connected in a tab, a green plug at the row's end.
     Session {
         protocol: przmterm_core::Protocol,
         open: bool,
@@ -7396,22 +7396,38 @@ fn tree_row(
                 open,
                 color,
             } => {
-                let icon_color = if open {
-                    status_color(true)
-                } else {
-                    color.unwrap_or_else(|| ui.visuals().weak_text_color())
-                };
+                let icon_color = color.unwrap_or_else(|| ui.visuals().weak_text_color());
                 icons::draw(
                     painter,
                     icons::Icon::of_protocol(protocol),
                     icon_rect(x),
                     icon_color,
                 );
+                // Open in a tab: the tab's own plug, at the end of the row.
+                if open {
+                    let end = ui.clip_rect().right().min(rect.right()) - pad;
+                    icons::draw(
+                        painter,
+                        icons::Icon::Connected,
+                        icon_rect(end - ICON),
+                        status_color(true),
+                    );
+                }
             }
         }
         x += ICON + 2.0;
         let y = rect.center().y - galley.size().y / 2.0;
-        painter.galley(egui::pos2(x, y), galley, color);
+        // A long name stops short of an open session's plug.
+        let mut clip = painter.clip_rect();
+        if matches!(kind, RowKind::Session { open: true, .. }) {
+            clip.max.x = clip
+                .max
+                .x
+                .min(ui.clip_rect().right().min(rect.right()) - pad - ICON - 2.0);
+        }
+        painter
+            .with_clip_rect(clip)
+            .galley(egui::pos2(x, y), galley, color);
     }
     response
 }

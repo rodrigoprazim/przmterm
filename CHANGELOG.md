@@ -22,6 +22,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
   terminal, so the tab and its terminal read as one sheet (on Windows the
   tabs could hardly be told from the strip).
 
+### Changed
+
+- Folders, sessions and scripts are offered the lively colours again (red,
+  orange, yellow, green, teal, blue, purple, pink), the buttons' own. A
+  session open in a tab no longer turns its icon green, which hid its
+  colour: a green plug, the tab's, shows at the end of its row.
+
 ### Security
 
 - Updates: the download goes to a new folder of a random name (private to
