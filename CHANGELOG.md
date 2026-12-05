@@ -30,6 +30,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- *File Browser › SCP*'s hint is as short as SFTP's: "Browse and transfer
+  files over SCP".
 - Folders, sessions and scripts are offered the lively colours again (red,
   orange, yellow, green, teal, blue, purple, pink), the buttons' own. A
   session open in a tab no longer turns its icon green, which hid its

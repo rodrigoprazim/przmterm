@@ -7275,10 +7275,7 @@ fn browser_items(ui: &mut egui::Ui, shell: Option<&str>) -> Option<bool> {
     };
     if ui
         .button(scp)
-        .on_hover_text(
-            "Browse and transfer files over SCP, in the session's SCP shell \
-             (sudo su - to work as root)",
-        )
+        .on_hover_text("Browse and transfer files over SCP")
         .clicked()
     {
         picked = Some(true);
