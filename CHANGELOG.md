@@ -55,6 +55,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Security
 
+- The release key is being changed: the app now also accepts
+  `docs/release-key-next.asc` (fingerprint `980C F280 D945 850F 226B 0BA3
+  1408 256E BC7E 47C0`, expires 2028-12-05), which signs the releases
+  after this one. This release is still signed with the current key, so
+  updates keep working across the change.
 - Updates: the download goes to a new folder of a random name (private to
   the user on Linux and macOS) instead of one named after the version, and
   the file is checked against the signed checksum again where it is used:

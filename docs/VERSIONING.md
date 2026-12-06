@@ -104,6 +104,13 @@ the key was valid and the key has not expired since; the expiry is read from
 the key's newest self-signature, as `gpg` reads it. The current key was made
 on 2026-11-08 and expires on 2031-11-07.
 
+A change is under way (step 2 below): `docs/release-key-next.asc`
+(`980C F280 D945 850F 226B 0BA3 1408 256E BC7E 47C0`, made 2026-12-06,
+expires 2028-12-05) is in `RELEASE_KEYS` from 1.0.0-rc.18, which is still
+signed with the current key. From the release after it, `RELEASE_GPG_KEY`
+and `RELEASE_GPG_PASSPHRASE` hold the new key, in the `release`
+environment only, and the repository's copies are deleted.
+
 **Changing the key** (before the old one expires, or to shorten its life):
 
 1. Make the next key and keep it offline:

@@ -16,8 +16,12 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256, Sha512};
 
 /// The keys releases may be signed with: the current one, and the next
-/// one while a change of key is under way.
-pub const RELEASE_KEYS: &[&str] = &[include_str!("../../../docs/release-key.asc")];
+/// one while a change of key is under way (made 2026-12-06, expires
+/// 2028-12-05; it signs from the release after the one that brings it).
+pub const RELEASE_KEYS: &[&str] = &[
+    include_str!("../../../docs/release-key.asc"),
+    include_str!("../../../docs/release-key-next.asc"),
+];
 
 /// The OID of Ed25519 in OpenPGP's legacy EdDSA keys.
 const ED25519_OID: [u8; 9] = [0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01];
@@ -360,6 +364,18 @@ mod tests {
         let key = public_key(&dearmor(RELEASE_KEY).unwrap()).unwrap();
         assert_eq!(key.created, 1_794_112_317);
         assert_eq!(key.expires, Some(1_951_792_317));
+    }
+
+    #[test]
+    fn reads_the_next_release_key() {
+        // gpg --show-keys: made 2026-12-06, expires 2028-12-05.
+        let key = public_key(&dearmor(RELEASE_KEYS[1]).unwrap()).unwrap();
+        assert_eq!(key.created, 1_796_538_948);
+        assert_eq!(key.expires, Some(1_859_610_948));
+        // Not the key that signed the sample: it is refused, and the list
+        // still takes the release.
+        assert!(verify(&[RELEASE_KEYS[1]], SUMS, SIG).is_err());
+        assert_eq!(verify(RELEASE_KEYS, SUMS, SIG), Ok(()));
     }
 
     #[test]
