@@ -468,6 +468,7 @@ number_keys = false
 reuse_disconnected = true
 number_duplicates = true
 overflow = "scroll"
+active_color = "#2563eb"
 
 [session_list]
 pinned = true
@@ -507,6 +508,7 @@ unless chosen:
 | `reuse_disconnected` | `true` or `false` | `true` | Opening a session that has a disconnected tab reconnects in that tab. |
 | `number_duplicates` | `true` or `false` | `true` | A second tab of the same session is "router (2)", a third "router (3)". |
 | `overflow` | `"wrap"` or `"scroll"` | `"wrap"` | Tabs that do not fit: `wrap` gives the bar another row; `scroll` keeps it one row, with arrows and a list of every tab. |
+| `active_color` | `#rrggbb` | none | The active tab's colour; none, its terminal's background. |
 
 `[session_list]`, the session list as it was left (kept as it is pinned,
 unpinned and resized):

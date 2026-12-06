@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PrzmTerm's backups and exports (.przm): a double click opens them in
+     PrzmTerm's Restore backup or Import sessions. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-przmterm-bundle">
+    <comment>PrzmTerm backup or export</comment>
+    <icon name="io.github.rodrigoprazim.przmterm"/>
+    <glob pattern="*.przm"/>
+  </mime-type>
+</mime-info>

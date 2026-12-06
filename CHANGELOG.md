@@ -7,6 +7,52 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The PrzmTerm shell (the first tab): Left and Right move the cursor in the
+  line, and Home, End, Ctrl+A, Ctrl+E and Delete work, to fix a typo in the
+  middle of a command.
+- The file browser's transfers use its whole width: the name about two
+  fifths, the progress bar the rest, Cancel at the end. A finished one
+  shows its size and a check (a warning and the reason when it failed) at
+  the right end, instead of "done" after the name.
+- File browser: a long name no longer widens the window. The name column
+  sets the width and the name ends in … (whole on hover), so the column
+  narrows and the window shrinks from its corner as asked. *Hidden files*
+  moved to the end of the path row, where it no longer lands on *Delete*
+  in a narrow window.
+- *File › Back Up Settings* is compact: the parts in two columns, the
+  window as wide as they are, instead of one column in a wide window.
+- The terminal's last line stays just above the bottom edge at every font
+  size and zoom: the space left over, less than a line, goes above the
+  first line instead of under the last.
+- The active tab stands out on every background: a line runs along the
+  bottom of the tab strip and rises around the active tab, open into the
+  terminal, so the tab and its terminal read as one sheet (on Windows the
+  tabs could hardly be told from the strip).
+
+### Added
+
+- Windows and Linux: a double click on a backup or export (`.przm`) opens
+  PrzmTerm in *Restore backup* or *Import sessions* (the setup program and
+  the `.deb` register the file type). A PrzmTerm already open takes the
+  file and comes to the front instead of a second copy starting.
+- *Settings › Tabs › Active tab colour*: *Default* (the terminal's
+  background, as before) or a colour of your own (`active_color` under
+  `[tabs]`). Its title is black or white, whichever reads better (4.5 to 1
+  at least, on any colour), and a status, warning or logging icon too
+  close to the tab's colour is drawn darker or lighter in its own hue until
+  it shows (a darker green plug on a green tab).
+
+### Changed
+
+- *File Browser › SCP*'s hint is as short as SFTP's: "Browse and transfer
+  files over SCP".
+- Folders, sessions and scripts are offered the lively colours again (red,
+  orange, yellow, green, teal, blue, purple, pink), the buttons' own. A
+  session open in a tab no longer turns its icon green, which hid its
+  colour: a green plug, the tab's, shows before its icon.
+
 ### Security
 
 - Updates: the download goes to a new folder of a random name (private to

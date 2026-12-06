@@ -23,6 +23,7 @@ mod keywords;
 mod launcher;
 mod marks;
 mod menubar;
+mod opener;
 mod openpgp;
 mod pane;
 mod problems;
@@ -99,6 +100,18 @@ fn main() -> eframe::Result {
     // The detailed level, if chosen, follows once the preferences are read.
     diagnostics::init(false);
 
+    // A backup or export opened from the file manager: shown here, or by
+    // the copy already running (then this one is done).
+    let opened = opener::file_argument(std::env::args_os().skip(1));
+    let config_dir = przmterm_session::default_config_dir();
+    let instance = match opener::start(config_dir.as_deref(), opened.as_deref()) {
+        opener::Start::HandedOver => {
+            tracing::info!("a backup or export went to the PrzmTerm already running");
+            return Ok(());
+        }
+        opener::Start::Run(instance) => instance,
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
@@ -143,6 +156,14 @@ fn main() -> eframe::Result {
                 app.update = Some(update::Check::start(&cc.egui_ctx));
             }
             app.share_sessions();
+            if let (Some(_), Some(dir)) = (&instance, &config_dir) {
+                let ctx = cc.egui_ctx.clone();
+                app.open_requests = Some(opener::watch(dir.clone(), move || ctx.request_repaint()));
+            }
+            app.instance = instance;
+            if let Some(path) = opened {
+                app.open_bundle_file(&path);
+            }
             Ok(Box::new(app))
         }),
     )
@@ -307,13 +328,22 @@ impl Status {
         }
     }
 
-    fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
-        let color = match self {
+    fn color(self) -> egui::Color32 {
+        match self {
             Status::Alert(c) => view::rgb(c),
             Status::Reconnecting => theme::p().warning,
             _ => status_color(self != Status::Disconnected),
-        };
-        icons::draw(painter, self.icon(), rect, color);
+        }
+    }
+
+    fn draw(self, painter: &egui::Painter, rect: egui::Rect) {
+        icons::draw(painter, self.icon(), rect, self.color());
+    }
+
+    /// The icon on a tab of colour `fill` (a plate under it if they are
+    /// too alike).
+    fn draw_on(self, painter: &egui::Painter, rect: egui::Rect, fill: egui::Color32) {
+        guarded_icon(painter, self.icon(), rect, self.color(), fill);
     }
 }
 
@@ -373,14 +403,17 @@ fn tab_widget(
     (locked, recording, weak): (bool, bool, bool),
     status: Option<Status>,
     group: Option<egui::Color32>,
-    ink: view::Ink,
+    // The terminal's colours, and the tab's own if one was chosen.
+    (ink, own): (view::Ink, Option<egui::Color32>),
 ) -> (egui::Response, bool) {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    // The active tab wears the terminal's colours.
-    let text_color = if active {
-        view::rgb(ink.fg)
-    } else {
-        theme::p().text_secondary
+    // The active tab wears the terminal's colours, or the one chosen for it
+    // (Settings › Tabs) with text that reads on it.
+    let fill = own.unwrap_or_else(|| view::rgb(ink.bg));
+    let text_color = match (active, own) {
+        (false, _) => theme::p().text_secondary,
+        (true, None) => view::rgb(ink.fg),
+        (true, Some(c)) => readable_on(c),
     };
     let galley = ui
         .painter()
@@ -415,7 +448,7 @@ fn tab_widget(
         // The active tab in the terminal's colour, the one under the pointer
         // a shade lighter than the strip: both shaped as a tab.
         if active {
-            painter.rect_filled(rect, top, view::rgb(ink.bg));
+            painter.rect_filled(rect, top, fill);
         } else if hovered {
             painter.rect_filled(rect, top, theme::p().tab_hover);
         }
@@ -441,7 +474,7 @@ fn tab_widget(
                 egui::pos2(x + 6.0, rect.center().y),
                 egui::vec2(14.0, 14.0),
             );
-            status.draw(painter, icon);
+            status.draw_on(painter, icon, fill);
             x += dot_w;
         }
         if weak {
@@ -449,7 +482,7 @@ fn tab_widget(
                 egui::pos2(x + 6.0, rect.center().y),
                 egui::vec2(12.0, 12.0),
             );
-            icons::draw(painter, icons::Icon::Warning, at, theme::p().warning);
+            guarded_icon(painter, icons::Icon::Warning, at, theme::p().warning, fill);
             x += weak_w;
         }
         let title_w = galley.size().x;
@@ -463,7 +496,7 @@ fn tab_widget(
                 egui::pos2(x + title_w + 6.0 + 7.0, rect.center().y),
                 egui::vec2(14.0, 14.0),
             );
-            icons::draw(painter, icons::Icon::Logging, at, theme::p().logging);
+            guarded_icon(painter, icons::Icon::Logging, at, theme::p().logging, fill);
         }
         if active || hovered {
             if close.hovered() {
@@ -1009,6 +1042,9 @@ struct PrzmApp {
     tab_scroll: Option<f32>,
     /// The tab last scrolled into view in the tab bar.
     tab_revealed: Option<usize>,
+    /// Where the active tab was drawn (what of it showed) and its colour,
+    /// for the outline that joins it to the terminal.
+    active_tab_place: Option<(egui::Rect, egui::Color32)>,
     /// A message for the status bar, set anywhere during a frame.
     notice: Option<String>,
     /// The message the status bar shows, and since when.
@@ -1102,6 +1138,10 @@ struct PrzmApp {
     /// A backup or export opened: the folder to import into, and for a
     /// backup the parts it holds (with their files) and which to restore.
     bundle_dialog: Option<BundleDialog>,
+    /// This copy's lock as the first one running, and the backups and
+    /// exports later copies hand to it ([`opener`]).
+    instance: Option<opener::Instance>,
+    open_requests: Option<std::sync::mpsc::Receiver<std::path::PathBuf>>,
     /// Back Up asked: which parts go in.
     backup_choice: Option<Vec<(przmterm_session::bundle::Part, bool)>>,
     /// The "Settings folder" dialog: the folder being typed.
@@ -1248,6 +1288,7 @@ impl PrzmApp {
             tab_scroll: None,
             window_watch: diagnostics::WindowWatch::default(),
             tab_revealed: None,
+            active_tab_place: None,
             notice: None,
             status: None,
             import_result: None,
@@ -1303,6 +1344,8 @@ impl PrzmApp {
             shortcuts,
             keymap_editor: None,
             bundle_dialog: None,
+            instance: None,
+            open_requests: None,
             backup_choice: None,
             folder_dialog: None,
             quitting: false,
@@ -1757,10 +1800,7 @@ impl PrzmApp {
                         closing = true;
                     }
                     actions.extend(self.shortcuts(&ctx));
-                    egui::Panel::top("tabs")
-                        .frame(theme::tab_strip())
-                        .show_separator_line(false)
-                        .show(ui, |ui| self.tab_bar(ui, &mut actions));
+                    self.tab_strip(ui, &mut actions);
                     self.terminal_area(ui, &mut actions);
                 },
             );
@@ -5064,6 +5104,22 @@ impl PrzmApp {
     }
 
     /// The tabs of the current window, with + at the end.
+    /// The tab strip, then the outline that joins the active tab to the
+    /// terminal under it.
+    fn tab_strip(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+        self.active_tab_place = None;
+        let shown = egui::Panel::top("tabs")
+            .frame(theme::tab_strip())
+            .show_separator_line(false)
+            .show(ui, |ui| self.tab_bar(ui, actions));
+        let strip = shown.response.rect;
+        let painter = ui
+            .ctx()
+            .layer_painter(shown.response.layer_id)
+            .with_clip_rect(strip);
+        outline_active_tab(&painter, strip, self.active_tab_place);
+    }
+
     fn tab_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         // The active tab is on screen: its output has been seen.
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -5278,6 +5334,7 @@ impl PrzmApp {
             } else {
                 format!("{hover}\nLogging to {}", logs.join(", "))
             };
+            let own = theme::folder_color(self.prefs.tabs.active_color.as_deref());
             let (tab_button, close) = tab_widget(
                 ui,
                 &title,
@@ -5285,9 +5342,14 @@ impl PrzmApp {
                 (tab.lock.is_some(), !logs.is_empty(), weak),
                 status,
                 color,
-                tab.pane().view.ink(),
+                (tab.pane().view.ink(), own),
             );
             placed.push((i, tab_button.rect));
+            if i == self.active_tab {
+                let shown = tab_button.rect.intersect(ui.clip_rect());
+                let fill = own.unwrap_or_else(|| view::rgb(tab.pane().view.ink().bg));
+                self.active_tab_place = Some((shown, fill));
+            }
             if reveal && i == self.active_tab {
                 tab_button.scroll_to_me(None);
             }
@@ -5678,12 +5740,21 @@ impl PrzmApp {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.set_width(420.0);
                 ui.label("Choose what goes in the backup:");
                 ui.add_space(4.0);
-                for (part, on) in choice.iter_mut() {
-                    theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
-                }
+                // Two columns, the window as wide as they are.
+                let grid = egui::Grid::new("backup-parts")
+                    .num_columns(2)
+                    .spacing([28.0, 6.0])
+                    .show(ui, |ui| {
+                        for (i, (part, on)) in choice.iter_mut().enumerate() {
+                            theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
+                            if i % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                ui.set_max_width(grid.response.rect.width().max(300.0));
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     if ui.small_button("All").clicked() {
@@ -5755,7 +5826,13 @@ impl PrzmApp {
         else {
             return;
         };
-        match przmterm_session::bundle::read_bundle(&path) {
+        self.open_bundle_file(&path);
+    }
+
+    /// Shows the backup or export at `path` in *Restore backup* or *Import
+    /// sessions*; nothing changes until the user says so there.
+    fn open_bundle_file(&mut self, path: &std::path::Path) {
+        match przmterm_session::bundle::read_bundle(path) {
             Ok(bundle) => {
                 let folder = path
                     .file_stem()
@@ -7249,10 +7326,7 @@ fn browser_items(ui: &mut egui::Ui, shell: Option<&str>) -> Option<bool> {
     };
     if ui
         .button(scp)
-        .on_hover_text(
-            "Browse and transfer files over SCP, in the session's SCP shell \
-             (sudo su - to work as root)",
-        )
+        .on_hover_text("Browse and transfer files over SCP")
         .clicked()
     {
         picked = Some(true);
@@ -7281,7 +7355,8 @@ enum RowKind {
     /// A folder, in its colour if it has one.
     Folder(Option<egui::Color32>),
     /// A session of this protocol, its icon in its colour if it has one;
-    /// `open`: connected in a tab, its icon green.
+    /// `open`: connected in a tab, a green plug before it, where a folder
+    /// has its arrow.
     Session {
         protocol: przmterm_core::Protocol,
         open: bool,
@@ -7374,17 +7449,22 @@ fn tree_row(
                 open,
                 color,
             } => {
-                let icon_color = if open {
-                    status_color(true)
-                } else {
-                    color.unwrap_or_else(|| ui.visuals().weak_text_color())
-                };
+                let icon_color = color.unwrap_or_else(|| ui.visuals().weak_text_color());
                 icons::draw(
                     painter,
                     icons::Icon::of_protocol(protocol),
                     icon_rect(x),
                     icon_color,
                 );
+                // Open in a tab: the tab's own plug, in the room a folder's
+                // arrow takes, so the names stay lined up.
+                if open {
+                    let slot = egui::Rect::from_min_size(
+                        egui::pos2(rect.left() + pad, rect.top()),
+                        egui::vec2(arrow, height),
+                    );
+                    icons::draw(painter, icons::Icon::Connected, slot, status_color(true));
+                }
             }
         }
         x += ICON + 2.0;
@@ -7392,6 +7472,101 @@ fn tree_row(
         painter.galley(egui::pos2(x, y), galley, color);
     }
     response
+}
+
+// Plain black and white: anything softer falls under 4.5 to 1 on some
+// middle tones (a teal like #008060).
+const BLACK_TEXT: egui::Color32 = egui::Color32::BLACK;
+const WHITE_TEXT: egui::Color32 = egui::Color32::WHITE;
+
+/// A colour's relative luminance (WCAG 2), from 0 (black) to 1 (white).
+fn luminance(c: egui::Color32) -> f32 {
+    let lin = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [r, g, b, _] = c.to_array();
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// How far apart two colours read (WCAG 2): 1 (the same) to 21.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Black or white, whichever reads better on `bg`: at least 4.5
+/// to 1 on any colour, so a tab's title always reads.
+fn readable_on(bg: egui::Color32) -> egui::Color32 {
+    if contrast(BLACK_TEXT, bg) >= contrast(WHITE_TEXT, bg) {
+        BLACK_TEXT
+    } else {
+        WHITE_TEXT
+    }
+}
+
+/// Draws a coloured icon (a status, a warning) on a tab of colour `fill`.
+/// When the two are too close to tell apart, the icon keeps its hue but
+/// is drawn darker or lighter, as far as it takes to show (3 to 1); at
+/// worst it ends black or white, its shape still saying what it means.
+fn guarded_icon(
+    painter: &egui::Painter,
+    icon: icons::Icon,
+    rect: egui::Rect,
+    color: egui::Color32,
+    fill: egui::Color32,
+) {
+    icons::draw(painter, icon, rect, legible_on(color, fill));
+}
+
+/// `color`, darkened or lightened towards the text colour of `fill` until
+/// it reads on it (3 to 1, enough for an icon).
+fn legible_on(color: egui::Color32, fill: egui::Color32) -> egui::Color32 {
+    const ENOUGH: f32 = 3.0;
+    if contrast(color, fill) >= ENOUGH {
+        return color;
+    }
+    let toward = readable_on(fill);
+    (1..=10)
+        .map(|step| color.lerp_to_gamma(toward, step as f32 / 10.0))
+        .find(|c| contrast(*c, fill) >= ENOUGH)
+        .unwrap_or(toward)
+}
+
+/// A line along the bottom of the tab strip that rises around the active
+/// tab (`tab`: where it showed, and its fill): the tab and the terminal
+/// under it read as one sheet, whatever the colours.
+fn outline_active_tab(
+    painter: &egui::Painter,
+    strip: egui::Rect,
+    tab: Option<(egui::Rect, egui::Color32)>,
+) {
+    let stroke = egui::Stroke::new(1.0, theme::p().border_strong);
+    let y = strip.bottom() - 0.5;
+    let Some((tab, fill)) = tab.filter(|(t, _)| t.width() > 1.0) else {
+        painter.hline(strip.x_range(), y, stroke);
+        return;
+    };
+    painter.hline(strip.left()..=tab.left(), y, stroke);
+    painter.hline(tab.right()..=strip.right(), y, stroke);
+    let sheet = egui::Rect::from_min_max(tab.min, egui::pos2(tab.right(), y + 0.5));
+    let top = egui::CornerRadius {
+        nw: 6,
+        ne: 6,
+        sw: 0,
+        se: 0,
+    };
+    painter.rect_stroke(sheet, top, stroke, egui::StrokeKind::Inside);
+    // Open at the bottom: the tab runs into the terminal.
+    painter.hline(
+        (tab.left() + 1.0)..=(tab.right() - 1.0),
+        y,
+        egui::Stroke::new(1.0, fill),
+    );
 }
 
 /// Starts dragging `path` from `response`, with its name following the
@@ -7672,6 +7847,17 @@ impl eframe::App for PrzmApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _slow = diagnostics::Slow::start("work for the sessions");
         self.window_watch.look(ctx);
+        // A backup or export double-clicked while this copy runs.
+        let opened: Vec<_> = self
+            .open_requests
+            .as_ref()
+            .map(|r| r.try_iter().collect())
+            .unwrap_or_default();
+        for path in opened {
+            self.open_bundle_file(&path);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         // The scale (a window moved to another screen, a zoom): it changes
         // how everything is drawn.
         let ppp = ctx.pixels_per_point();
@@ -8164,10 +8350,7 @@ impl eframe::App for PrzmApp {
 
         // Added after the session list: the tabs and buttons span the
         // terminal only, and the session list reaches up to the toolbar.
-        egui::Panel::top("tabs")
-            .frame(theme::tab_strip())
-            .show_separator_line(false)
-            .show(ui, |ui| self.tab_bar(ui, &mut actions));
+        self.tab_strip(ui, &mut actions);
 
         if self.buttons.visible {
             egui::Panel::bottom("buttons").show(ui, |ui| {
@@ -8342,6 +8525,44 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_icon_keeps_its_hue_and_shows() {
+        let green = egui::Color32::from_rgb(0x22, 0xc5, 0x5e);
+        // On the terminal's dark grey: unchanged.
+        let dark = egui::Color32::from_rgb(0x18, 0x18, 0x1b);
+        assert_eq!(legible_on(green, dark), green);
+        // On a green or a yellow tab: a darker green that reads.
+        for tab in [green, egui::Color32::from_rgb(0xe8, 0xc5, 0x3a)] {
+            let c = legible_on(green, tab);
+            assert!(contrast(c, tab) >= 3.0, "{tab:?}");
+            let [r, g, b, _] = c.to_array();
+            assert!(g > r && g > b, "still green: {c:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_title_reads_on_any_colour() {
+        // Every 32nd step of red, green and blue: the title's colour reads
+        // at 4.5 to 1 at least.
+        for r in (0..=255).step_by(32) {
+            for g in (0..=255).step_by(32) {
+                for b in (0..=255).step_by(32) {
+                    let bg = egui::Color32::from_rgb(r as u8, g as u8, b as u8);
+                    assert!(contrast(readable_on(bg), bg) >= 4.5, "{bg:?}");
+                }
+            }
+        }
+        assert_eq!(
+            readable_on(egui::Color32::from_rgb(0xe8, 0xc5, 0x3a)),
+            BLACK_TEXT
+        );
+        assert_eq!(
+            readable_on(egui::Color32::from_rgb(0x25, 0x63, 0xeb)),
+            WHITE_TEXT
+        );
+        assert!((contrast(egui::Color32::BLACK, egui::Color32::WHITE) - 21.0).abs() < 0.01);
+    }
 
     fn tab(labels: &[&str]) -> Tab {
         let mut panes = labels.iter().map(|l| {

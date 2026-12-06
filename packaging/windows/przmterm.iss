@@ -51,6 +51,8 @@ MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no
 ChangesEnvironment=yes
+; Backups and exports (.przm) open in PrzmTerm with a double click.
+ChangesAssociations=yes
 SetupIconFile={#RepoDir}\assets\icon.ico
 UninstallDisplayIcon={app}\PrzmTerm.exe
 UninstallDisplayName=PrzmTerm
@@ -90,6 +92,14 @@ Name: "{autodesktop}\PrzmTerm"; Filename: "{app}\PrzmTerm.exe"; Tasks: desktopic
 [Registry]
 ; HKA: the machine's PATH for everyone, the user's PATH for one user.
 Root: HKA; Subkey: "{code:EnvKey}"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
+
+; A double click on a backup or an export (.przm) shows it in PrzmTerm's
+; Restore backup or Import sessions; nothing changes until the user says so.
+Root: HKA; Subkey: "Software\Classes\.przm"; ValueType: string; ValueName: ""; ValueData: "PrzmTerm.Bundle"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.przm\OpenWithProgids"; ValueType: string; ValueName: "PrzmTerm.Bundle"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\PrzmTerm.Bundle"; ValueType: string; ValueName: ""; ValueData: "PrzmTerm backup or export"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\PrzmTerm.Bundle\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\PrzmTerm.exe,0"
+Root: HKA; Subkey: "Software\Classes\PrzmTerm.Bundle\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PrzmTerm.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\PrzmTerm.exe"; Description: "{cm:LaunchProgram,PrzmTerm}"; Flags: nowait postinstall skipifsilent runasoriginaluser

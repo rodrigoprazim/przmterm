@@ -291,7 +291,7 @@ pub fn apply_saved(prefs: &mut Preferences, saved: &Preferences, before: &Prefer
         prefs.mouse = saved.mouse;
     }
     if saved.tabs != before.tabs {
-        prefs.tabs = saved.tabs;
+        prefs.tabs = saved.tabs.clone();
     }
     if saved.check_for_updates != before.check_for_updates {
         prefs.check_for_updates = saved.check_for_updates;
@@ -322,6 +322,28 @@ fn tabs_page(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOpt
                 ],
             )
         });
+        settings_row(
+            ui,
+            "Active tab colour",
+            "Default: the terminal's background, so the tab and its terminal are one",
+            |ui| {
+                ui.horizontal(|ui| {
+                    let mut own = tabs.active_color.is_some();
+                    let before = own;
+                    segmented_control(ui, &mut own, &[(false, "Default"), (true, "Custom")]);
+                    if own != before {
+                        tabs.active_color = own.then(|| "#2563eb".to_string());
+                    }
+                    if let Some(hex) = &mut tabs.active_color {
+                        let mut rgb =
+                            przmterm_session::parse_color(hex).unwrap_or([0x25, 0x63, 0xeb]);
+                        if crate::colorpick::button(ui, &mut rgb).changed() {
+                            *hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                        }
+                    }
+                });
+            },
+        );
     });
     section(ui, "Mouse", "", |ui| {
         settings_row(
