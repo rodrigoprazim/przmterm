@@ -7509,9 +7509,10 @@ fn readable_on(bg: egui::Color32) -> egui::Color32 {
     }
 }
 
-/// Draws a coloured icon (a status, a warning) on a tab of colour `fill`;
-/// when the two are too close to tell apart, a small dark or light plate
-/// goes under the icon first, so it keeps its colour and still shows.
+/// Draws a coloured icon (a status, a warning) on a tab of colour `fill`.
+/// When the two are too close to tell apart, the icon keeps its hue but
+/// is drawn darker or lighter, as far as it takes to show (3 to 1); at
+/// worst it ends black or white, its shape still saying what it means.
 fn guarded_icon(
     painter: &egui::Painter,
     icon: icons::Icon,
@@ -7519,11 +7520,21 @@ fn guarded_icon(
     color: egui::Color32,
     fill: egui::Color32,
 ) {
-    if contrast(color, fill) < 2.5 {
-        let plate = readable_on(color);
-        painter.rect_filled(rect.expand(2.0), 4, plate.gamma_multiply(0.85));
+    icons::draw(painter, icon, rect, legible_on(color, fill));
+}
+
+/// `color`, darkened or lightened towards the text colour of `fill` until
+/// it reads on it (3 to 1, enough for an icon).
+fn legible_on(color: egui::Color32, fill: egui::Color32) -> egui::Color32 {
+    const ENOUGH: f32 = 3.0;
+    if contrast(color, fill) >= ENOUGH {
+        return color;
     }
-    icons::draw(painter, icon, rect, color);
+    let toward = readable_on(fill);
+    (1..=10)
+        .map(|step| color.lerp_to_gamma(toward, step as f32 / 10.0))
+        .find(|c| contrast(*c, fill) >= ENOUGH)
+        .unwrap_or(toward)
 }
 
 /// A line along the bottom of the tab strip that rises around the active
@@ -8514,6 +8525,21 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_icon_keeps_its_hue_and_shows() {
+        let green = egui::Color32::from_rgb(0x22, 0xc5, 0x5e);
+        // On the terminal's dark grey: unchanged.
+        let dark = egui::Color32::from_rgb(0x18, 0x18, 0x1b);
+        assert_eq!(legible_on(green, dark), green);
+        // On a green or a yellow tab: a darker green that reads.
+        for tab in [green, egui::Color32::from_rgb(0xe8, 0xc5, 0x3a)] {
+            let c = legible_on(green, tab);
+            assert!(contrast(c, tab) >= 3.0, "{tab:?}");
+            let [r, g, b, _] = c.to_array();
+            assert!(g > r && g > b, "still green: {c:?}");
+        }
+    }
 
     #[test]
     fn a_tab_title_reads_on_any_colour() {

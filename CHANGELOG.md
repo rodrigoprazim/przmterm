@@ -34,7 +34,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   background, as before) or a colour of your own (`active_color` under
   `[tabs]`). Its title is black or white, whichever reads better (4.5 to 1
   at least, on any colour), and a status, warning or logging icon too
-  close to the tab's colour gets a small dark or light plate under it.
+  close to the tab's colour is drawn darker or lighter in its own hue until
+  it shows (a darker green plug on a green tab).
 
 ### Changed
 
