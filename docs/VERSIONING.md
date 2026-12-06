@@ -104,17 +104,17 @@ the key was valid and the key has not expired since; the expiry is read from
 the key's newest self-signature, as `gpg` reads it. The current key was made
 on 2026-11-08 and expires on 2031-11-07.
 
-A change is under way (step 2 below): `docs/release-key-next.asc`
-(`980C F280 D945 850F 226B 0BA3 1408 256E BC7E 47C0`, made 2026-12-06,
-expires 2028-12-05) is in `RELEASE_KEYS` from 1.0.0-rc.18, which is still
-signed with the current key. From the release after it, `RELEASE_GPG_KEY`
-and `RELEASE_GPG_PASSPHRASE` hold the new key, in the `release`
-environment only, and the repository's copies are deleted.
+`RELEASE_GPG_KEY` and `RELEASE_GPG_PASSPHRASE` hold it in the `release`
+environment only.
 
-1.0.0-rc.18 first went out signed with the new key (it was already in the
-`release` environment, whose secrets win over the repository's), so copies
-before it refused the update. Its `SHA256SUMS.txt.asc` was replaced with
-one made by the current key, with `.github/workflows/resign.yml`.
+A change of key was started and called off: 1.0.0-rc.18 also accepts
+`980C F280 D945 850F 226B 0BA3 1408 256E BC7E 47C0` (made 2026-12-06),
+which never signed a release that is out. 1.0.0-rc.18 first went out
+signed with it (it was already in the `release` environment, whose secrets
+win over the repository's), so copies before it refused the update; its
+`SHA256SUMS.txt.asc` was replaced with one made by the current key, with
+`.github/workflows/resign.yml`. The releases after 1.0.0-rc.18 accept the
+current key only.
 
 **Changing the key** (before the old one expires, or to shorten its life):
 
@@ -132,9 +132,11 @@ one made by the current key, with `.github/workflows/resign.yml`.
 4. Take the old key out of `RELEASE_KEYS`.
 
 A release signed with a key its predecessors do not know yet can be signed
-again with the repository's key, without rebuilding anything: *Actions ›
-Re-sign a release's checksums › Run workflow*, with its tag. It checks the
-signature comes from the expected fingerprint before it replaces
+again with the old key, without rebuilding anything: put it in the
+repository's own `RELEASE_GPG_KEY` and `RELEASE_GPG_PASSPHRASE` secrets
+(the repository keeps none otherwise), run *Actions › Re-sign a release's
+checksums › Run workflow* with its tag, and delete them again. It checks
+the signature comes from the expected fingerprint before it replaces
 `SHA256SUMS.txt.asc`.
 
 A copy whose keys have all expired says so and asks for the new version to

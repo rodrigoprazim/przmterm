@@ -17,6 +17,14 @@ All notable changes to PrzmTerm are recorded here. The format follows
   limit and back, it waits until the pointer is over it again, instead of
   moving while the pointer is somewhere else.
 
+### Security
+
+- The change of release key is called off: the app no longer accepts the
+  key that 1.0.0-rc.18 brought (`980C F280 D945 850F 226B 0BA3 1408 256E
+  BC7E 47C0`), which signed none of the releases that are out. Releases
+  stay signed with `7DD0 DEC1 0FB0 F51E E1AD 6455 96A1 88FD 92F2 8ECF`, so
+  every earlier version, 1.0.0-rc.17 included, takes this update.
+
 ## [1.0.0-rc.18] - 2026-12-06
 
 ### Fixed
