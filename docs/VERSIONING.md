@@ -111,6 +111,11 @@ signed with the current key. From the release after it, `RELEASE_GPG_KEY`
 and `RELEASE_GPG_PASSPHRASE` hold the new key, in the `release`
 environment only, and the repository's copies are deleted.
 
+1.0.0-rc.18 first went out signed with the new key (it was already in the
+`release` environment, whose secrets win over the repository's), so copies
+before it refused the update. Its `SHA256SUMS.txt.asc` was replaced with
+one made by the current key, with `.github/workflows/resign.yml`.
+
 **Changing the key** (before the old one expires, or to shorten its life):
 
 1. Make the next key and keep it offline:
@@ -119,10 +124,18 @@ environment only, and the repository's copies are deleted.
    `RELEASE_KEYS`. Release this version as usual, signed with the current
    key: every copy that installs it trusts both.
 3. From the next release, sign with the new key: put it in the
-   `RELEASE_GPG_KEY` secret, move it to `docs/release-key.asc`, update the
+   `RELEASE_GPG_KEY` secret (only once the release of step 2 is out: the
+   `release` environment's secrets win over the repository's, so a key put
+   there early signs that release too), move it to `docs/release-key.asc`, update the
    fingerprint in README.md, and keep the old one listed for a release or
    two (copies that skipped a version still find it).
 4. Take the old key out of `RELEASE_KEYS`.
+
+A release signed with a key its predecessors do not know yet can be signed
+again with the repository's key, without rebuilding anything: *Actions ›
+Re-sign a release's checksums › Run workflow*, with its tag. It checks the
+signature comes from the expected fingerprint before it replaces
+`SHA256SUMS.txt.asc`.
 
 A copy whose keys have all expired says so and asks for the new version to
 be downloaded by hand. To give a key longer, `gpg --quick-set-expire <fpr>
