@@ -7,6 +7,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- File browser: widening a column to its limit no longer makes the window
+  creep wider until it passes the screen edge. The columns are laid out in
+  whole points that never add up to more than the window has, and the
+  window is never larger than the screen, so its corner stays in reach.
+
 ## [1.0.0-rc.18] - 2026-12-06
 
 ### Fixed
