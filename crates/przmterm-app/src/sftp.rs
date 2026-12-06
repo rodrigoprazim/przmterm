@@ -834,7 +834,13 @@ impl SftpBrowser {
                 .on_hover_cursor(egui::CursorIcon::ResizeColumn)
                 .on_hover_text("Drag to resize the column; double-click for the first widths");
             if handle.dragged() {
-                self.columns = resize_columns(self.columns, i, handle.drag_delta().x, usable);
+                // The edge goes where the pointer is, not by how far it
+                // moved: past a column's limit the edge stays put, and
+                // coming back it waits until the pointer is on it again.
+                if let Some(pointer) = handle.interact_pointer_pos() {
+                    self.columns = resize_columns(self.columns, i, pointer.x - x, usable);
+                }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
             }
             if handle.double_clicked() {
                 self.columns = COLUMNS;

@@ -13,6 +13,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   creep wider until it passes the screen edge. The columns are laid out in
   whole points that never add up to more than the window has, and the
   window is never larger than the screen, so its corner stays in reach.
+- File browser: a column's edge follows the pointer. Dragged past its
+  limit and back, it waits until the pointer is over it again, instead of
+  moving while the pointer is somewhere else.
 
 ## [1.0.0-rc.18] - 2026-12-06
 
