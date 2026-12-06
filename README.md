@@ -80,11 +80,7 @@ downloaded or installed until you click.
 `SHA256SUMS.txt` lists every file's checksum. When it comes with
 `SHA256SUMS.txt.asc`, that is signed with the release key in
 [docs/release-key.asc](docs/release-key.asc), fingerprint
-`7DD0 DEC1 0FB0 F51E E1AD 6455 96A1 88FD 92F2 8ECF`. The key is being
-changed: the release after 1.0.0-rc.18 and those that follow are signed
-with [docs/release-key-next.asc](docs/release-key-next.asc), fingerprint
-`980C F280 D945 850F 226B 0BA3 1408 256E BC7E 47C0` (expires 2028-12-05);
-import the one that signed what you downloaded:
+`7DD0 DEC1 0FB0 F51E E1AD 6455 96A1 88FD 92F2 8ECF` (expires 2031-11-07):
 
 ```sh
 gpg --import docs/release-key.asc
