@@ -398,6 +398,8 @@ impl SftpBrowser {
         // moves the edge dragged and nothing else.
         .default_pos(ctx.content_rect().center() - SIZE / 2.0)
         .min_size([480.0, 320.0])
+        // Never past the screen: its corner stays in reach for resizing.
+        .max_size(ctx.content_rect().size())
         .resizable(true)
         .collapsible(true)
         .show(ctx, |ui| self.body(ui));
@@ -587,9 +589,11 @@ impl SftpBrowser {
         let row_h = ui.spacing().interact_size.y;
         let width = ui.available_width();
         let gap = ui.spacing().item_spacing.x;
-        let usable = (width - 3.0 * gap).max(4.0 * MIN_COLUMN);
-        let [name_w, size_w, date_w] = self.columns.map(|f| f * usable);
-        let perm_w = (usable - name_w - size_w - date_w).max(MIN_COLUMN);
+        // A point of slack: the rows never ask for more than the window
+        // has, or it would grow by that every frame (and could not be made
+        // smaller again).
+        let usable = (width - 3.0 * gap - 1.0).max(0.0);
+        let [name_w, size_w, date_w, perm_w] = column_widths(self.columns, usable);
         // The headers: a click sorts by the column, again reverses it.
         let sort = self.sort;
         let mut sort_by = None;
@@ -830,7 +834,13 @@ impl SftpBrowser {
                 .on_hover_cursor(egui::CursorIcon::ResizeColumn)
                 .on_hover_text("Drag to resize the column; double-click for the first widths");
             if handle.dragged() {
-                self.columns = resize_columns(self.columns, i, handle.drag_delta().x, usable);
+                // The edge goes where the pointer is, not by how far it
+                // moved: past a column's limit the edge stays put, and
+                // coming back it waits until the pointer is on it again.
+                if let Some(pointer) = handle.interact_pointer_pos() {
+                    self.columns = resize_columns(self.columns, i, pointer.x - x, usable);
+                }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
             }
             if handle.double_clicked() {
                 self.columns = COLUMNS;
@@ -1277,6 +1287,35 @@ impl SftpBrowser {
 /// The columns after the edge right of column `edge` moved by `dx` points
 /// in a list `usable` points wide: the column and the next one share the
 /// move, neither narrower than [`MIN_COLUMN`].
+/// The four columns' widths in `usable` points: their shares, in whole
+/// points, never adding up to more than `usable`. A column below its
+/// narrowest (a window made smaller after a column was widened) takes the
+/// difference from the widest one; when even that cannot give, they all
+/// shrink alike.
+fn column_widths(columns: [f32; 3], usable: f32) -> [f32; 4] {
+    let [a, b, c] = columns;
+    let mut w = [a, b, c, (1.0 - a - b - c).max(0.0)].map(|f| (f * usable).floor());
+    let least = MIN_COLUMN.min((usable / 4.0).floor());
+    for i in 0..4 {
+        // From the widest column, again while it is short and one can give.
+        while w[i] < least {
+            let widest = (0..4).max_by(|x, y| w[*x].total_cmp(&w[*y])).unwrap_or(0);
+            let take = (least - w[i]).min((w[widest] - least).max(0.0));
+            if take <= 0.0 {
+                break;
+            }
+            w[widest] -= take;
+            w[i] += take;
+        }
+    }
+    let total: f32 = w.iter().sum();
+    if total > usable {
+        let scale = usable / total;
+        w = w.map(|x| (x * scale).floor());
+    }
+    w
+}
+
 fn resize_columns(columns: [f32; 3], edge: usize, dx: f32, usable: f32) -> [f32; 3] {
     let [a, b, c] = columns;
     let mut parts = [a, b, c, 1.0 - a - b - c];
@@ -1291,6 +1330,35 @@ fn resize_columns(columns: [f32; 3], edge: usize, dx: f32, usable: f32) -> [f32;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_columns_never_ask_for_more_than_there_is() {
+        // Every share a drag can leave, at every width a window can have
+        // (fractions of a point too): the columns fit, whole points each.
+        let mut shares = vec![super::COLUMNS];
+        for edge in 0..3 {
+            for dx in [-2000.0, -300.0, 300.0, 2000.0] {
+                shares.push(super::resize_columns(super::COLUMNS, edge, dx, 700.0));
+            }
+        }
+        let mut usable = 0.0;
+        while usable < 2600.0 {
+            for s in &shares {
+                let w = super::column_widths(*s, usable);
+                let total: f32 = w.iter().sum();
+                assert!(total <= usable, "{s:?} at {usable}: {w:?}");
+                assert!(w.iter().all(|x| x.fract() == 0.0 && *x >= 0.0), "{w:?}");
+                // Room for four narrowest columns, and a point each to round.
+                if usable >= 4.0 * (super::MIN_COLUMN + 1.0) {
+                    assert!(
+                        w.iter().all(|x| *x >= super::MIN_COLUMN),
+                        "{s:?} at {usable}: {w:?}"
+                    );
+                }
+            }
+            usable += 7.3;
+        }
+    }
+
     #[test]
     fn columns_resize_within_limits() {
         let usable = 1000.0;
