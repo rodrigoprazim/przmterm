@@ -507,11 +507,18 @@ impl SftpBrowser {
                     let d = self.dir.clone();
                     self.go(&d);
                 }
+                // The path takes the row, less room for Hidden files at its
+                // end (here, not among the buttons, where it could land on
+                // one when the window is narrow).
                 let path = ui.add(
                     egui::TextEdit::singleline(&mut self.path_edit)
-                        .desired_width(ui.available_width() - 8.0)
+                        .desired_width((ui.available_width() - 130.0).max(120.0))
                         .font(egui::TextStyle::Monospace),
                 );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    crate::theme::checkbox(ui, &mut self.hidden, "Hidden files")
+                        .on_hover_text("Show names that start with a dot");
+                });
                 if path.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     let target = self.path_edit.trim().to_string();
                     let target = if target.starts_with('/') || target.starts_with('~') {
@@ -568,19 +575,6 @@ impl SftpBrowser {
                     .clicked()
                 {
                     self.ask = Some(Ask::Delete(selected.clone()));
-                }
-                // At the right end when it fits there, else on the next row.
-                let hidden = |ui: &mut egui::Ui, on: &mut bool| {
-                    crate::theme::checkbox(ui, on, "Hidden files")
-                        .on_hover_text("Show names that start with a dot");
-                };
-                if ui.available_width() >= 120.0 {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        hidden(ui, &mut self.hidden);
-                    });
-                } else {
-                    ui.end_row();
-                    hidden(ui, &mut self.hidden);
                 }
             });
         });
@@ -702,33 +696,11 @@ impl SftpBrowser {
                     .filter(|e| self.hidden || !e.name.starts_with('.'))
                 {
                     let on = self.selected.contains(&e.name);
-                    let icon = crate::icons::rich(if e.is_dir {
-                        crate::icons::Icon::Folder
-                    } else {
-                        crate::icons::Icon::File
-                    });
-                    let link = e
-                        .is_link
-                        .then(|| crate::icons::rich(crate::icons::Icon::Link));
-                    let name = (icon, e.name.as_str());
                     let line = ui.horizontal(|ui| {
-                        // The name fills its column and is left-aligned, so
-                        // the whole cell selects the row.
-                        let r = ui
-                            .allocate_ui_with_layout(
-                                egui::vec2(name_w, row_h),
-                                egui::Layout::left_to_right(egui::Align::Center)
-                                    .with_main_justify(true),
-                                |ui| {
-                                    ui.add(
-                                        // The empty right text pushes the name to the left.
-                                        egui::Button::selectable(on, name)
-                                            .right_text(link.unwrap_or_default())
-                                            .truncate(),
-                                    )
-                                },
-                            )
-                            .inner;
+                        // The name fills its column, cut short with … when
+                        // it is longer: the column, not the name, sets the
+                        // width.
+                        let r = Self::name_cell(ui, egui::vec2(name_w, row_h), on, e);
                         ui.allocate_ui_with_layout(
                             egui::vec2(size_w, row_h),
                             egui::Layout::right_to_left(egui::Align::Center),
@@ -1056,6 +1028,74 @@ impl SftpBrowser {
                 self.transfers.retain(|t| matches!(t.state, State::Running));
             }
         }
+    }
+
+    /// A row's name cell, exactly `size` big: the selection or hover behind,
+    /// the folder or file icon, the name (ending in … when it does not fit) and
+    /// a link mark at the right end for a symbolic link. Its response is the
+    /// row's: clicks select, double clicks open.
+    fn name_cell(ui: &mut egui::Ui, size: egui::Vec2, on: bool, e: &Entry) -> egui::Response {
+        use crate::icons::{self, Icon};
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return response;
+        }
+        let visuals = ui.visuals();
+        let (fill, color) = if on {
+            (
+                Some(visuals.selection.bg_fill),
+                visuals.selection.stroke.color,
+            )
+        } else if response.hovered() {
+            (
+                Some(visuals.widgets.hovered.weak_bg_fill),
+                visuals.widgets.hovered.text_color(),
+            )
+        } else {
+            (None, visuals.widgets.inactive.text_color())
+        };
+        let painter = ui.painter_at(rect);
+        if let Some(fill) = fill {
+            painter.rect_filled(rect, 3.0, fill);
+        }
+        let pad = 4.0;
+        let icon_w = 16.0;
+        let at = |x: f32| {
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(icon_w, rect.height()))
+        };
+        let icon = if e.is_dir { Icon::Folder } else { Icon::File };
+        icons::draw(&painter, icon, at(rect.left() + pad), color);
+        let mut end = rect.right() - pad;
+        if e.is_link {
+            end -= icon_w;
+            icons::draw(&painter, Icon::Link, at(end), color);
+            end -= 2.0;
+        }
+        let left = rect.left() + pad + icon_w + 4.0;
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            e.name.clone(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            color,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((end - left).max(0.0));
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let y = rect.center().y - galley.size().y / 2.0;
+        painter.galley(egui::pos2(left, y), galley, color);
+        if response.hovered()
+            && ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    e.name.clone(),
+                    egui::TextStyle::Button.resolve(ui.style()),
+                    color,
+                )
+                .size()
+                .x
+            }) > end - left
+        {
+            // Cut short: the whole name on hover.
+            return response.on_hover_text(&e.name);
+        }
+        response
     }
 
     /// Pressing in the list and dragging draws a box; the rows it touches

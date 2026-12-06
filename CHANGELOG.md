@@ -16,6 +16,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   fifths, the progress bar the rest, Cancel at the end. A finished one
   shows its size and a check (a warning and the reason when it failed) at
   the right end, instead of "done" after the name.
+- File browser: a long name no longer widens the window. The name column
+  sets the width and the name ends in … (whole on hover), so the column
+  narrows and the window shrinks from its corner as asked. *Hidden files*
+  moved to the end of the path row, where it no longer lands on *Delete*
+  in a narrow window.
 - *File › Back Up Settings* is compact: the parts in two columns, the
   window as wide as they are, instead of one column in a wide window.
 - The terminal's last line stays just above the bottom edge at every font
