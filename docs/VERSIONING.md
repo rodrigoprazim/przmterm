@@ -132,9 +132,11 @@ current key only.
 4. Take the old key out of `RELEASE_KEYS`.
 
 A release signed with a key its predecessors do not know yet can be signed
-again with the repository's key, without rebuilding anything: *Actions ›
-Re-sign a release's checksums › Run workflow*, with its tag. It checks the
-signature comes from the expected fingerprint before it replaces
+again with the old key, without rebuilding anything: put it in the
+repository's own `RELEASE_GPG_KEY` and `RELEASE_GPG_PASSPHRASE` secrets
+(the repository keeps none otherwise), run *Actions › Re-sign a release's
+checksums › Run workflow* with its tag, and delete them again. It checks
+the signature comes from the expected fingerprint before it replaces
 `SHA256SUMS.txt.asc`.
 
 A copy whose keys have all expired says so and asks for the new version to

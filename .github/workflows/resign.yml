@@ -1,5 +1,6 @@
 # Signs a published release's SHA256SUMS.txt again, with the key in the
-# repository's RELEASE_GPG_KEY secret (not the `release` environment's),
+# repository's RELEASE_GPG_KEY secret (not the `release` environment's; the
+# repository holds one only while this is needed, and it is deleted after),
 # and replaces its SHA256SUMS.txt.asc. Run by hand (Actions › Re-sign a
 # release's checksums › Run workflow) when a release went out signed with a
 # key the copies before it do not know yet (docs/VERSIONING.md, "Release
