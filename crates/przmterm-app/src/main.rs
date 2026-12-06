@@ -23,6 +23,7 @@ mod keywords;
 mod launcher;
 mod marks;
 mod menubar;
+mod opener;
 mod openpgp;
 mod pane;
 mod problems;
@@ -99,6 +100,18 @@ fn main() -> eframe::Result {
     // The detailed level, if chosen, follows once the preferences are read.
     diagnostics::init(false);
 
+    // A backup or export opened from the file manager: shown here, or by
+    // the copy already running (then this one is done).
+    let opened = opener::file_argument(std::env::args_os().skip(1));
+    let config_dir = przmterm_session::default_config_dir();
+    let instance = match opener::start(config_dir.as_deref(), opened.as_deref()) {
+        opener::Start::HandedOver => {
+            tracing::info!("a backup or export went to the PrzmTerm already running");
+            return Ok(());
+        }
+        opener::Start::Run(instance) => instance,
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
@@ -143,6 +156,14 @@ fn main() -> eframe::Result {
                 app.update = Some(update::Check::start(&cc.egui_ctx));
             }
             app.share_sessions();
+            if let (Some(_), Some(dir)) = (&instance, &config_dir) {
+                let ctx = cc.egui_ctx.clone();
+                app.open_requests = Some(opener::watch(dir.clone(), move || ctx.request_repaint()));
+            }
+            app.instance = instance;
+            if let Some(path) = opened {
+                app.open_bundle_file(&path);
+            }
             Ok(Box::new(app))
         }),
     )
@@ -1117,6 +1138,10 @@ struct PrzmApp {
     /// A backup or export opened: the folder to import into, and for a
     /// backup the parts it holds (with their files) and which to restore.
     bundle_dialog: Option<BundleDialog>,
+    /// This copy's lock as the first one running, and the backups and
+    /// exports later copies hand to it ([`opener`]).
+    instance: Option<opener::Instance>,
+    open_requests: Option<std::sync::mpsc::Receiver<std::path::PathBuf>>,
     /// Back Up asked: which parts go in.
     backup_choice: Option<Vec<(przmterm_session::bundle::Part, bool)>>,
     /// The "Settings folder" dialog: the folder being typed.
@@ -1319,6 +1344,8 @@ impl PrzmApp {
             shortcuts,
             keymap_editor: None,
             bundle_dialog: None,
+            instance: None,
+            open_requests: None,
             backup_choice: None,
             folder_dialog: None,
             quitting: false,
@@ -5799,7 +5826,13 @@ impl PrzmApp {
         else {
             return;
         };
-        match przmterm_session::bundle::read_bundle(&path) {
+        self.open_bundle_file(&path);
+    }
+
+    /// Shows the backup or export at `path` in *Restore backup* or *Import
+    /// sessions*; nothing changes until the user says so there.
+    fn open_bundle_file(&mut self, path: &std::path::Path) {
+        match przmterm_session::bundle::read_bundle(path) {
             Ok(bundle) => {
                 let folder = path
                     .file_stem()
@@ -7803,6 +7836,17 @@ impl eframe::App for PrzmApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let _slow = diagnostics::Slow::start("work for the sessions");
         self.window_watch.look(ctx);
+        // A backup or export double-clicked while this copy runs.
+        let opened: Vec<_> = self
+            .open_requests
+            .as_ref()
+            .map(|r| r.try_iter().collect())
+            .unwrap_or_default();
+        for path in opened {
+            self.open_bundle_file(&path);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         // The scale (a window moved to another screen, a zoom): it changes
         // how everything is drawn.
         let ppp = ctx.pixels_per_point();

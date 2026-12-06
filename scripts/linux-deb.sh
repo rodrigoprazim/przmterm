@@ -28,6 +28,9 @@ install -Dm644 "$root/packaging/linux/$id.desktop" "$pkg/usr/share/applications/
 install -Dm644 "$root/assets/icon-256.png" "$pkg/usr/share/icons/hicolor/256x256/apps/$id.png"
 install -Dm644 "$root/assets/icon.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/$id.svg"
 install -Dm644 "$root/packaging/linux/copyright" "$pkg/usr/share/doc/przmterm/copyright"
+# The .przm file type; shared-mime-info's and desktop-file-utils' triggers
+# update their caches.
+install -Dm644 "$root/packaging/linux/$id.xml" "$pkg/usr/share/mime/packages/$id.xml"
 # AppStream: software centres show "PrzmTerm" and the icon for the package
 # instead of its name, przmterm.
 install -d "$pkg/usr/share/metainfo"

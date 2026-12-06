@@ -26,6 +26,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Windows and Linux: a double click on a backup or export (`.przm`) opens
+  PrzmTerm in *Restore backup* or *Import sessions* (the setup program and
+  the `.deb` register the file type). A PrzmTerm already open takes the
+  file and comes to the front instead of a second copy starting.
 - *Settings › Tabs › Active tab colour*: *Default* (the terminal's
   background, as before) or a colour of your own (`active_color` under
   `[tabs]`). Its title is black or white, whichever reads better (4.5 to 1

@@ -882,6 +882,12 @@ never in these files (they stay in the system keychain), but triggers are
 copied as typed, so check them before sharing if they answer password
 prompts.
 
+On Windows and Linux (the setup program and the `.deb`), a double click on
+a `.przm` file opens it in *Restore backup* or *Import sessions*, as *Restore
+or import* would; nothing changes until you choose *Restore* or *Import*. If
+PrzmTerm is already open, that window takes it and comes to the front. On
+macOS, use *File* › *Restore or Import*.
+
 ### Sessions from the PrzmTerm shell
 
 The PrzmTerm shell (the first tab) saves sessions with one line, handy for
