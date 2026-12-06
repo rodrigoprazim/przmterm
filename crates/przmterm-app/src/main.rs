@@ -5713,12 +5713,21 @@ impl PrzmApp {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.set_width(420.0);
                 ui.label("Choose what goes in the backup:");
                 ui.add_space(4.0);
-                for (part, on) in choice.iter_mut() {
-                    theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
-                }
+                // Two columns, the window as wide as they are.
+                let grid = egui::Grid::new("backup-parts")
+                    .num_columns(2)
+                    .spacing([28.0, 6.0])
+                    .show(ui, |ui| {
+                        for (i, (part, on)) in choice.iter_mut().enumerate() {
+                            theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
+                            if i % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                ui.set_max_width(grid.response.rect.width().max(300.0));
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     if ui.small_button("All").clicked() {
