@@ -1,0 +1,53 @@
+# Signs a published release's SHA256SUMS.txt again, with the key in the
+# repository's RELEASE_GPG_KEY secret (not the `release` environment's),
+# and replaces its SHA256SUMS.txt.asc. Run by hand (Actions › Re-sign a
+# release's checksums › Run workflow) when a release went out signed with a
+# key the copies before it do not know yet (docs/VERSIONING.md, "Release
+# key"). Only the signature changes: the files and their checksums stay.
+name: Re-sign a release's checksums
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, e.g. v1.0.0-rc.18"
+        required: true
+      fingerprint:
+        description: "The key that must sign (the current release key by default)"
+        required: true
+        default: "7DD0DEC10FB0F51EE1AD645596A188FD92F28ECF"
+
+permissions:
+  contents: write
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      WANT: ${{ inputs.fingerprint }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+          [[ "$WANT" =~ ^[0-9A-F]{40}$ ]] || { echo "not a fingerprint: $WANT"; exit 1; }
+      - name: Fetch the checksums
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir out
+      - name: Sign them with the repository's key
+        env:
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          [[ -n "$RELEASE_GPG_KEY" ]] || { echo "no RELEASE_GPG_KEY in the repository's secrets"; exit 1; }
+          echo "$RELEASE_GPG_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$RELEASE_GPG_PASSPHRASE" \
+            --armor --detach-sign out/SHA256SUMS.txt
+      - name: Check the key that signed
+        run: |
+          got=$(gpg --status-fd 1 --verify out/SHA256SUMS.txt.asc out/SHA256SUMS.txt 2>/dev/null \
+            | awk '$2 == "VALIDSIG" { print $NF }')
+          echo "signed by $got"
+          [[ "$got" == "$WANT" ]] || { echo "expected $WANT: the release is left as it was"; exit 1; }
+      - name: Replace the signature in the release
+        run: gh release upload "$TAG" out/SHA256SUMS.txt.asc --repo "$GITHUB_REPOSITORY" --clobber
