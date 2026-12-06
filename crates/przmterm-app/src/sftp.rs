@@ -1010,14 +1010,35 @@ impl SftpBrowser {
                                         cancel = Some(t.id);
                                     }
                                 }
+                                // Finished: the size, then a tick or a
+                                // warning, at the right end of the row.
                                 State::Done => {
-                                    ui.colored_label(
-                                        crate::theme::p().success,
-                                        format!("done, {}", size_text(t.total)),
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let ok = crate::theme::p().success;
+                                            crate::icons::label(ui, crate::icons::Icon::Check, ok)
+                                                .on_hover_text("Done");
+                                            ui.label(size_text(t.total));
+                                        },
                                     );
                                 }
                                 State::Failed(e) => {
-                                    ui.colored_label(ui.visuals().error_fg_color, e);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let red = ui.visuals().error_fg_color;
+                                            crate::icons::label(ui, crate::icons::Icon::Error, red)
+                                                .on_hover_text(format!("Failed: {e}"));
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(e.as_str()).color(red),
+                                                )
+                                                .truncate(),
+                                            )
+                                            .on_hover_text(e.as_str());
+                                        },
+                                    );
                                 }
                             }
                         });

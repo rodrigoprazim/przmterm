@@ -13,7 +13,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   line, and Home, End, Ctrl+A, Ctrl+E and Delete work, to fix a typo in the
   middle of a command.
 - The file browser's transfers use its whole width: the name about two
-  fifths, the progress bar the rest, Cancel at the end.
+  fifths, the progress bar the rest, Cancel at the end. A finished one
+  shows its size and a check (a warning and the reason when it failed) at
+  the right end, instead of "done" after the name.
 - *File › Back Up Settings* is compact: the parts in two columns, the
   window as wide as they are, instead of one column in a wide window.
 - The terminal's last line stays just above the bottom edge at every font
