@@ -57,14 +57,11 @@ bytemuck = { version = "1.25", features = ["derive"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21", default-features = false }
 # Turns off the icons macOS 26 adds to some menu items only (see main.rs).
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSKeyValueCoding", "NSString", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSUserDefaults"] }
 # Turns off the system's window tabs (View › Show Tab Bar): PrzmTerm has its own.
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 # The title bar's double click (zoom or minimize, as the system's would).
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSWindow", "objc2-quartz-core"] }
-# The window's drawing kept at its top left while the window grows (see
-# main.rs, pin_drawings), not stretched.
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
 
 # Unpacking an update: the Linux .tar.gz and the Windows .zip.
 [target.'cfg(target_os = "linux")'.dependencies]
