@@ -641,7 +641,7 @@ fn title_strip(ui: &mut egui::Ui) {
 /// macOS: the double click on the empty part of a row under the title bar
 /// (the widgets in it take their own clicks), as the system's title bar
 /// does it. Called before the row's widgets, which come on top.
-fn title_bar_clicks(ui: &mut egui::Ui) {
+fn title_bar_clicks(ui: &mut egui::Ui) -> egui::Response {
     let response = ui.interact(
         ui.max_rect(),
         ui.scope_id().with("title-bar-clicks"),
@@ -663,6 +663,45 @@ fn title_bar_clicks(ui: &mut egui::Ui) {
         Some(_) => *until = None,
         None => {}
     }
+    response
+}
+
+/// macOS: whether a press in the title bar may move the window. AppKit
+/// moves it from anywhere in the bar, the widgets in it too, before
+/// PrzmTerm sees the press: selecting text in Quick connect moved the
+/// window. While the pointer is on a widget of the bar (not on its empty
+/// part, `background`) the window is not movable; elsewhere it is, and
+/// AppKit drags it as from its own title bar.
+fn title_bar_movable(ui: &egui::Ui, background: &egui::Response) {
+    let on_widget = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|p| ui.max_rect().contains(p))
+        && !background.hovered();
+    set_windows_movable(!on_widget);
+}
+
+/// Whether the windows were last made movable (0 no, 1 yes, 2 not yet).
+static WINDOWS_MOVABLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+#[cfg(target_os = "macos")]
+fn set_windows_movable(movable: bool) {
+    use objc2_app_kit::NSApplication;
+    use std::sync::atomic::Ordering;
+    if WINDOWS_MOVABLE.swap(u8::from(movable), Ordering::Relaxed) == u8::from(movable) {
+        return;
+    }
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        window.setMovable(movable);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_windows_movable(movable: bool) {
+    WINDOWS_MOVABLE.store(u8::from(movable), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// How long the window is drawn again and again after a zoom asked from
@@ -8171,9 +8210,7 @@ impl eframe::App for PrzmApp {
             toolbar_panel = toolbar_panel.exact_size(MAC_TITLE_HEIGHT).resizable(false);
         }
         toolbar_panel.frame(toolbar).show(ui, |ui| {
-            if MAC_TITLE {
-                title_bar_clicks(ui);
-            }
+            let background = MAC_TITLE.then(|| title_bar_clicks(ui));
             ui.horizontal(|ui| {
                 // The menus, on the same row (macOS has them in its menu bar).
                 if MENUS_IN_WINDOW {
@@ -8330,6 +8367,9 @@ impl eframe::App for PrzmApp {
                     }
                 });
             });
+            if let Some(background) = &background {
+                title_bar_movable(ui, background);
+            }
         });
 
         // A newer release found at startup: a link in the status bar.
