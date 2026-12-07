@@ -60,8 +60,7 @@ muda = { version = "0.21", default-features = false }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSUserDefaults"] }
 # Turns off the system's window tabs (View › Show Tab Bar): PrzmTerm has its own.
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
-# The title bar's double click (zoom or minimize, as the system's would).
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
 
 # Unpacking an update: the Linux .tar.gz and the Windows .zip.
 [target.'cfg(target_os = "linux")'.dependencies]
