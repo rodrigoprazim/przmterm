@@ -633,6 +633,41 @@ fn title_strip(ui: &mut egui::Ui) {
         });
 }
 
+/// macOS: keeps the last drawing of each window at its top left while
+/// the window changes size, instead of stretching it to the new size until
+/// the next one is drawn (Core Animation's default, which showed as a zoom
+/// when the window zooms). The drawing is in a layer wgpu puts under the
+/// window's own, reached by key-value coding (no `unsafe`).
+#[cfg(target_os = "macos")]
+fn pin_drawings() {
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::{NSArray, NSObjectNSKeyValueCoding, NSString};
+    use objc2_quartz_core::CALayer;
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let top_left = NSString::from_str("topLeft");
+    let key = NSString::from_str("sublayers");
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        let Some(root) = window.contentView().and_then(|view| view.layer()) else {
+            continue;
+        };
+        let Some(Ok(sublayers)) = root.valueForKey(&key).map(|v| v.downcast::<NSArray>()) else {
+            continue;
+        };
+        for layer in sublayers.iter() {
+            if let Ok(layer) = layer.downcast::<CALayer>()
+                && *layer.contentsGravity() != *top_left
+            {
+                layer.setContentsGravity(&top_left);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pin_drawings() {}
+
 /// What a double click on the title bar does.
 #[derive(Debug, PartialEq, Eq)]
 enum TitleClick {
@@ -8112,6 +8147,7 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
+        pin_drawings();
         title_strip(ui);
 
         // On macOS the row starts with Quick connect's icon, nearer the edge.
