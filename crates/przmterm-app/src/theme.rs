@@ -244,20 +244,15 @@ pub fn backdrop(color: Color32) -> Color32 {
     with_alpha(color, BACKDROP.load(Ordering::Relaxed))
 }
 
-/// `color` at `alpha`, as the window's compositor will read it. macOS takes
-/// colours not multiplied by their alpha (Metal offers no other way for a
-/// see-through window), so there the colour is left whole; elsewhere it is
-/// multiplied, as egui keeps colours.
+/// `color` at `alpha`, multiplied by it as egui keeps colours and as every
+/// compositor reads them (macOS's Core Animation too, though wgpu names
+/// Metal's mode "post-multiplied").
 fn with_alpha(color: Color32, alpha: u8) -> Color32 {
     if alpha == u8::MAX {
         return color;
     }
     let [r, g, b, _] = color.to_array();
-    if cfg!(target_os = "macos") {
-        Color32::from_rgba_premultiplied(r, g, b, alpha)
-    } else {
-        Color32::from_rgba_unmultiplied(r, g, b, alpha)
-    }
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
 }
 
 /// The colours of the look shown now.
@@ -345,6 +340,12 @@ pub fn tab_strip() -> egui::Frame {
 /// The session list's panel.
 pub fn sidebar(style: &egui::Style) -> egui::Frame {
     egui::Frame::side_top_panel(style).fill(backdrop(p().bg_sidebar))
+}
+
+/// The session list opened over the terminal (unpinned): never seen
+/// through, or the terminal's text would show behind its own.
+pub fn sidebar_solid(style: &egui::Style) -> egui::Frame {
+    egui::Frame::side_top_panel(style).fill(p().bg_sidebar)
 }
 
 /// The width of a text field or list in a form, so their right edges line
@@ -913,16 +914,11 @@ mod tests {
         assert_eq!(with_alpha(c, 255), c);
         let seen = with_alpha(c, 128);
         assert_eq!(seen.a(), 128);
-        if cfg!(target_os = "macos") {
-            // Not multiplied: the compositor does it.
-            assert_eq!((seen.r(), seen.g(), seen.b()), (200, 100, 40));
-        } else {
-            assert!(seen.r() < 200 && seen.g() < 100 && seen.b() < 40);
-            // The same colour once divided again, but for rounding.
-            let back = seen.to_srgba_unmultiplied();
-            for (got, want) in back.iter().zip([200u8, 100, 40]) {
-                assert!(got.abs_diff(want) <= 1, "{back:?}");
-            }
+        assert!(seen.r() < 200 && seen.g() < 100 && seen.b() < 40);
+        // The same colour once divided again, but for rounding.
+        let back = seen.to_srgba_unmultiplied();
+        for (got, want) in back.iter().zip([200u8, 100, 40]) {
+            assert!(got.abs_diff(want) <= 1, "{back:?}");
         }
     }
 }

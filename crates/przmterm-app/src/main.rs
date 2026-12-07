@@ -2982,11 +2982,13 @@ impl PrzmApp {
             .order(egui::Order::Middle)
             .fixed_pos(strip.right_top())
             .show(&ctx, |ui| {
-                let list = theme::sidebar(ui.style())
+                // Solid: it lies over the terminal, whose text would show
+                // through a see-through background.
+                let list = theme::sidebar_solid(ui.style())
                     .shadow(ui.style().visuals.popup_shadow)
                     .show(ui, |ui| {
                         let size = egui::vec2(width, strip.height())
-                            - theme::sidebar(ui.style()).total_margin().sum();
+                            - theme::sidebar_solid(ui.style()).total_margin().sum();
                         ui.set_min_size(size);
                         ui.set_max_size(size);
                         self.side_page_ui(ui, actions, false);
