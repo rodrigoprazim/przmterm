@@ -648,7 +648,7 @@ fn title_bar_clicks(ui: &mut egui::Ui) -> egui::Response {
         egui::Sense::click(),
     );
     if response.double_clicked() {
-        title_double_click();
+        title_double_click(ui.ctx());
         redraw_after_resize(ui.ctx());
     }
     response
@@ -794,32 +794,37 @@ impl TitleClick {
     }
 }
 
-/// A double click on the title bar: the window zooms or minimizes through
-/// AppKit, as from its own title bar (the same animation), or nothing.
+/// What the system settings say a double click on a title bar does.
 #[cfg(target_os = "macos")]
-fn title_double_click() {
-    use objc2_app_kit::NSApplication;
+fn title_double_click_setting() -> TitleClick {
     use objc2_foundation::{NSString, NSUserDefaults};
-    let Some(mtm) = objc2::MainThreadMarker::new() else {
-        return;
-    };
-    let Some(window) = NSApplication::sharedApplication(mtm).keyWindow() else {
-        return;
-    };
     let setting = NSUserDefaults::standardUserDefaults()
         .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
         .map(|v| v.to_string());
-    match TitleClick::from_setting(setting.as_deref()) {
-        TitleClick::Zoom => window.performZoom(None),
-        TitleClick::Minimize => window.performMiniaturize(None),
-        TitleClick::Nothing => {}
-    }
+    TitleClick::from_setting(setting.as_deref())
 }
 
 /// Elsewhere the system draws the title bar: the strip is never shown.
 #[cfg(not(target_os = "macos"))]
-fn title_double_click() {
-    let _ = TitleClick::from_setting(None);
+fn title_double_click_setting() -> TitleClick {
+    TitleClick::from_setting(None)
+}
+
+/// A double click on the title bar: the window zooms or minimizes, as
+/// from the system's own title bar, or nothing. Through viewport commands,
+/// carried out once the frame is drawn: AppKit's zoom runs its animation
+/// before it returns, and run from inside a frame (performZoom:) it held
+/// that frame for the whole animation, a third of a second, after which
+/// the frame was drawn at the old size and could stay so, stretched.
+fn title_double_click(ctx: &egui::Context) {
+    match title_double_click_setting() {
+        TitleClick::Zoom => {
+            let zoomed = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!zoomed));
+        }
+        TitleClick::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+        TitleClick::Nothing => {}
+    }
 }
 
 /// The ⚡ before Quick connect's field: says what the field is; clicked
