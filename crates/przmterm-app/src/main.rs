@@ -613,7 +613,7 @@ const MAC_TITLE: bool = cfg!(target_os = "macos");
 const MAC_TITLE_HEIGHT: f32 = 32.0;
 
 /// Where macOS 26 starts the title: past its three buttons.
-const MAC_TITLE_LEFT: f32 = 78.0;
+const MAC_TITLE_LEFT: f32 = 84.0;
 
 /// macOS: the title bar, drawn by PrzmTerm under the system's buttons
 /// (which the system still draws, and which still move and zoom the window
