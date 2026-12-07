@@ -610,7 +610,10 @@ const MENUS_IN_WINDOW: bool = !cfg!(target_os = "macos");
 const MAC_TITLE: bool = cfg!(target_os = "macos");
 
 /// The height of macOS's title bar, in points.
-const MAC_TITLE_HEIGHT: f32 = 28.0;
+const MAC_TITLE_HEIGHT: f32 = 32.0;
+
+/// Where macOS 26 starts the title: past its three buttons.
+const MAC_TITLE_LEFT: f32 = 78.0;
 
 /// macOS: the title bar, drawn by PrzmTerm under the system's buttons
 /// (which the system still draws, and which still move and zoom the window
@@ -628,18 +631,20 @@ fn title_bar(ui: &mut egui::Ui, title: &str) {
         .show(ui, |ui| {
             let rect = ui.max_rect();
             ui.allocate_rect(rect, egui::Sense::hover());
-            // As the system writes it: centred, cut short before the buttons.
-            let font = egui::FontId::proportional(13.0);
-            let room = (rect.width() - 2.0 * 80.0).max(0.0);
+            // As macOS 26 writes it: after the buttons, in semibold, cut
+            // short at the window's edge.
+            let font = egui::FontId::new(13.0, theme::semibold());
+            let left = rect.left() + MAC_TITLE_LEFT;
+            let room = (rect.right() - theme::SPACE_16 - left).max(0.0);
             let mut job = egui::text::LayoutJob::simple_singleline(
                 title.into(),
                 font,
-                theme::p().text_secondary,
+                theme::p().text_primary,
             );
             job.wrap = egui::text::TextWrapping::truncate_at_width(room);
             let galley = ui.painter().layout_job(job);
-            let at = rect.center() - galley.size() / 2.0;
-            ui.painter().galley(at, galley, theme::p().text_secondary);
+            let at = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
+            ui.painter().galley(at, galley, theme::p().text_primary);
         });
 }
 
