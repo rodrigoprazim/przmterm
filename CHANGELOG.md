@@ -11,19 +11,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - A see-through window on macOS and Linux (*Settings* › *Appearance* ›
   *Transparency*): the desktop shows through the terminal, the tab strip
-  and the pinned session list, while text, menus, the title bar, the
-  toolbar, the button bar, the status bar, dialogs and the session list
-  opened over the terminal stay solid. The opacity goes from 60 % to 100 %
-  and changes at once, as does turning it on and off; the window can turn
-  solid while another one is in front. On Linux it needs a desktop that
-  composites its windows. Not on Windows yet: a window there keeps an
-  opaque surface under what PrzmTerm draws.
-
-### Changed
-
-- macOS: PrzmTerm draws the window's title bar, in the interface's colours,
-  under the system's buttons. Dragging it moves the window, and a double
-  click zooms or minimizes it as *Desktop & Dock* says.
+  and the pinned session list, while text, menus, the toolbar, the button
+  bar, the status bar, dialogs and the session list opened over the
+  terminal stay solid (macOS shows its own title bar see-through as well).
+  The opacity goes from 60 % to 100 % and changes at once, as does turning
+  it on and off; the window can turn solid while another one is in front.
+  On Linux it needs a desktop that composites its windows. Not on Windows
+  yet: a window there keeps an opaque surface under what PrzmTerm draws.
 
 ## [1.0.0-rc.19] - 2026-12-06
 

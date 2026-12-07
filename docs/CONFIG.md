@@ -525,9 +525,9 @@ unpinned and resized):
 
 `[transparency]`, the desktop seen through the window on macOS and Linux
 (*Settings* › *Appearance*; not on Windows yet): the terminal, the tab strip
-and the pinned session list let it through; text, menus, the title bar, the
-toolbar, the button bar, the status bar, dialogs and the session list opened
-over the terminal stay solid.
+and the pinned session list let it through; text, menus, the toolbar, the
+button bar, the status bar, dialogs and the session list opened over the
+terminal stay solid (macOS shows its own title bar see-through as well).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

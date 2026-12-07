@@ -123,12 +123,6 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
             .with_transparent(see_through)
-            // macOS draws its title bar in the window's background, clear
-            // in a see-through window: PrzmTerm draws a solid one under the
-            // system's buttons instead (title_bar).
-            .with_fullsize_content_view(MAC_TITLE)
-            .with_titlebar_shown(!MAC_TITLE)
-            .with_title_shown(!MAC_TITLE)
             // Linux: the menu entry it belongs to (the .desktop file's name).
             .with_app_id("io.github.rodrigoprazim.przmterm")
             .with_inner_size([1100.0, 700.0])
@@ -605,103 +599,6 @@ const QUICK_CONNECT_ID: &str = "quick-connect";
 /// The menus are drawn in the window's top row (macOS has them in its
 /// menu bar).
 const MENUS_IN_WINDOW: bool = !cfg!(target_os = "macos");
-
-/// macOS: PrzmTerm draws the title bar (see [`title_bar`]).
-const MAC_TITLE: bool = cfg!(target_os = "macos");
-
-/// The height of macOS's title bar, in points.
-const MAC_TITLE_HEIGHT: f32 = 32.0;
-
-/// What a double click on the title bar does.
-#[derive(Debug, PartialEq, Eq)]
-enum TitleClick {
-    Zoom,
-    Minimize,
-    Nothing,
-}
-
-impl TitleClick {
-    /// From macOS's `AppleActionOnDoubleClick` setting; zooming when it is
-    /// not set, as the system does.
-    fn from_setting(value: Option<&str>) -> Self {
-        match value {
-            Some("Minimize") => TitleClick::Minimize,
-            Some("None") => TitleClick::Nothing,
-            _ => TitleClick::Zoom,
-        }
-    }
-}
-
-/// What the system settings say a double click on a title bar does.
-#[cfg(target_os = "macos")]
-fn title_double_click() -> TitleClick {
-    use objc2_foundation::{NSString, NSUserDefaults};
-    let value = NSUserDefaults::standardUserDefaults()
-        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
-        .map(|v| v.to_string());
-    TitleClick::from_setting(value.as_deref())
-}
-
-/// Elsewhere the system draws the title bar: this one is never shown.
-#[cfg(not(target_os = "macos"))]
-fn title_double_click() -> TitleClick {
-    TitleClick::from_setting(None)
-}
-
-/// Where macOS 26 starts the title: past its three buttons.
-const MAC_TITLE_LEFT: f32 = 84.0;
-
-/// macOS: the title bar, drawn by PrzmTerm under the system's buttons
-/// (which the system still draws, and which still move and zoom the window
-/// as its title bar does): solid, in the interface's colours, whether the
-/// window is seen through or not.
-fn title_bar(ui: &mut egui::Ui, title: &str) {
-    if !MAC_TITLE {
-        return;
-    }
-    egui::Panel::top("mac-title")
-        .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
-        .exact_size(MAC_TITLE_HEIGHT)
-        .resizable(false)
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            let rect = ui.max_rect();
-            // Under the system's (hidden) title bar the clicks are the
-            // window's: a drag moves it and a double click does what the
-            // system settings say (Desktop & Dock › Double-click a window's
-            // title bar to).
-            let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
-            let ctx = ui.ctx();
-            if response.double_clicked() {
-                match title_double_click() {
-                    TitleClick::Zoom => {
-                        let zoomed = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!zoomed));
-                    }
-                    TitleClick::Minimize => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                    }
-                    TitleClick::Nothing => {}
-                }
-            } else if response.drag_started() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-            // As macOS 26 writes it: after the buttons, in semibold, cut
-            // short at the window's edge.
-            let font = egui::FontId::new(13.0, theme::semibold());
-            let left = rect.left() + MAC_TITLE_LEFT;
-            let room = (rect.right() - theme::SPACE_16 - left).max(0.0);
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                title.into(),
-                font,
-                theme::p().text_primary,
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-            let galley = ui.painter().layout_job(job);
-            let at = egui::pos2(left, rect.center().y - galley.size().y / 2.0);
-            ui.painter().galley(at, galley, theme::p().text_primary);
-        });
-}
 
 /// The ⚡ before Quick connect's field: says what the field is; clicked
 /// (it returns true), the keyboard goes to the field.
@@ -1943,10 +1840,7 @@ impl PrzmApp {
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of(("przm-window", id)),
                 egui::ViewportBuilder::default()
-                    .with_title(title.clone())
-                    .with_fullsize_content_view(MAC_TITLE)
-                    .with_titlebar_shown(!MAC_TITLE)
-                    .with_title_shown(!MAC_TITLE)
+                    .with_title(title)
                     // macOS is told at once, as the main window is; the
                     // others are made for it or not.
                     .with_transparent(if cfg!(target_os = "macos") {
@@ -1965,7 +1859,6 @@ impl PrzmApp {
                         closing = true;
                     }
                     actions.extend(self.shortcuts(&ctx));
-                    title_bar(ui, &title);
                     self.tab_strip(ui, &mut actions);
                     self.terminal_area(ui, &mut actions);
                 },
@@ -8135,7 +8028,6 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
-        title_bar(ui, &self.title);
 
         // On macOS the row starts with Quick connect's icon, nearer the edge.
         let mut toolbar = egui::Frame::side_top_panel(ui.style());
@@ -8804,18 +8696,6 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
-    }
-
-    #[test]
-    fn a_title_bar_double_click_does_as_the_system_says() {
-        assert_eq!(TitleClick::from_setting(None), TitleClick::Zoom);
-        assert_eq!(TitleClick::from_setting(Some("Maximize")), TitleClick::Zoom);
-        assert_eq!(TitleClick::from_setting(Some("Fill")), TitleClick::Zoom);
-        assert_eq!(
-            TitleClick::from_setting(Some("Minimize")),
-            TitleClick::Minimize
-        );
-        assert_eq!(TitleClick::from_setting(Some("None")), TitleClick::Nothing);
     }
 
     #[test]
