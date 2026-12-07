@@ -523,13 +523,15 @@ unpinned and resized):
 | `pinned` | `true` or `false` | `true` | Pinned beside the terminal; `false`, folded into a strip that opens it over the terminal. |
 | `width` | points | `220` | How wide it is, pinned or open over the terminal. |
 
-`[transparency]`, the desktop seen through the window (*Settings* ›
-*Appearance*): the terminal, the tab strip and the session list let it
-through; text, menus, the toolbar, the status bar and dialogs stay solid.
+`[transparency]`, the desktop seen through the window on macOS and Linux
+(*Settings* › *Appearance*; not on Windows yet): the terminal, the tab strip
+and the pinned session list let it through; text, menus, the title bar, the
+toolbar, the button bar, the status bar, dialogs and the session list opened
+over the terminal stay solid.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | `true` or `false` | `false` | The window lets the desktop through. On macOS and Linux it goes on and off at once; on Linux it needs a desktop that composites its windows (GNOME, KDE and most others). On Windows, turning it on takes effect when PrzmTerm starts again (the window is then shown through DirectComposition); turned off, the window is solid at once. |
+| `enabled` | `true` or `false` | `false` | The window lets the desktop through, at once. On Linux it needs a desktop that composites its windows (GNOME, KDE and most others). Read but not used on Windows. |
 | `opacity` | `60` to `100` | `85` | How solid the background is, in percent; a value outside is taken as the nearest. |
 | `unfocused` | `"keep"` or `"opaque"` | `"keep"` | While another window is in front: `keep` stays see-through, `opaque` turns solid. |
 

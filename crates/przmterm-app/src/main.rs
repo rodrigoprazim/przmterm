@@ -59,12 +59,7 @@ use przmterm_connect::Keychain;
 /// and showing on the other made a maximized window flicker. On Windows,
 /// Direct3D 12 rather than Vulkan, for the same reason. `WGPU_BACKEND` and
 /// `WGPU_POWER_PREF` still choose otherwise.
-///
-/// A window seen through (`see_through`) is shown on Windows through
-/// DirectComposition, the only way Direct3D 12 has of letting the desktop
-/// through; the others keep the swap chain made on the window itself, the
-/// one most tried (`WGPU_DX12_PRESENTATION_SYSTEM` chooses otherwise).
-fn wgpu_options(see_through: bool) -> eframe::egui_wgpu::WgpuConfiguration {
+fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetupCreateNew, wgpu};
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.power_preference =
@@ -72,13 +67,6 @@ fn wgpu_options(see_through: bool) -> eframe::egui_wgpu::WgpuConfiguration {
     if cfg!(windows) {
         setup.instance_descriptor.backends =
             wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
-        let dx12 = &mut setup.instance_descriptor.backend_options.dx12;
-        dx12.presentation_system = if see_through {
-            wgpu::Dx12SwapchainKind::DxgiFromVisual
-        } else {
-            wgpu::Dx12SwapchainKind::DxgiFromHwnd
-        }
-        .with_env();
     }
     WgpuConfiguration {
         wgpu_setup: setup.into(),
@@ -125,24 +113,22 @@ fn main() -> eframe::Result {
     };
 
     // On macOS and Linux the window is always made so it can be seen
-    // through: the transparency then goes on and off at once. On Windows
-    // only when it is on, since Direct3D then presents another way
-    // (wgpu_options): a change there waits for the next start.
-    let see_through = !cfg!(windows)
-        || config_dir
-            .as_deref()
-            .map(przmterm_session::preferences::Preferences::load)
-            .unwrap_or_default()
-            .transparency
-            .enabled;
+    // through: the transparency then goes on and off at once. Not on
+    // Windows: Direct3D lets the desktop through only by DirectComposition,
+    // and a window eframe makes keeps an opaque surface under it there (the
+    // first size of the window stays grey).
+    let see_through = !cfg!(windows);
     theme::set_see_through(see_through);
-    if cfg!(windows) && see_through {
-        tracing::info!("the window is made to be seen through (DirectComposition)");
-    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
             .with_transparent(see_through)
+            // macOS draws its title bar in the window's background, clear
+            // in a see-through window: PrzmTerm draws a solid one under the
+            // system's buttons instead (title_bar).
+            .with_fullsize_content_view(MAC_TITLE)
+            .with_titlebar_shown(!MAC_TITLE)
+            .with_title_shown(!MAC_TITLE)
             // Linux: the menu entry it belongs to (the .desktop file's name).
             .with_app_id("io.github.rodrigoprazim.przmterm")
             .with_inner_size([1100.0, 700.0])
@@ -153,7 +139,7 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-256.png"))
                     .unwrap_or_default(),
             ),
-        wgpu_options: wgpu_options(see_through),
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     #[cfg(target_os = "macos")]
@@ -619,6 +605,43 @@ const QUICK_CONNECT_ID: &str = "quick-connect";
 /// The menus are drawn in the window's top row (macOS has them in its
 /// menu bar).
 const MENUS_IN_WINDOW: bool = !cfg!(target_os = "macos");
+
+/// macOS: PrzmTerm draws the title bar (see [`title_bar`]).
+const MAC_TITLE: bool = cfg!(target_os = "macos");
+
+/// The height of macOS's title bar, in points.
+const MAC_TITLE_HEIGHT: f32 = 28.0;
+
+/// macOS: the title bar, drawn by PrzmTerm under the system's buttons
+/// (which the system still draws, and which still move and zoom the window
+/// as its title bar does): solid, in the interface's colours, whether the
+/// window is seen through or not.
+fn title_bar(ui: &mut egui::Ui, title: &str) {
+    if !MAC_TITLE {
+        return;
+    }
+    egui::Panel::top("mac-title")
+        .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+        .exact_size(MAC_TITLE_HEIGHT)
+        .resizable(false)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            let rect = ui.max_rect();
+            ui.allocate_rect(rect, egui::Sense::hover());
+            // As the system writes it: centred, cut short before the buttons.
+            let font = egui::FontId::proportional(13.0);
+            let room = (rect.width() - 2.0 * 80.0).max(0.0);
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                title.into(),
+                font,
+                theme::p().text_secondary,
+            );
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+            let galley = ui.painter().layout_job(job);
+            let at = rect.center() - galley.size() / 2.0;
+            ui.painter().galley(at, galley, theme::p().text_secondary);
+        });
+}
 
 /// The ⚡ before Quick connect's field: says what the field is; clicked
 /// (it returns true), the keyboard goes to the field.
@@ -1124,8 +1147,6 @@ struct PrzmApp {
     confirm_broadcast: bool,
     /// Asking before quitting with sessions open.
     confirm_quit: bool,
-    /// Asks to start again, for the see-through window (Windows).
-    confirm_restart: bool,
     /// What macOS was last told of the main window: see-through or not.
     window_clear: Option<bool>,
     /// Asking before closing connected tabs or panes.
@@ -1359,7 +1380,6 @@ impl PrzmApp {
             broadcast: false,
             confirm_broadcast: false,
             confirm_quit: false,
-            confirm_restart: false,
             window_clear: None,
             confirm_close: None,
             recent_tabs: Vec::new(),
@@ -1863,7 +1883,10 @@ impl PrzmApp {
             ctx.show_viewport_immediate(
                 egui::ViewportId::from_hash_of(("przm-window", id)),
                 egui::ViewportBuilder::default()
-                    .with_title(title)
+                    .with_title(title.clone())
+                    .with_fullsize_content_view(MAC_TITLE)
+                    .with_titlebar_shown(!MAC_TITLE)
+                    .with_title_shown(!MAC_TITLE)
                     // macOS is told at once, as the main window is; the
                     // others are made for it or not.
                     .with_transparent(if cfg!(target_os = "macos") {
@@ -1882,6 +1905,7 @@ impl PrzmApp {
                         closing = true;
                     }
                     actions.extend(self.shortcuts(&ctx));
+                    title_bar(ui, &title);
                     self.tab_strip(ui, &mut actions);
                     self.terminal_area(ui, &mut actions);
                 },
@@ -4458,7 +4482,6 @@ impl PrzmApp {
             || self.buttons.modal()
             || self.confirm_broadcast
             || self.confirm_quit
-            || self.confirm_restart
             || self.confirm_close.is_some()
             || self.tab_rename.is_some()
             || self.font_dialog.is_some()
@@ -4598,13 +4621,6 @@ impl PrzmApp {
                 // What changed in the window; the rest may have changed
                 // meanwhile (Diagnostics, Software Update).
                 settings::apply_saved(&mut self.prefs, &prefs, &before);
-                // Turned on where the window must be made anew for it.
-                if prefs.transparency.enabled
-                    && !before.transparency.enabled
-                    && !theme::see_through()
-                {
-                    self.confirm_restart = true;
-                }
                 if prefs.debug_log != before.debug_log {
                     diagnostics::set_detailed(prefs.debug_log);
                 }
@@ -6726,57 +6742,6 @@ impl PrzmApp {
                 None => {}
             }
         }
-        if self.confirm_restart {
-            let n = self.open_sessions();
-            let mut answer = None;
-            let shown = egui::Window::new("Restart PrzmTerm?")
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center())
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label("The see-through window takes effect when PrzmTerm starts again.");
-                    if n > 0 {
-                        ui.label(format!(
-                            "{n} session(s) are still connected. Restarting disconnects them."
-                        ));
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        answer = crate::widgets::question_buttons(
-                            ui,
-                            ("Restart now", crate::widgets::Yes::Primary),
-                            "Later",
-                            false,
-                        )
-                        .or(ctx
-                            .input(|i| i.key_pressed(egui::Key::Escape))
-                            .then_some(false));
-                    });
-                });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
-            match answer {
-                Some(true) => {
-                    self.confirm_restart = false;
-                    match update::Ready::this_program()
-                        .ok_or_else(|| "PrzmTerm's own file was not found".to_string())
-                        .and_then(|me| update::start_after_exit(&me))
-                    {
-                        Ok(()) => {
-                            tracing::info!("restarting for the see-through window");
-                            self.quitting = true;
-                            ctx.send_viewport_cmd_to(
-                                egui::ViewportId::ROOT,
-                                egui::ViewportCommand::Close,
-                            );
-                        }
-                        Err(e) => self.notice = Some(format!("Could not restart PrzmTerm: {e}")),
-                    }
-                }
-                Some(false) => self.confirm_restart = false,
-                None => {}
-            }
-        }
         if self.confirm_broadcast {
             let n = self.tab().panes.len();
             let mut answer = None;
@@ -8110,6 +8075,7 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
+        title_bar(ui, &self.title);
 
         // On macOS the row starts with Quick connect's icon, nearer the edge.
         let mut toolbar = egui::Frame::side_top_panel(ui.style());

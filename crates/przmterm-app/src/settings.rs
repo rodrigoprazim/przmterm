@@ -518,7 +518,10 @@ fn appearance_page(ui: &mut egui::Ui, prefs: &mut Preferences) -> bool {
             ui.weak(" (every session) and in Font, Colors and Cursor (one tab).");
         });
     });
-    transparency_section(ui, &mut prefs.transparency);
+    // Not on Windows yet (see main: the window keeps an opaque surface).
+    if !cfg!(windows) {
+        transparency_section(ui, &mut prefs.transparency);
+    }
     to_terminal
 }
 
@@ -530,9 +533,7 @@ fn transparency_section(ui: &mut egui::Ui, t: &mut Transparency) {
         "Transparency",
         "The terminal, the tabs and the session list let the desktop through; text, menus and dialogs stay solid",
         |ui| {
-            let why = if t.enabled && !crate::theme::see_through() {
-                "Takes effect when PrzmTerm starts again"
-            } else if cfg!(target_os = "linux") {
+            let why = if cfg!(target_os = "linux") {
                 "Needs a desktop that composites its windows"
             } else {
                 ""
