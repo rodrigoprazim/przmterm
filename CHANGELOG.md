@@ -22,8 +22,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Changed
 
 - macOS: PrzmTerm draws the window's title bar, in the interface's colours,
-  under the system's buttons, which still close, minimize, zoom and move
-  the window.
+  under the system's buttons. Dragging it moves the window, and a double
+  click zooms or minimizes it as *Desktop & Dock* says.
 
 ## [1.0.0-rc.19] - 2026-12-06
 

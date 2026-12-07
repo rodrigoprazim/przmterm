@@ -612,6 +612,42 @@ const MAC_TITLE: bool = cfg!(target_os = "macos");
 /// The height of macOS's title bar, in points.
 const MAC_TITLE_HEIGHT: f32 = 32.0;
 
+/// What a double click on the title bar does.
+#[derive(Debug, PartialEq, Eq)]
+enum TitleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+impl TitleClick {
+    /// From macOS's `AppleActionOnDoubleClick` setting; zooming when it is
+    /// not set, as the system does.
+    fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("Minimize") => TitleClick::Minimize,
+            Some("None") => TitleClick::Nothing,
+            _ => TitleClick::Zoom,
+        }
+    }
+}
+
+/// What the system settings say a double click on a title bar does.
+#[cfg(target_os = "macos")]
+fn title_double_click() -> TitleClick {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let value = NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+        .map(|v| v.to_string());
+    TitleClick::from_setting(value.as_deref())
+}
+
+/// Elsewhere the system draws the title bar: this one is never shown.
+#[cfg(not(target_os = "macos"))]
+fn title_double_click() -> TitleClick {
+    TitleClick::from_setting(None)
+}
+
 /// Where macOS 26 starts the title: past its three buttons.
 const MAC_TITLE_LEFT: f32 = 84.0;
 
@@ -630,7 +666,26 @@ fn title_bar(ui: &mut egui::Ui, title: &str) {
         .show_separator_line(false)
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            ui.allocate_rect(rect, egui::Sense::hover());
+            // Under the system's (hidden) title bar the clicks are the
+            // window's: a drag moves it and a double click does what the
+            // system settings say (Desktop & Dock › Double-click a window's
+            // title bar to).
+            let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+            let ctx = ui.ctx();
+            if response.double_clicked() {
+                match title_double_click() {
+                    TitleClick::Zoom => {
+                        let zoomed = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!zoomed));
+                    }
+                    TitleClick::Minimize => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                    TitleClick::Nothing => {}
+                }
+            } else if response.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
             // As macOS 26 writes it: after the buttons, in semibold, cut
             // short at the window's edge.
             let font = egui::FontId::new(13.0, theme::semibold());
@@ -8749,6 +8804,18 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn a_title_bar_double_click_does_as_the_system_says() {
+        assert_eq!(TitleClick::from_setting(None), TitleClick::Zoom);
+        assert_eq!(TitleClick::from_setting(Some("Maximize")), TitleClick::Zoom);
+        assert_eq!(TitleClick::from_setting(Some("Fill")), TitleClick::Zoom);
+        assert_eq!(
+            TitleClick::from_setting(Some("Minimize")),
+            TitleClick::Minimize
+        );
+        assert_eq!(TitleClick::from_setting(Some("None")), TitleClick::Nothing);
     }
 
     #[test]
