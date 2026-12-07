@@ -625,10 +625,11 @@ fn title_strip(ui: &mut egui::Ui) {
         .show_separator_line(false)
         .show(ui, |ui| {
             let response = ui.allocate_rect(ui.max_rect(), egui::Sense::click_and_drag());
-            if response.double_clicked() {
-                title_double_click();
-            } else if response.drag_started() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            // At the press itself, as the system's title bar acts: the drag
+            // must start from the very mouse-down, or the window loses the
+            // pointer on its way to another screen.
+            if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
+                title_mouse_down();
             }
         });
 }
@@ -690,31 +691,45 @@ impl TitleClick {
     }
 }
 
-/// A double click on the title bar: the window zooms or minimizes through
-/// AppKit, as from its own title bar (the same animation), or nothing.
+/// A press on the title strip, handled as AppKit's own title bar does with
+/// the mouse-down that is still the event being handled (the frame drawn
+/// right after it): a second click zooms or minimizes the window (or
+/// nothing), as the system settings say, and a first one hands the drag to
+/// the window server, which moves it across screens and spaces itself.
 #[cfg(target_os = "macos")]
-fn title_double_click() {
-    use objc2_app_kit::NSApplication;
+fn title_mouse_down() {
+    use objc2_app_kit::{NSApplication, NSEventType};
     use objc2_foundation::{NSString, NSUserDefaults};
     let Some(mtm) = objc2::MainThreadMarker::new() else {
         return;
     };
-    let Some(window) = NSApplication::sharedApplication(mtm).keyWindow() else {
+    let app = NSApplication::sharedApplication(mtm);
+    let Some(event) = app.currentEvent() else {
         return;
     };
-    let setting = NSUserDefaults::standardUserDefaults()
-        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
-        .map(|v| v.to_string());
-    match TitleClick::from_setting(setting.as_deref()) {
-        TitleClick::Zoom => window.performZoom(None),
-        TitleClick::Minimize => window.performMiniaturize(None),
-        TitleClick::Nothing => {}
+    if event.r#type() != NSEventType::LeftMouseDown {
+        return;
+    }
+    let Some(window) = event.window(mtm).or_else(|| app.keyWindow()) else {
+        return;
+    };
+    if event.clickCount() >= 2 {
+        let setting = NSUserDefaults::standardUserDefaults()
+            .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+            .map(|v| v.to_string());
+        match TitleClick::from_setting(setting.as_deref()) {
+            TitleClick::Zoom => window.performZoom(None),
+            TitleClick::Minimize => window.performMiniaturize(None),
+            TitleClick::Nothing => {}
+        }
+    } else {
+        window.performWindowDragWithEvent(&event);
     }
 }
 
 /// Elsewhere the system draws the title bar: the strip is never shown.
 #[cfg(not(target_os = "macos"))]
-fn title_double_click() {
+fn title_mouse_down() {
     let _ = TitleClick::from_setting(None);
 }
 
