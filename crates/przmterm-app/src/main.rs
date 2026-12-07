@@ -125,6 +125,9 @@ fn main() -> eframe::Result {
             .with_transparent(see_through)
             .with_fullsize_content_view(MAC_TITLE)
             .with_titlebar_shown(!MAC_TITLE)
+            // Quick connect has the title's place (the title still names the
+            // window in Mission Control and the Window menu).
+            .with_title_shown(!MAC_TITLE)
             // Linux: the menu entry it belongs to (the .desktop file's name).
             .with_app_id("io.github.rodrigoprazim.przmterm")
             .with_inner_size([1100.0, 700.0])
