@@ -647,23 +647,85 @@ fn title_bar_clicks(ui: &mut egui::Ui) -> egui::Response {
         ui.scope_id().with("title-bar-clicks"),
         egui::Sense::click(),
     );
-    let now = std::time::Instant::now();
-    let mut until = REDRAW_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
     if response.double_clicked() {
         title_double_click();
-        *until = Some(now + ZOOM_REDRAW);
-    }
-    // AppKit animates the zoom in a loop of its own, and the frame asked
-    // for at its end can be lost: the window then kept its last drawing,
-    // stretched, until the pointer moved. Drawn again until it is over.
-    match *until {
-        Some(t) if now < t => ui
-            .ctx()
-            .request_repaint_after(std::time::Duration::from_millis(50)),
-        Some(_) => *until = None,
-        None => {}
+        redraw_after_resize(ui.ctx());
     }
     response
+}
+
+/// macOS: draws the window again a few times over the next seconds, woken
+/// from another thread. AppKit animates a zoom in a loop of its own, and
+/// the frame asked for at its end can be lost: the window then kept its
+/// last drawing, stretched, until something else asked for one (the
+/// pointer moving, a key). A frame asking for the next one is no remedy:
+/// one lost breaks the chain; a wake from outside comes through.
+fn redraw_after_resize(ctx: &egui::Context) {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    if !MAC_TITLE {
+        return;
+    }
+    *REDRAW_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Instant::now() + Duration::from_millis(2500));
+    // One waker at a time: a resize by hand changes the size every frame.
+    if REDRAW_WAKER.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let ctx = ctx.clone();
+    let spawned = std::thread::Builder::new()
+        .name("redraw-after-resize".into())
+        .spawn(move || {
+            let pending = || {
+                REDRAW_UNTIL
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_some_and(|t| Instant::now() < t)
+            };
+            loop {
+                std::thread::sleep(Duration::from_millis(150));
+                ctx.request_repaint();
+                if pending() {
+                    continue;
+                }
+                REDRAW_WAKER.store(false, Ordering::Release);
+                // A resize noticed just now, while this one was stopping.
+                if !pending() || REDRAW_WAKER.swap(true, Ordering::AcqRel) {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        REDRAW_WAKER.store(false, Ordering::Release);
+        tracing::warn!("redraw after a resize: {e}");
+    }
+}
+
+/// Until when the window is woken to be drawn again after a resize.
+static REDRAW_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// A thread waking the window is running.
+static REDRAW_WAKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The main window's size last drawn, to notice it changing.
+static DRAWN_SIZE: std::sync::Mutex<Option<egui::Vec2>> = std::sync::Mutex::new(None);
+
+/// macOS: a size of the window not drawn yet (a zoom from the system's
+/// button or the Window menu as well as the title bar's double click):
+/// draws again over the next seconds (see [`redraw_after_resize`]).
+fn notice_resize(ctx: &egui::Context) {
+    if !MAC_TITLE {
+        return;
+    }
+    let size = ctx.input(|i| i.viewport().inner_rect.map(|r| r.size()));
+    let mut drawn = DRAWN_SIZE.lock().unwrap_or_else(|e| e.into_inner());
+    if size.is_some() && *drawn != size {
+        let first = drawn.is_none();
+        *drawn = size;
+        if !first {
+            redraw_after_resize(ctx);
+        }
+    }
 }
 
 /// macOS: whether a press in the title bar may move the window. AppKit
@@ -703,13 +765,6 @@ fn set_windows_movable(movable: bool) {
 fn set_windows_movable(movable: bool) {
     WINDOWS_MOVABLE.store(u8::from(movable), std::sync::atomic::Ordering::Relaxed);
 }
-
-/// How long the window is drawn again and again after a zoom asked from
-/// the title bar: longer than the system's animation.
-const ZOOM_REDRAW: std::time::Duration = std::time::Duration::from_millis(1200);
-
-/// Until when the window is drawn again after a zoom.
-static REDRAW_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// macOS: where the row under the title bar starts, past the system's
 /// three buttons.
@@ -8198,6 +8253,7 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
+        notice_resize(&ctx);
         // On macOS the toolbar is the title bar: under the system's buttons,
         // as tall as its bar, Quick connect centred.
         let mut toolbar = egui::Frame::side_top_panel(ui.style());
