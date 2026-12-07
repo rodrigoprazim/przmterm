@@ -387,6 +387,14 @@ colours, the cursor (block, underline or bar), its colour and whether it blinks;
 follows the system's mode, as soon as it is chosen (*Cancel* takes it back).
 The terminal keeps its own colours whichever is chosen.
 
+*Transparency*, on the same page, lets the desktop show through the
+terminal, the tab strip and the session list; text, menus and dialogs stay
+solid. *See-through window* takes effect when PrzmTerm starts again (the
+window is made for it); *Opacity* (60 % to 100 %) and *Behind other windows*
+(stay see-through, or turn solid while another window is in front) change
+at once. On Linux it needs a desktop that composites its windows; without
+one the window stays solid.
+
 On macOS the PrzmTerm menu in the menu bar also has *About PrzmTerm*,
 *Settings* and the other app windows (shortcuts, vault, settings folder),
 beside the same File, Edit, View, Session, Tools and Help menus as elsewhere.

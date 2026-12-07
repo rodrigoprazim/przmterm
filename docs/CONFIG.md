@@ -473,6 +473,11 @@ active_color = "#2563eb"
 [session_list]
 pinned = true
 width = 260
+
+[transparency]
+enabled = true
+opacity = 85
+unfocused = "keep"
 ```
 
 | Key | Type | Default | Meaning |
@@ -517,6 +522,16 @@ unpinned and resized):
 | --- | --- | --- | --- |
 | `pinned` | `true` or `false` | `true` | Pinned beside the terminal; `false`, folded into a strip that opens it over the terminal. |
 | `width` | points | `220` | How wide it is, pinned or open over the terminal. |
+
+`[transparency]`, the desktop seen through the window (*Settings* ›
+*Appearance*): the terminal, the tab strip and the session list let it
+through; text, menus, the toolbar, the status bar and dialogs stay solid.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | `true` or `false` | `false` | The window is made to be seen through. Takes effect when PrzmTerm starts again; turned off, the window is solid at once. On Windows it is then shown through DirectComposition; on Linux it needs a desktop that composites its windows (GNOME, KDE and most others). |
+| `opacity` | `60` to `100` | `85` | How solid the background is, in percent; a value outside is taken as the nearest. |
+| `unfocused` | `"keep"` or `"opaque"` | `"keep"` | While another window is in front: `keep` stays see-through, `opaque` turns solid. |
 
 A broken file is read as the defaults: preferences never stop PrzmTerm from
 starting.

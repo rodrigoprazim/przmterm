@@ -59,7 +59,12 @@ use przmterm_connect::Keychain;
 /// and showing on the other made a maximized window flicker. On Windows,
 /// Direct3D 12 rather than Vulkan, for the same reason. `WGPU_BACKEND` and
 /// `WGPU_POWER_PREF` still choose otherwise.
-fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+///
+/// A window seen through (`see_through`) is shown on Windows through
+/// DirectComposition, the only way Direct3D 12 has of letting the desktop
+/// through; the others keep the swap chain made on the window itself, the
+/// one most tried (`WGPU_DX12_PRESENTATION_SYSTEM` chooses otherwise).
+fn wgpu_options(see_through: bool) -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetupCreateNew, wgpu};
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.power_preference =
@@ -67,6 +72,13 @@ fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     if cfg!(windows) {
         setup.instance_descriptor.backends =
             wgpu::Backends::from_env().unwrap_or(wgpu::Backends::DX12);
+        let dx12 = &mut setup.instance_descriptor.backend_options.dx12;
+        dx12.presentation_system = if see_through {
+            wgpu::Dx12SwapchainKind::DxgiFromVisual
+        } else {
+            wgpu::Dx12SwapchainKind::DxgiFromHwnd
+        }
+        .with_env();
     }
     WgpuConfiguration {
         wgpu_setup: setup.into(),
@@ -112,9 +124,22 @@ fn main() -> eframe::Result {
         opener::Start::Run(instance) => instance,
     };
 
+    // Seen through or not is chosen when the window is made: a change waits
+    // for the next start.
+    let see_through = config_dir
+        .as_deref()
+        .map(przmterm_session::preferences::Preferences::load)
+        .unwrap_or_default()
+        .transparency
+        .enabled;
+    theme::set_see_through(see_through);
+    if see_through {
+        tracing::info!("the window is made to be seen through");
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
+            .with_transparent(see_through)
             // Linux: the menu entry it belongs to (the .desktop file's name).
             .with_app_id("io.github.rodrigoprazim.przmterm")
             .with_inner_size([1100.0, 700.0])
@@ -125,7 +150,7 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-256.png"))
                     .unwrap_or_default(),
             ),
-        wgpu_options: wgpu_options(),
+        wgpu_options: wgpu_options(see_through),
         ..Default::default()
     };
     #[cfg(target_os = "macos")]
@@ -409,7 +434,7 @@ fn tab_widget(
     let font = egui::TextStyle::Button.resolve(ui.style());
     // The active tab wears the terminal's colours, or the one chosen for it
     // (Settings › Tabs) with text that reads on it.
-    let fill = own.unwrap_or_else(|| view::rgb(ink.bg));
+    let fill = own.unwrap_or_else(|| theme::backdrop(view::rgb(ink.bg)));
     let text_color = match (active, own) {
         (false, _) => theme::p().text_secondary,
         (true, None) => view::rgb(ink.fg),
@@ -450,7 +475,7 @@ fn tab_widget(
         if active {
             painter.rect_filled(rect, top, fill);
         } else if hovered {
-            painter.rect_filled(rect, top, theme::p().tab_hover);
+            painter.rect_filled(rect, top, theme::backdrop(theme::p().tab_hover));
         }
         // A tab of a group starts with a bar in the group's colour.
         if let Some(color) = group {
@@ -777,6 +802,31 @@ impl Layout {
                 }
             }
         }
+    }
+
+    /// The gaps between the `n` panes in `area`: the strip right of each
+    /// pane (down past its bottom, through the corner) and the one under
+    /// it, inside `area`. With the panes they cover it once.
+    fn gaps(self, area: egui::Rect, n: usize, gap: f32) -> Vec<egui::Rect> {
+        let mut gaps = Vec::new();
+        for i in 0..n {
+            let r = self.rect(area, i, n, gap);
+            let right = egui::Rect::from_min_max(
+                egui::pos2(r.right(), r.top()),
+                egui::pos2(r.right() + gap, r.bottom() + gap),
+            );
+            let under = egui::Rect::from_min_max(
+                egui::pos2(r.left(), r.bottom()),
+                egui::pos2(r.right(), r.bottom() + gap),
+            );
+            for strip in [right, under] {
+                let strip = strip.intersect(area);
+                if strip.is_positive() {
+                    gaps.push(strip);
+                }
+            }
+        }
+        gaps
     }
 }
 
@@ -1763,6 +1813,14 @@ impl PrzmApp {
         };
     }
 
+    /// The see-through background: as Settings has it while open (a
+    /// preview), else as saved.
+    fn transparency(&self) -> przmterm_session::preferences::Transparency {
+        self.settings_window
+            .as_ref()
+            .map_or(self.prefs.transparency, |w| w.transparency())
+    }
+
     /// Draws the other windows: each its tabs and its active tab's panes.
     /// Dialogs open in the main window.
     fn show_windows(&mut self, ctx: &egui::Context) {
@@ -1790,10 +1848,12 @@ impl PrzmApp {
                 egui::ViewportId::from_hash_of(("przm-window", id)),
                 egui::ViewportBuilder::default()
                     .with_title(title)
+                    .with_transparent(theme::see_through())
                     .with_inner_size([960.0, 600.0])
                     .with_min_inner_size([420.0, 260.0]),
                 |ui, _| {
                     let ctx = ui.ctx().clone();
+                    theme::set_backdrop(self.transparency().alpha(ctx.input(|i| i.focused)));
                     if ctx.input(|i| i.viewport().close_requested()) {
                         // Its tabs close first (asking if connected).
                         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -5443,6 +5503,14 @@ impl PrzmApp {
             let area = ui.available_rect_before_wrap();
             let n = tab.panes.len();
             let gap = 4.0;
+            // Under a window seen through there is nothing: the gaps between
+            // panes are painted as the backgrounds are.
+            if theme::see_through() {
+                let fill = theme::backdrop(egui::Color32::from_rgb(12, 12, 12));
+                for strip in tab.layout.gaps(area, n, gap) {
+                    ui.painter().rect_filled(strip, 0.0, fill);
+                }
+            }
             tab.find.prepare(&mut tab.panes, tab.active);
             // A pane dragged by its caption: (from, where the pointer is).
             let mut dragging: Option<(usize, egui::Pos2)> = None;
@@ -7840,6 +7908,17 @@ fn folder_ui(
 }
 
 impl eframe::App for PrzmApp {
+    /// Under everything drawn: nothing at all in a window seen through,
+    /// whose backgrounds let the desktop through themselves (each only
+    /// once, or it would be more solid than chosen).
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if theme::see_through() {
+            [0.0; 4]
+        } else {
+            egui::Color32::from_rgb(12, 12, 12).to_normalized_gamma_f32()
+        }
+    }
+
     /// What sessions do on their own: read, log, answer triggers, run
     /// scripts and transfers, send anti-idle, reconnect. eframe calls this
     /// before each frame, and also while the window is minimized or hidden,
@@ -7893,6 +7972,7 @@ impl eframe::App for PrzmApp {
             theme::set_look(&ctx, self.look_shown);
         }
         theme::sync(&ctx);
+        theme::set_backdrop(self.transparency().alpha(ctx.input(|i| i.focused)));
         self.title_bar.follow(&ctx, frame);
         let mut actions: Vec<Action> = Vec::new();
         for id in appmenu::take() {
@@ -8609,6 +8689,38 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn panes_and_their_gaps_cover_the_area_once() {
+        // Every point of the area, in every layout of up to 7 panes: under
+        // exactly one pane or gap, so a see-through background is painted
+        // once everywhere.
+        let area = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(803.0, 517.0));
+        let gap = 4.0;
+        for layout in Layout::ALL {
+            for n in 1..=7 {
+                let mut parts: Vec<egui::Rect> =
+                    (0..n).map(|i| layout.rect(area, i, n, gap)).collect();
+                parts.extend(layout.gaps(area, n, gap));
+                let mut y = area.top() + 0.25;
+                while y < area.bottom() {
+                    let mut x = area.left() + 0.25;
+                    while x < area.right() {
+                        let p = egui::pos2(x, y);
+                        let under = parts
+                            .iter()
+                            .filter(|r| {
+                                r.min.x <= p.x && p.x < r.max.x && r.min.y <= p.y && p.y < r.max.y
+                            })
+                            .count();
+                        assert_eq!(under, 1, "{} panes, {p:?}", n);
+                        x += 1.5;
+                    }
+                    y += 1.5;
+                }
+            }
+        }
     }
 
     #[test]
