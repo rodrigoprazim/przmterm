@@ -21,10 +21,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
-- macOS: the title bar lies over a strip in the interface's colours, so it
-  stays solid in a see-through window. Its title and buttons are still the
-  system's; a drag moves the window, and a double click zooms or minimizes
-  it as *Desktop & Dock* says, with the system's own animation.
+- macOS: the toolbar is the title bar, as in today's editors: Quick
+  connect centred beside the system's buttons, the split and file buttons
+  at the right, one row less above the terminal. It stays solid in a
+  see-through window; the system still moves the window from it, and a
+  double click on its empty part zooms or minimizes as *Desktop & Dock*
+  says.
 
 ## [1.0.0-rc.19] - 2026-12-06
 

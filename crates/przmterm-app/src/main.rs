@@ -631,12 +631,31 @@ fn title_strip(ui: &mut egui::Ui) {
             // drag. Moving it again from here (StartDrag) made two drags,
             // and the window left the pointer on the way to another screen.
             // The double click is PrzmTerm's to pass on.
-            let response = ui.allocate_rect(ui.max_rect(), egui::Sense::click());
-            if response.double_clicked() {
-                title_double_click();
-            }
+            title_bar_clicks(ui);
         });
 }
+
+/// macOS: the double click on the empty part of a row under the title bar
+/// (the widgets in it take their own clicks), as the system's title bar
+/// does it. Called before the row's widgets, which come on top.
+fn title_bar_clicks(ui: &mut egui::Ui) {
+    let response = ui.interact(
+        ui.max_rect(),
+        ui.scope_id().with("title-bar-clicks"),
+        egui::Sense::click(),
+    );
+    if response.double_clicked() {
+        title_double_click();
+    }
+}
+
+/// macOS: where the row under the title bar starts, past the system's
+/// three buttons.
+const MAC_TITLE_INSET: f32 = 78.0;
+
+/// macOS: the widest Quick connect gets in the title bar, centred there
+/// with room to move the window on both sides.
+const MAC_QUICK_CONNECT_WIDTH: f32 = 560.0;
 
 /// What a double click on the title bar does.
 #[derive(Debug, PartialEq, Eq)]
@@ -8117,14 +8136,21 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
-        title_strip(ui);
-
-        // On macOS the row starts with Quick connect's icon, nearer the edge.
+        // On macOS the toolbar is the title bar: under the system's buttons,
+        // as tall as its bar, Quick connect centred.
         let mut toolbar = egui::Frame::side_top_panel(ui.style());
-        if !MENUS_IN_WINDOW {
-            toolbar.inner_margin.left = theme::SPACE_4 as i8;
+        let mut toolbar_panel = egui::Panel::top("toolbar");
+        if MAC_TITLE {
+            toolbar.inner_margin.left = MAC_TITLE_INSET as i8;
+            // The row (a field's height) in the middle of the bar.
+            toolbar.inner_margin.top = 4;
+            toolbar.inner_margin.bottom = 0;
+            toolbar_panel = toolbar_panel.exact_size(MAC_TITLE_HEIGHT).resizable(false);
         }
-        egui::Panel::top("toolbar").frame(toolbar).show(ui, |ui| {
+        toolbar_panel.frame(toolbar).show(ui, |ui| {
+            if MAC_TITLE {
+                title_bar_clicks(ui);
+            }
             ui.horizontal(|ui| {
                 // The menus, on the same row (macOS has them in its menu bar).
                 if MENUS_IN_WINDOW {
@@ -8135,7 +8161,7 @@ impl eframe::App for PrzmApp {
                 // each widget): the room around its glyph puts it as far from
                 // the field as the (?) is on the other side.
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let focus_quick_connect = quick_connect_icon(ui);
+                let focus_quick_connect = !MAC_TITLE && quick_connect_icon(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
@@ -8254,9 +8280,31 @@ impl eframe::App for PrzmApp {
                             }
                         }
                     });
-                    // Last, so the field takes what is left of the row.
+                    // Last, so the field takes what is left of the row; in
+                    // macOS's title bar a part of it, centred.
                     ui.separator();
-                    self.quick_connect_field(ui, focus_quick_connect, &mut actions);
+                    if MAC_TITLE {
+                        let room = ui.available_width();
+                        let width = room.min(MAC_QUICK_CONNECT_WIDTH);
+                        ui.add_space(((room - width) / 2.0).max(0.0));
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, ui.available_height()),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                let focus = quick_connect_icon(ui);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = theme::SPACE_8;
+                                        self.quick_connect_field(ui, focus, &mut actions);
+                                    },
+                                );
+                            },
+                        );
+                    } else {
+                        self.quick_connect_field(ui, focus_quick_connect, &mut actions);
+                    }
                 });
             });
         });
