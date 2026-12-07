@@ -628,19 +628,34 @@ fn title_strip(ui: &mut egui::Ui) {
             // At the press itself, as the system's title bar acts: the drag
             // must start from the very mouse-down, or the window loses the
             // pointer on its way to another screen.
-            if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
-                title_mouse_down();
+            if response.is_pointer_button_down_on()
+                && ui.input(|i| i.pointer.primary_pressed())
+                && title_mouse_down()
+            {
+                // Zooming: pinned until it is over, looked at again then.
+                *PINNED_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(std::time::Instant::now() + ZOOM_PIN);
+                ui.ctx().request_repaint_after(ZOOM_PIN);
             }
         });
 }
 
-/// macOS: keeps the last drawing of each window at its top left while
-/// the window changes size, instead of stretching it to the new size until
-/// the next one is drawn (Core Animation's default, which showed as a zoom
-/// when the window zooms). The drawing is in a layer wgpu puts under the
-/// window's own, reached by key-value coding (no `unsafe`).
+/// How long the drawings stay pinned after a zoom asked from the title
+/// strip: the system's zoom animation is shorter.
+const ZOOM_PIN: std::time::Duration = std::time::Duration::from_millis(800);
+
+/// When the drawings go back to Core Animation's default after a zoom.
+static PINNED_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// macOS: while a window zooms, its last drawing is kept at its top left
+/// instead of stretched to the new size until the next one is drawn (Core
+/// Animation's default, which showed as a zoom); `pinned` false gives the
+/// default back. Only around a zoom: pinned, a drawing moved to a screen of
+/// another scale showed at the wrong size until drawn again. The drawing
+/// is in a layer wgpu puts under the window's own, reached by key-value
+/// coding (no `unsafe`).
 #[cfg(target_os = "macos")]
-fn pin_drawings() {
+fn pin_drawings(pinned: bool) {
     use objc2_app_kit::NSApplication;
     use objc2_foundation::{NSArray, NSObjectNSKeyValueCoding, NSString};
     use objc2_quartz_core::CALayer;
@@ -649,7 +664,7 @@ fn pin_drawings() {
     };
     // Core Animation's "bottom" is the window's top here: its layers count
     // up from the bottom edge (tried: "topLeft" kept it at the bottom).
-    let top_left = NSString::from_str("bottomLeft");
+    let gravity = NSString::from_str(if pinned { "bottomLeft" } else { "resize" });
     let key = NSString::from_str("sublayers");
     for window in NSApplication::sharedApplication(mtm).windows().iter() {
         let Some(root) = window.contentView().and_then(|view| view.layer()) else {
@@ -660,16 +675,25 @@ fn pin_drawings() {
         };
         for layer in sublayers.iter() {
             if let Ok(layer) = layer.downcast::<CALayer>()
-                && *layer.contentsGravity() != *top_left
+                && *layer.contentsGravity() != *gravity
             {
-                layer.setContentsGravity(&top_left);
+                layer.setContentsGravity(&gravity);
             }
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn pin_drawings() {}
+fn pin_drawings(_pinned: bool) {}
+
+/// Gives the drawings their default back once a zoom is over.
+fn unpin_drawings_after_zoom() {
+    let mut until = PINNED_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+    if until.is_some_and(|t| std::time::Instant::now() >= t) {
+        *until = None;
+        pin_drawings(false);
+    }
+}
 
 /// What a double click on the title bar does.
 #[derive(Debug, PartialEq, Eq)]
@@ -696,41 +720,47 @@ impl TitleClick {
 /// right after it): a second click zooms or minimizes the window (or
 /// nothing), as the system settings say, and a first one hands the drag to
 /// the window server, which moves it across screens and spaces itself.
+/// True when the window zooms.
 #[cfg(target_os = "macos")]
-fn title_mouse_down() {
+fn title_mouse_down() -> bool {
     use objc2_app_kit::{NSApplication, NSEventType};
     use objc2_foundation::{NSString, NSUserDefaults};
     let Some(mtm) = objc2::MainThreadMarker::new() else {
-        return;
+        return false;
     };
     let app = NSApplication::sharedApplication(mtm);
     let Some(event) = app.currentEvent() else {
-        return;
+        return false;
     };
     if event.r#type() != NSEventType::LeftMouseDown {
-        return;
+        return false;
     }
     let Some(window) = event.window(mtm).or_else(|| app.keyWindow()) else {
-        return;
+        return false;
     };
     if event.clickCount() >= 2 {
         let setting = NSUserDefaults::standardUserDefaults()
             .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
             .map(|v| v.to_string());
         match TitleClick::from_setting(setting.as_deref()) {
-            TitleClick::Zoom => window.performZoom(None),
+            TitleClick::Zoom => {
+                pin_drawings(true);
+                window.performZoom(None);
+                return true;
+            }
             TitleClick::Minimize => window.performMiniaturize(None),
             TitleClick::Nothing => {}
         }
     } else {
         window.performWindowDragWithEvent(&event);
     }
+    false
 }
 
 /// Elsewhere the system draws the title bar: the strip is never shown.
 #[cfg(not(target_os = "macos"))]
-fn title_mouse_down() {
-    let _ = TitleClick::from_setting(None);
+fn title_mouse_down() -> bool {
+    TitleClick::from_setting(None) == TitleClick::Nothing
 }
 
 /// The ⚡ before Quick connect's field: says what the field is; clicked
@@ -8164,7 +8194,7 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
-        pin_drawings();
+        unpin_drawings_after_zoom();
         title_strip(ui);
 
         // On macOS the row starts with Quick connect's icon, nearer the edge.
