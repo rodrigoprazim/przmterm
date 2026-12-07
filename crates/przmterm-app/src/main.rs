@@ -646,7 +646,9 @@ fn pin_drawings() {
     let Some(mtm) = objc2::MainThreadMarker::new() else {
         return;
     };
-    let top_left = NSString::from_str("topLeft");
+    // Core Animation's "bottom" is the window's top here: its layers count
+    // up from the bottom edge (tried: "topLeft" kept it at the bottom).
+    let top_left = NSString::from_str("bottomLeft");
     let key = NSString::from_str("sublayers");
     for window in NSApplication::sharedApplication(mtm).windows().iter() {
         let Some(root) = window.contentView().and_then(|view| view.layer()) else {
