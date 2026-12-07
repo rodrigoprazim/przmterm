@@ -647,10 +647,30 @@ fn title_bar_clicks(ui: &mut egui::Ui) {
         ui.scope_id().with("title-bar-clicks"),
         egui::Sense::click(),
     );
+    let now = std::time::Instant::now();
+    let mut until = REDRAW_UNTIL.lock().unwrap_or_else(|e| e.into_inner());
     if response.double_clicked() {
         title_double_click();
+        *until = Some(now + ZOOM_REDRAW);
+    }
+    // AppKit animates the zoom in a loop of its own, and the frame asked
+    // for at its end can be lost: the window then kept its last drawing,
+    // stretched, until the pointer moved. Drawn again until it is over.
+    match *until {
+        Some(t) if now < t => ui
+            .ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50)),
+        Some(_) => *until = None,
+        None => {}
     }
 }
+
+/// How long the window is drawn again and again after a zoom asked from
+/// the title bar: longer than the system's animation.
+const ZOOM_REDRAW: std::time::Duration = std::time::Duration::from_millis(1200);
+
+/// Until when the window is drawn again after a zoom.
+static REDRAW_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// macOS: where the row under the title bar starts, past the system's
 /// three buttons.
