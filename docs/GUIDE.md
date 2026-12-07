@@ -389,11 +389,12 @@ The terminal keeps its own colours whichever is chosen.
 
 *Transparency*, on the same page, lets the desktop show through the
 terminal, the tab strip and the session list; text, menus and dialogs stay
-solid. *See-through window* takes effect when PrzmTerm starts again (the
-window is made for it); *Opacity* (60 % to 100 %) and *Behind other windows*
-(stay see-through, or turn solid while another window is in front) change
-at once. On Linux it needs a desktop that composites its windows; without
-one the window stays solid.
+solid. *Opacity* goes from 60 % to 100 %; *Behind other windows* keeps the
+window see-through, or turns it solid while another window is in front.
+It all changes at once, but on Windows: there turning *See-through window*
+on takes effect when PrzmTerm starts again, which it offers to do on *Save*
+(connected sessions are disconnected). On Linux it needs a desktop that
+composites its windows; without one the window stays solid.
 
 On macOS the PrzmTerm menu in the menu bar also has *About PrzmTerm*,
 *Settings* and the other app windows (shortcuts, vault, settings folder),

@@ -469,6 +469,20 @@ impl Ready {
             checksum: None,
         }
     }
+
+    /// This copy of PrzmTerm, to start again after it closes (its `.app`
+    /// on macOS, which `open` starts).
+    pub fn this_program() -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        let program = if cfg!(target_os = "macos") {
+            exe.ancestors()
+                .find(|p| p.extension().is_some_and(|e| e == "app"))
+                .map_or(exe.clone(), Path::to_path_buf)
+        } else {
+            exe
+        };
+        Some(Self::program(program))
+    }
 }
 
 /// The folders an update works in: `przmterm-update-` and a random part,

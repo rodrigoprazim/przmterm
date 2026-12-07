@@ -124,17 +124,20 @@ fn main() -> eframe::Result {
         opener::Start::Run(instance) => instance,
     };
 
-    // Seen through or not is chosen when the window is made: a change waits
-    // for the next start.
-    let see_through = config_dir
-        .as_deref()
-        .map(przmterm_session::preferences::Preferences::load)
-        .unwrap_or_default()
-        .transparency
-        .enabled;
+    // On macOS and Linux the window is always made so it can be seen
+    // through: the transparency then goes on and off at once. On Windows
+    // only when it is on, since Direct3D then presents another way
+    // (wgpu_options): a change there waits for the next start.
+    let see_through = !cfg!(windows)
+        || config_dir
+            .as_deref()
+            .map(przmterm_session::preferences::Preferences::load)
+            .unwrap_or_default()
+            .transparency
+            .enabled;
     theme::set_see_through(see_through);
-    if see_through {
-        tracing::info!("the window is made to be seen through");
+    if cfg!(windows) && see_through {
+        tracing::info!("the window is made to be seen through (DirectComposition)");
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -1121,6 +1124,10 @@ struct PrzmApp {
     confirm_broadcast: bool,
     /// Asking before quitting with sessions open.
     confirm_quit: bool,
+    /// Asks to start again, for the see-through window (Windows).
+    confirm_restart: bool,
+    /// What macOS was last told of the main window: see-through or not.
+    window_clear: Option<bool>,
     /// Asking before closing connected tabs or panes.
     confirm_close: Option<CloseRequest>,
     /// Tabs by when they were last the active one, newest first (their ids),
@@ -1352,6 +1359,8 @@ impl PrzmApp {
             broadcast: false,
             confirm_broadcast: false,
             confirm_quit: false,
+            confirm_restart: false,
+            window_clear: None,
             confirm_close: None,
             recent_tabs: Vec::new(),
             tab_walk: None,
@@ -1813,6 +1822,12 @@ impl PrzmApp {
         };
     }
 
+    /// Whether the window lets the desktop through now: made for it, and
+    /// the transparency on. Off, a solid colour is drawn under everything.
+    fn clear_window(&self) -> bool {
+        theme::see_through() && self.transparency().enabled
+    }
+
     /// The see-through background: as Settings has it while open (a
     /// preview), else as saved.
     fn transparency(&self) -> przmterm_session::preferences::Transparency {
@@ -1825,6 +1840,7 @@ impl PrzmApp {
     /// Dialogs open in the main window.
     fn show_windows(&mut self, ctx: &egui::Context) {
         let main = self.tabs.get(self.active_tab).map(|t| t.id);
+        let clear = self.clear_window();
         let ids: Vec<u32> = self.windows.iter().map(|w| w.id).collect();
         for id in ids {
             let Some(w) = self.windows.iter().position(|w| w.id == id) else {
@@ -1848,7 +1864,13 @@ impl PrzmApp {
                 egui::ViewportId::from_hash_of(("przm-window", id)),
                 egui::ViewportBuilder::default()
                     .with_title(title)
-                    .with_transparent(theme::see_through())
+                    // macOS is told at once, as the main window is; the
+                    // others are made for it or not.
+                    .with_transparent(if cfg!(target_os = "macos") {
+                        clear
+                    } else {
+                        theme::see_through()
+                    })
                     .with_inner_size([960.0, 600.0])
                     .with_min_inner_size([420.0, 260.0]),
                 |ui, _| {
@@ -4434,6 +4456,7 @@ impl PrzmApp {
             || self.buttons.modal()
             || self.confirm_broadcast
             || self.confirm_quit
+            || self.confirm_restart
             || self.confirm_close.is_some()
             || self.tab_rename.is_some()
             || self.font_dialog.is_some()
@@ -4573,6 +4596,13 @@ impl PrzmApp {
                 // What changed in the window; the rest may have changed
                 // meanwhile (Diagnostics, Software Update).
                 settings::apply_saved(&mut self.prefs, &prefs, &before);
+                // Turned on where the window must be made anew for it.
+                if prefs.transparency.enabled
+                    && !before.transparency.enabled
+                    && !theme::see_through()
+                {
+                    self.confirm_restart = true;
+                }
                 if prefs.debug_log != before.debug_log {
                     diagnostics::set_detailed(prefs.debug_log);
                 }
@@ -5504,12 +5534,11 @@ impl PrzmApp {
             let n = tab.panes.len();
             let gap = 4.0;
             // Under a window seen through there is nothing: the gaps between
-            // panes are painted as the backgrounds are.
-            if theme::see_through() {
-                let fill = theme::backdrop(egui::Color32::from_rgb(12, 12, 12));
-                for strip in tab.layout.gaps(area, n, gap) {
-                    ui.painter().rect_filled(strip, 0.0, fill);
-                }
+            // panes are painted as the backgrounds are (in the colour drawn
+            // under a solid window).
+            let fill = theme::backdrop(egui::Color32::from_rgb(12, 12, 12));
+            for strip in tab.layout.gaps(area, n, gap) {
+                ui.painter().rect_filled(strip, 0.0, fill);
             }
             tab.find.prepare(&mut tab.panes, tab.active);
             // A pane dragged by its caption: (from, where the pointer is).
@@ -6692,6 +6721,57 @@ impl PrzmApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Some(false) => self.confirm_quit = false,
+                None => {}
+            }
+        }
+        if self.confirm_restart {
+            let n = self.open_sessions();
+            let mut answer = None;
+            let shown = egui::Window::new("Restart PrzmTerm?")
+                .pivot(egui::Align2::CENTER_CENTER)
+                .default_pos(ctx.content_rect().center())
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label("The see-through window takes effect when PrzmTerm starts again.");
+                    if n > 0 {
+                        ui.label(format!(
+                            "{n} session(s) are still connected. Restarting disconnects them."
+                        ));
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        answer = crate::widgets::question_buttons(
+                            ui,
+                            ("Restart now", crate::widgets::Yes::Primary),
+                            "Later",
+                            false,
+                        )
+                        .or(ctx
+                            .input(|i| i.key_pressed(egui::Key::Escape))
+                            .then_some(false));
+                    });
+                });
+            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            match answer {
+                Some(true) => {
+                    self.confirm_restart = false;
+                    match update::Ready::this_program()
+                        .ok_or_else(|| "PrzmTerm's own file was not found".to_string())
+                        .and_then(|me| update::start_after_exit(&me))
+                    {
+                        Ok(()) => {
+                            tracing::info!("restarting for the see-through window");
+                            self.quitting = true;
+                            ctx.send_viewport_cmd_to(
+                                egui::ViewportId::ROOT,
+                                egui::ViewportCommand::Close,
+                            );
+                        }
+                        Err(e) => self.notice = Some(format!("Could not restart PrzmTerm: {e}")),
+                    }
+                }
+                Some(false) => self.confirm_restart = false,
                 None => {}
             }
         }
@@ -7912,7 +7992,7 @@ impl eframe::App for PrzmApp {
     /// whose backgrounds let the desktop through themselves (each only
     /// once, or it would be more solid than chosen).
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if theme::see_through() {
+        if self.clear_window() {
             [0.0; 4]
         } else {
             egui::Color32::from_rgb(12, 12, 12).to_normalized_gamma_f32()
@@ -7973,6 +8053,13 @@ impl eframe::App for PrzmApp {
         }
         theme::sync(&ctx);
         theme::set_backdrop(self.transparency().alpha(ctx.input(|i| i.focused)));
+        // macOS draws the window (its title bar too) see-through or solid as
+        // told: as soon as the transparency goes on or off.
+        let clear = self.clear_window();
+        if cfg!(target_os = "macos") && self.window_clear != Some(clear) {
+            self.window_clear = Some(clear);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(clear));
+        }
         self.title_bar.follow(&ctx, frame);
         let mut actions: Vec<Action> = Vec::new();
         for id in appmenu::take() {

@@ -12,11 +12,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - A see-through window (*Settings* › *Appearance* › *Transparency*): the
   desktop shows through the terminal, the tab strip and the session list,
   while text, menus, the toolbar, the status bar and dialogs stay solid.
-  The opacity goes from 60 % to 100 % and changes at once; the window can
-  turn solid while another one is in front. Turning it on takes effect when
-  PrzmTerm starts again. On Windows the window is then shown through
-  DirectComposition (only then: otherwise as before); on Linux it needs a
-  desktop that composites its windows.
+  The opacity goes from 60 % to 100 %; the window can turn solid while
+  another one is in front. On macOS and Linux it all changes at once (the
+  window is always made so it can be seen through); on Linux it needs a
+  desktop that composites its windows. On Windows, turning it on takes
+  effect when PrzmTerm starts again, which it offers to do: the window is
+  then shown through DirectComposition (only then: otherwise as before).
 
 ## [1.0.0-rc.19] - 2026-12-06
 

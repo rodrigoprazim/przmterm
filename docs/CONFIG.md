@@ -529,7 +529,7 @@ through; text, menus, the toolbar, the status bar and dialogs stay solid.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | `true` or `false` | `false` | The window is made to be seen through. Takes effect when PrzmTerm starts again; turned off, the window is solid at once. On Windows it is then shown through DirectComposition; on Linux it needs a desktop that composites its windows (GNOME, KDE and most others). |
+| `enabled` | `true` or `false` | `false` | The window lets the desktop through. On macOS and Linux it goes on and off at once; on Linux it needs a desktop that composites its windows (GNOME, KDE and most others). On Windows, turning it on takes effect when PrzmTerm starts again (the window is then shown through DirectComposition); turned off, the window is solid at once. |
 | `opacity` | `60` to `100` | `85` | How solid the background is, in percent; a value outside is taken as the nearest. |
 | `unfocused` | `"keep"` or `"opaque"` | `"keep"` | While another window is in front: `keep` stays see-through, `opaque` turns solid. |
 
