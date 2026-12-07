@@ -612,8 +612,8 @@ const MAC_TITLE: bool = cfg!(target_os = "macos");
 const MAC_TITLE_HEIGHT: f32 = 32.0;
 
 /// macOS: the solid strip under the system's see-through title bar. The
-/// clicks there reach PrzmTerm, not the system: a drag moves the window,
-/// and a double click does what the system's own does.
+/// system still moves the window from it; its double click reaches
+/// PrzmTerm, which does what the system's own does.
 fn title_strip(ui: &mut egui::Ui) {
     if !MAC_TITLE {
         return;
@@ -624,11 +624,16 @@ fn title_strip(ui: &mut egui::Ui) {
         .resizable(false)
         .show_separator_line(false)
         .show(ui, |ui| {
-            let response = ui.allocate_rect(ui.max_rect(), egui::Sense::click_and_drag());
+            // A drag here is AppKit's own: with the title bar see-through
+            // over the content, it asks the view under the pointer whether
+            // a press may move the window, and winit's view (not opaque)
+            // says yes, so the system moves it before PrzmTerm sees the
+            // drag. Moving it again from here (StartDrag) made two drags,
+            // and the window left the pointer on the way to another screen.
+            // The double click is PrzmTerm's to pass on.
+            let response = ui.allocate_rect(ui.max_rect(), egui::Sense::click());
             if response.double_clicked() {
                 title_double_click();
-            } else if response.drag_started() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
         });
 }
