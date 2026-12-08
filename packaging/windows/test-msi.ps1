@@ -120,7 +120,9 @@ foreach ($scope in 'user', 'machine') {
   Check ((AppsEntries).Count -eq 0) 'no entry in Apps'
 }
 
-$oldSetup = Invoke-RestMethod 'https://api.github.com/repos/rodrigoprazim/przmterm/releases?per_page=30' |
+# Kept in a variable first: piped straight on, the list would go as one item.
+$releases = Invoke-RestMethod 'https://api.github.com/repos/rodrigoprazim/przmterm/releases?per_page=30'
+$oldSetup = $releases |
   Where-Object { -not $_.draft } |
   ForEach-Object { $_.assets } |
   Where-Object { $_.name -like '*-windows-x86_64-setup.exe' } |
