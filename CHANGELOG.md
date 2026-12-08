@@ -30,6 +30,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   see-through window; the system still moves the window from it, and a
   double click on its empty part zooms or minimizes as *Desktop & Dock*
   says.
+- The terminal's text reaches both its top and its bottom edge, at every
+  window size, font size and zoom: what is left over (less than a row) is
+  shared out between the rows, a fraction of a point each, where it went
+  all above the first row.
 
 ### Fixed
 

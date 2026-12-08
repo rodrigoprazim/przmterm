@@ -539,13 +539,12 @@ impl TerminalView {
         inner.max.x -= SCROLLBAR_W;
         let cols = ((inner.width() / cell_w).floor() as usize).max(1);
         let rows = ((inner.height() / cell_h).floor() as usize).max(1);
-        // What is left over (less than a row) goes above the first row, not
-        // under the last: the prompt stays just above the bottom edge at
-        // every font size and zoom.
-        let spare = inner.height() - rows as f32 * cell_h;
-        if spare > 0.0 {
-            inner.min.y += spare;
-        }
+        // What is left over (less than a row) is shared out between the
+        // rows, a fraction of a point each: the first row starts at the top
+        // edge and the last ends at the bottom one, at every font size,
+        // zoom and window size. Rows, cursor, selection and pointer all go
+        // by this pitch; the text keeps its size.
+        let cell_h = (inner.height() / rows as f32).max(cell_h);
         let mut resized = None;
         if (cols, rows) != (term.screen().cols(), term.screen().rows()) {
             term.resize(cols, rows);
