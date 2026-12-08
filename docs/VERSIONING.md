@@ -59,8 +59,9 @@ and their tags' CHANGELOG.md a `## [version]` section. *Install and Restart*
 downloads `SHA256SUMS.txt` and `SHA256SUMS.txt.asc`, checks the signature
 with the release key built into the app (`docs/release-key.asc`), then
 downloads the file for the system (`-macos-universal.dmg`,
-`-windows-x86_64.zip`, `-linux-x86_64.tar.gz`; `-windows-x86_64-setup.exe`
-for a copy installed with the setup program, which then runs it silently;
+`-windows-x86_64.zip`, `-linux-x86_64.tar.gz`; `-windows-x86_64.msi` for a
+copy installed with the `.msi` or the setup program before it, installed by
+`msiexec /passive` once PrzmTerm has quit;
 `-linux-x86_64.deb` for one installed from the package, installed with
 `pkexec dpkg -i`)
 and compares its checksum.

@@ -7,6 +7,24 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: PrzmTerm installs from a Windows Installer package (`.msi`)
+  instead of the setup program (`-setup.exe`), which antivirus programs
+  kept flagging as they learnt each new release. It asks the same: only
+  for you (no administrator) or for everyone, the PATH and a desktop
+  shortcut. It installs over a copy from the setup program, in the same
+  folder and with the same choices, and takes its place in *Apps*; the
+  next updates come as `.msi`, installed once PrzmTerm has quit (Windows
+  Installer shows its progress, and asks for an administrator when
+  PrzmTerm is for everyone). A copy installed by the setup program of
+  1.0.0-rc.20 or earlier cannot run an `.msi`: for you alone, it updates
+  from the `.zip` and moves to the `.msi` at the next update; for everyone,
+  it leaves the `.zip` in Downloads, and the `.msi` from the release page
+  installs over it.
+- Windows: the programs' version (*Properties* › *Details*) now counts
+  release candidates, 1.0.0.21 for 1.0.0-rc.21.
+
 ## [1.0.0-rc.20] - 2026-12-08
 
 ### Added

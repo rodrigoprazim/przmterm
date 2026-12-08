@@ -8,10 +8,12 @@ Writes, in the brand colours of the icon:
 - packaging/macos/dmg-background.png and dmg-background@2x.png: the window
   of the disk image (660 x 420 points). The icons are placed on it by
   packaging/macos/dmg-settings.py, so the two must agree on ICON_Y.
-- packaging/windows/wizard-image-{100,150,200}.bmp: the left panel of the
-  first and last setup pages (164 x 314 at 100 %).
-- packaging/windows/wizard-small-{100,150,200}.bmp: the corner image of the
-  other setup pages (55 x 55 at 100 %).
+- packaging/windows/msi-dialog.bmp: the first and last pages of the Windows
+  Installer package (493 x 312): a panel of the gradient, the icon and the
+  name at the left, the rest white, where Windows Installer writes the
+  page's text.
+- packaging/windows/msi-banner.bmp: the top of its other pages (493 x 58):
+  white under the page's title, the icon at the right.
 
 Needs Pillow and NumPy. The output is committed; run this again only when
 the artwork changes.
@@ -112,7 +114,8 @@ def icon(size):
 
 
 def wizard_image(scale):
-    """The left panel: the gradient, the icon and the name."""
+    """The left panel: the gradient, the icon and the name (164 x 314 at
+    scale 1)."""
     w, h = round(164 * scale), round(314 * scale)
     img = gradient(w, h)
     size = round(96 * scale)
@@ -129,13 +132,18 @@ def wizard_image(scale):
     return img
 
 
-def wizard_small(scale):
-    """The corner image: the icon on the page's white."""
-    size = round(55 * scale)
-    img = Image.new("RGB", (size, size), "white")
-    inner = round(size * 0.9)
-    off = (size - inner) // 2
-    img.paste(i := icon(inner), (off, off), i)
+def msi_dialog():
+    """The welcome and finish pages of the .msi: the left panel, then white."""
+    img = Image.new("RGB", (493, 312), "white")
+    img.paste(wizard_image(1).resize((164, 312), Image.LANCZOS), (0, 0))
+    return img
+
+
+def msi_banner():
+    """The top of the other .msi pages: white, the icon at the right."""
+    img = Image.new("RGB", (493, 58), "white")
+    size = 44
+    img.paste(i := icon(size), (493 - size - 10, (58 - size) // 2), i)
     return img
 
 
@@ -145,10 +153,8 @@ def main():
     mac.mkdir(parents=True, exist_ok=True)
     dmg_background(1).save(mac / "dmg-background.png", optimize=True)
     dmg_background(2).save(mac / "dmg-background@2x.png", optimize=True)
-    for percent in (100, 150, 200):
-        scale = percent / 100
-        wizard_image(scale).save(win / f"wizard-image-{percent}.bmp")
-        wizard_small(scale).save(win / f"wizard-small-{percent}.bmp")
+    msi_dialog().save(win / "msi-dialog.bmp")
+    msi_banner().save(win / "msi-banner.bmp")
 
 
 if __name__ == "__main__":

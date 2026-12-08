@@ -55,6 +55,18 @@ jobs:
           test -x "$RUNNER_TEMP/dmg/PrzmTerm.app/Contents/MacOS/przm"
           hdiutil detach -quiet "$RUNNER_TEMP/dmg"
 
+  # The Windows Installer package: built from stand-in programs, then
+  # installed, updated and removed for the current user and for everyone,
+  # and over the old setup program (packaging/windows/test-msi.ps1).
+  msi:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - shell: pwsh
+        run: packaging/windows/test-msi.ps1
+
   deny:
     name: Dependencies (cargo deny)
     runs-on: ubuntu-latest
