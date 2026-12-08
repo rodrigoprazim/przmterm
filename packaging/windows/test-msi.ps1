@@ -9,14 +9,13 @@
   a Windows program (where.exe), newer than any PrzmTerm release so far, as
   a release's are newer than the last; nothing starts them.
 
-  The last part installs PrzmTerm 1.0.0-rc.20 with its old setup program
-  (downloaded from GitHub) first.
+  The last part first installs PrzmTerm with the old setup program, from the
+  newest published release that has one (downloaded from GitHub).
 #>
 param([string] $Work = (Join-Path ([IO.Path]::GetTempPath()) 'przmterm-msi-test'))
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $InnoKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{F7AD3D21-FD04-43AA-8D9B-C4E2522AB106}_is1'
-$OldSetup = 'https://github.com/rodrigoprazim/przmterm/releases/download/v1.0.0-rc.20/przmterm-1.0.0-rc.20-windows-x86_64-setup.exe'
 $script:Failures = 0
 
 function Check([bool] $Ok, [string] $What) {
@@ -121,9 +120,15 @@ foreach ($scope in 'user', 'machine') {
   Check ((AppsEntries).Count -eq 0) 'no entry in Apps'
 }
 
-Write-Output 'Over the old setup program (1.0.0-rc.20, for the current user)'
+$oldSetup = Invoke-RestMethod 'https://api.github.com/repos/rodrigoprazim/przmterm/releases?per_page=30' |
+  Where-Object { -not $_.draft } |
+  ForEach-Object { $_.assets } |
+  Where-Object { $_.name -like '*-windows-x86_64-setup.exe' } |
+  Select-Object -First 1
+if (-not $oldSetup) { throw 'no published release has the old setup program' }
+Write-Output "Over the old setup program ($($oldSetup.name), for the current user)"
 $old = Join-Path $Work 'old-setup.exe'
-Invoke-WebRequest -Uri $OldSetup -OutFile $old
+Invoke-WebRequest -Uri $oldSetup.browser_download_url -OutFile $old
 # Waits for the setup program alone: -Wait would wait for the PrzmTerm it
 # starts as well.
 $p = Start-Process $old -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,desktopicon' -PassThru
