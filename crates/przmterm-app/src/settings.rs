@@ -601,6 +601,14 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
             "Selects the line with its line break",
             |ui| toggle_switch(ui, &mut mouse.triple_click_newline, ""),
         );
+        let mut check = !mouse.paste_unchecked;
+        settings_row(
+            ui,
+            "Check text with line breaks",
+            "Shown to check before it is pasted, by the keys or the mouse: each line runs as a command",
+            |ui| toggle_switch(ui, &mut check, ""),
+        );
+        mouse.paste_unchecked = !check;
     });
     section(ui, "Pointer", "", |ui| {
         settings_row(

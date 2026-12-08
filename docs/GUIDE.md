@@ -345,7 +345,8 @@ size it had. To keep a size, set it in *Font, Colors and Cursor*.
 Drag to select, double-click selects a word, triple-click a line. Right-click
 opens Copy / Paste, Find and Highlight (the text selected, when there is
 one), Select all and Reset terminal. Text with line breaks is shown before
-it is pasted, to check or edit it.
+it is pasted, to check or edit it (unless *Settings* › *Mouse* › *Check
+text with line breaks* is off).
 
 **Reset terminal** undoes what a program left set when it did not end
 cleanly (or a file of escape sequences was shown with `cat`): its screen
@@ -357,7 +358,7 @@ all of the tab's panes (and when the right button pastes, the terminal has
 no menu), and can have a shortcut in *Keyboard shortcuts*.
 
 *Settings* › *Mouse* has the mouse options, for the whole app, all off
-until chosen:
+until chosen but the last:
 
 - *Copy on select*: what is selected is copied at once.
 - *Paste with*: *Off*, the *Middle* or the *Right* button. With the right
@@ -366,6 +367,9 @@ until chosen:
 - *Open web addresses* with Ctrl+click (⌘+click): the pointer turns into a
   hand over an address while Ctrl (⌘) is held.
 - *Triple-click* selects the line with its line break.
+- *Check text with line breaks* (on): text with line breaks, pasted by the
+  keys or the mouse, is shown to check first. Off, it is pasted at once,
+  and each line runs as a command.
 
 Dialogs can be used from the keyboard: Tab and Shift+Tab go from control to
 control (the one with the keyboard is ringed in blue) and Space presses or

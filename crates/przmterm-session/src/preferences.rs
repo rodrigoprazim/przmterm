@@ -82,6 +82,9 @@ pub struct MouseOptions {
     pub open_urls: bool,
     /// A triple-click selects the line with its line break.
     pub triple_click_newline: bool,
+    /// Text with line breaks is pasted at once, by the keys or the mouse,
+    /// without being shown to check first (each line runs as a command).
+    pub paste_unchecked: bool,
 }
 
 /// The session list at the side (`[session_list]`), as it was left.
@@ -490,6 +493,7 @@ mod tests {
                 copy_on_select: true,
                 paste: true,
                 paste_button: PasteButton::Right,
+                paste_unchecked: true,
                 ..MouseOptions::default()
             },
             tabs: TabOptions::default(),
