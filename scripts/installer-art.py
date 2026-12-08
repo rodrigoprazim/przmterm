@@ -12,6 +12,11 @@ Writes, in the brand colours of the icon:
   first and last setup pages (164 x 314 at 100 %).
 - packaging/windows/wizard-small-{100,150,200}.bmp: the corner image of the
   other setup pages (55 x 55 at 100 %).
+- packaging/windows/msi-dialog.bmp: the first and last pages of the Windows
+  Installer package (493 x 312): the left panel above, the rest white, where
+  Windows Installer writes the page's text.
+- packaging/windows/msi-banner.bmp: the top of its other pages (493 x 58):
+  white under the page's title, the icon at the right.
 
 Needs Pillow and NumPy. The output is committed; run this again only when
 the artwork changes.
@@ -139,6 +144,21 @@ def wizard_small(scale):
     return img
 
 
+def msi_dialog():
+    """The welcome and finish pages of the .msi: the left panel, then white."""
+    img = Image.new("RGB", (493, 312), "white")
+    img.paste(wizard_image(1).resize((164, 312), Image.LANCZOS), (0, 0))
+    return img
+
+
+def msi_banner():
+    """The top of the other .msi pages: white, the icon at the right."""
+    img = Image.new("RGB", (493, 58), "white")
+    size = 44
+    img.paste(i := icon(size), (493 - size - 10, (58 - size) // 2), i)
+    return img
+
+
 def main():
     mac = ROOT / "packaging" / "macos"
     win = ROOT / "packaging" / "windows"
@@ -149,6 +169,8 @@ def main():
         scale = percent / 100
         wizard_image(scale).save(win / f"wizard-image-{percent}.bmp")
         wizard_small(scale).save(win / f"wizard-small-{percent}.bmp")
+    msi_dialog().save(win / "msi-dialog.bmp")
+    msi_banner().save(win / "msi-banner.bmp")
 
 
 if __name__ == "__main__":

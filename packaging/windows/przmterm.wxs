@@ -1,0 +1,341 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows Installer package (WiX Toolset 5.0.2, with its UI and Util
+  extensions). Built by the release workflow:
+
+    wix build packaging\windows\przmterm.wxs -arch x64 -culture en-US
+        -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext
+        -d Version=1.0.0.21 -d DisplayVersion=1.0.0-rc.21
+        -d BinDir=<folder of PrzmTerm.exe and przm.exe> -d RepoDir=<checkout>
+        -o przmterm-1.0.0-rc.21-windows-x86_64.msi
+
+  It installs for the current user (%LOCALAPPDATA%\Programs\PrzmTerm, no
+  administrator) or for everyone (Program Files, Windows asks for an
+  administrator): the wizard asks, and on the command line ALLUSERS=2
+  MSIINSTALLPERUSER=1 chooses the user, ALLUSERS=1 everyone.
+
+  Everything is declared, nothing is scripted: the PATH, the .przm files,
+  the shortcuts and the clean-up of the old setup program are Windows
+  Installer's own tables. The only custom action is WiX's ShellExec, which
+  starts PrzmTerm from the last page when its box is ticked.
+
+  A new version replaces the old one in the same folder, with the choices
+  made last time (recorded under Software\PrzmTerm), including from the
+  setup program used up to 1.0.0-rc.20 (Inno Setup): its uninstaller and
+  its entry in Apps go, its files, shortcuts and .przm registration are
+  taken over.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <?define InnoKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\{F7AD3D21-FD04-43AA-8D9B-C4E2522AB106}_is1" ?>
+
+  <!-- Never change the UpgradeCode: it is how Windows knows a newer
+       PrzmTerm replaces the one installed. -->
+  <Package
+      Name="PrzmTerm"
+      Manufacturer="Rodrigo Prazim"
+      Version="$(var.Version)"
+      UpgradeCode="AE81AB33-DAD8-4278-9774-89287631E7C7"
+      Scope="perUserOrMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="PrzmTerm $(var.DisplayVersion)" Manufacturer="Rodrigo Prazim" />
+
+    <!-- Release candidates of one version replace each other (Windows
+         Installer compares only the first three parts). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of PrzmTerm is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="PrzmTermIcon.exe" SourceFile="$(var.RepoDir)\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PrzmTermIcon.exe" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/rodrigoprazim/przmterm" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/rodrigoprazim/przmterm/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/rodrigoprazim/przmterm/releases" />
+    <!-- Apps offers Uninstall and Repair; there is nothing to change. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- ProgramFiles64Folder is %LOCALAPPDATA%\Programs for the current
+         user, Program Files for everyone. -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PrzmTerm" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- What was installed before: by this package (Software\PrzmTerm) or
+         by the old setup program (its entry in Apps), for this user or for
+         everyone. -->
+    <Property Id="PREV_USER_DIR" Secure="yes">
+      <RegistrySearch Id="PrevUserDir" Root="HKCU" Key="Software\PrzmTerm" Name="InstallDir" Type="raw" />
+    </Property>
+    <Property Id="PREV_MACHINE_DIR" Secure="yes">
+      <RegistrySearch Id="PrevMachineDir" Root="HKLM" Key="Software\PrzmTerm" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PREV_USER_OPTIONS" Secure="yes">
+      <RegistrySearch Id="PrevUserOptions" Root="HKCU" Key="Software\PrzmTerm" Name="Options" Type="raw" />
+    </Property>
+    <Property Id="PREV_MACHINE_OPTIONS" Secure="yes">
+      <RegistrySearch Id="PrevMachineOptions" Root="HKLM" Key="Software\PrzmTerm" Name="Options" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="INNO_USER_DIR" Secure="yes">
+      <RegistrySearch Id="InnoUserDir" Root="HKCU" Key="$(var.InnoKey)" Name="InstallLocation" Type="raw" />
+    </Property>
+    <Property Id="INNO_MACHINE_DIR" Secure="yes">
+      <RegistrySearch Id="InnoMachineDir" Root="HKLM" Key="$(var.InnoKey)" Name="InstallLocation" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="INNO_USER_TASKS" Secure="yes">
+      <RegistrySearch Id="InnoUserTasks" Root="HKCU" Key="$(var.InnoKey)" Name="Inno Setup: Selected Tasks" Type="raw" />
+    </Property>
+    <Property Id="INNO_MACHINE_TASKS" Secure="yes">
+      <RegistrySearch Id="InnoMachineTasks" Root="HKLM" Key="$(var.InnoKey)" Name="Inno Setup: Selected Tasks" Type="raw" Bitness="always64" />
+    </Property>
+
+    <!-- The choices: PrzmTerm's folder in the PATH (on unless turned off
+         before), a desktop shortcut (off unless chosen before). The options
+         page's boxes set them; ADDTOPATH= and DESKTOPSHORTCUT=1 on the
+         command line do too. -->
+    <Property Id="ADDTOPATH" Value="1" Secure="yes" />
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="OPTIONS_READ" Secure="yes" />
+    <SetProperty Id="LAST_OPTIONS" Action="LastOptionsMachine" Value="[PREV_MACHINE_OPTIONS]"
+        After="AppSearch" Sequence="both" Condition="PREV_MACHINE_OPTIONS" />
+    <SetProperty Id="LAST_OPTIONS" Action="LastOptionsUser" Value="[PREV_USER_OPTIONS]"
+        After="LastOptionsMachine" Sequence="both" Condition="PREV_USER_OPTIONS" />
+    <SetProperty Id="INNO_TASKS" Action="InnoTasksMachine" Value="[INNO_MACHINE_TASKS]"
+        After="LastOptionsUser" Sequence="both" Condition="INNO_MACHINE_TASKS" />
+    <SetProperty Id="INNO_TASKS" Action="InnoTasksUser" Value="[INNO_USER_TASKS]"
+        After="InnoTasksMachine" Sequence="both" Condition="INNO_USER_TASKS" />
+    <!-- Read once: with the wizard, its boxes are what counts afterwards.
+         [NO_VALUE] is never set: the property is cleared. -->
+    <SetProperty Id="ADDTOPATH" Action="KeepPathOff" Value="[NO_VALUE]"
+        After="InnoTasksUser" Sequence="both"
+        Condition="NOT OPTIONS_READ AND ((LAST_OPTIONS AND NOT (LAST_OPTIONS &gt;&lt; &quot;path=1&quot;)) OR (NOT LAST_OPTIONS AND (INNO_USER_DIR OR INNO_MACHINE_DIR) AND NOT (INNO_TASKS &gt;&lt; &quot;addtopath&quot;)))" />
+    <SetProperty Id="DESKTOPSHORTCUT" Action="KeepDesktopShortcut" Value="1"
+        After="KeepPathOff" Sequence="both"
+        Condition="NOT OPTIONS_READ AND ((LAST_OPTIONS &gt;&lt; &quot;desktop=1&quot;) OR (NOT LAST_OPTIONS AND (INNO_TASKS &gt;&lt; &quot;desktopicon&quot;)))" />
+    <SetProperty Id="OPTIONS_READ" Action="OptionsRead" Value="1"
+        After="KeepDesktopShortcut" Sequence="both" />
+
+    <!-- Without the wizard and without INSTALLFOLDER= on the command line:
+         the folder of the copy installed before, in the same scope. -->
+    <SetProperty Id="INSTALLFOLDER" Action="FolderOfLastForUser" Value="[PREV_USER_DIR]"
+        Before="CostInitialize" Sequence="execute"
+        Condition="NOT INSTALLFOLDER AND NOT (ALLUSERS = 1) AND PREV_USER_DIR" />
+    <SetProperty Id="INSTALLFOLDER" Action="FolderOfInnoForUser" Value="[INNO_USER_DIR]"
+        After="FolderOfLastForUser" Sequence="execute"
+        Condition="NOT INSTALLFOLDER AND NOT (ALLUSERS = 1) AND INNO_USER_DIR" />
+    <SetProperty Id="INSTALLFOLDER" Action="FolderOfLastForEveryone" Value="[PREV_MACHINE_DIR]"
+        After="FolderOfInnoForUser" Sequence="execute"
+        Condition="NOT INSTALLFOLDER AND ALLUSERS = 1 AND PREV_MACHINE_DIR" />
+    <SetProperty Id="INSTALLFOLDER" Action="FolderOfInnoForEveryone" Value="[INNO_MACHINE_DIR]"
+        After="FolderOfLastForEveryone" Sequence="execute"
+        Condition="NOT INSTALLFOLDER AND ALLUSERS = 1 AND INNO_MACHINE_DIR" />
+
+    <!-- The wizard's scope page: the scope and folder of the copy installed
+         before, else the current user. -->
+    <Property Id="INSTALL_SCOPE" Value="user" />
+    <SetProperty Id="INSTALL_SCOPE" Action="ScopeOfLast" Value="machine"
+        After="AppSearch" Sequence="ui"
+        Condition="NOT PREV_USER_DIR AND NOT INNO_USER_DIR AND (PREV_MACHINE_DIR OR INNO_MACHINE_DIR)" />
+    <SetProperty Id="USER_DIR" Action="UserDirDefault" Value="[LocalAppDataFolder]Programs\PrzmTerm\"
+        After="ScopeOfLast" Sequence="ui" />
+    <SetProperty Id="USER_DIR" Action="UserDirOfInno" Value="[INNO_USER_DIR]"
+        After="UserDirDefault" Sequence="ui" Condition="INNO_USER_DIR" />
+    <SetProperty Id="USER_DIR" Action="UserDirOfLast" Value="[PREV_USER_DIR]"
+        After="UserDirOfInno" Sequence="ui" Condition="PREV_USER_DIR" />
+    <SetProperty Id="MACHINE_DIR" Action="MachineDirDefault" Value="[%ProgramW6432]\PrzmTerm\"
+        After="UserDirOfLast" Sequence="ui" />
+    <SetProperty Id="MACHINE_DIR" Action="MachineDirOfInno" Value="[INNO_MACHINE_DIR]"
+        After="MachineDirDefault" Sequence="ui" Condition="INNO_MACHINE_DIR" />
+    <SetProperty Id="MACHINE_DIR" Action="MachineDirOfLast" Value="[PREV_MACHINE_DIR]"
+        After="MachineDirOfInno" Sequence="ui" Condition="PREV_MACHINE_DIR" />
+
+    <Feature Id="Main" Title="PrzmTerm" AllowAbsent="no">
+      <ComponentGroupRef Id="Program" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="PathForUser" />
+      <ComponentRef Id="PathForEveryone" />
+      <ComponentRef Id="Association" />
+      <ComponentRef Id="OldSetupGone" />
+    </Feature>
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="PrzmTermExe">
+        <File Id="PrzmTermExe" Source="$(var.BinDir)\PrzmTerm.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="PrzmExe">
+        <File Id="PrzmExe" Source="$(var.BinDir)\przm.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Documents">
+        <File Id="Readme" Source="$(var.RepoDir)\README.md" KeyPath="yes" />
+        <File Id="Changelog" Source="$(var.RepoDir)\CHANGELOG.md" />
+        <File Id="LicenseMit" Source="$(var.RepoDir)\LICENSE-MIT" />
+        <File Id="LicenseApache" Source="$(var.RepoDir)\LICENSE-APACHE" />
+        <!-- PrzmTerm's update looks for it: this copy updates with the
+             next .msi (src/update.rs). -->
+        <File Id="InstalledBy" Source="$(var.RepoDir)\packaging\windows\installed-by-msi.txt" />
+      </Component>
+      <!-- Where it went and what was chosen, for the next version. -->
+      <Component Id="Choices">
+        <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="Options" Type="string" Value="path=[ADDTOPATH];desktop=[DESKTOPSHORTCUT]" />
+        <RemoveRegistryKey Root="HKMU" Key="Software\PrzmTerm" Action="removeOnUninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+      <Shortcut Id="StartMenuShortcut" Name="PrzmTerm" Description="PrzmTerm terminal"
+          Target="[#PrzmTermExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Condition="DESKTOPSHORTCUT = 1">
+      <Shortcut Id="DesktopShortcut" Name="PrzmTerm" Description="PrzmTerm terminal"
+          Target="[#PrzmTermExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- The user's PATH for the current user, the machine's for everyone;
+         taken out again on uninstall. -->
+    <Component Id="PathForUser" Directory="INSTALLFOLDER" Condition="ADDTOPATH = 1 AND NOT (ALLUSERS = 1)">
+      <Environment Id="PathForUser" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+      <RegistryValue Root="HKCU" Key="Software\PrzmTerm" Name="Path" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="PathForEveryone" Directory="INSTALLFOLDER" Condition="ADDTOPATH = 1 AND ALLUSERS = 1">
+      <Environment Id="PathForEveryone" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+      <RegistryValue Root="HKLM" Key="Software\PrzmTerm" Name="Path" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- A double click on a backup or an export (.przm) shows it in
+         PrzmTerm's Restore backup or Import sessions; nothing changes until
+         the user says so. -->
+    <Component Id="Association" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKMU" Key="Software\Classes\.przm" Type="string" Value="PrzmTerm.Bundle" KeyPath="yes" />
+      <RegistryValue Root="HKMU" Key="Software\Classes\.przm\OpenWithProgids" Name="PrzmTerm.Bundle" Type="string" Value="" />
+      <RegistryValue Root="HKMU" Key="Software\Classes\PrzmTerm.Bundle" Type="string" Value="PrzmTerm backup or export" />
+      <RegistryValue Root="HKMU" Key="Software\Classes\PrzmTerm.Bundle\DefaultIcon" Type="string" Value="&quot;[#PrzmTermExe]&quot;,0" />
+      <RegistryValue Root="HKMU" Key="Software\Classes\PrzmTerm.Bundle\shell\open\command" Type="string" Value="&quot;[#PrzmTermExe]&quot; &quot;%1&quot;" />
+    </Component>
+
+    <!-- Over a copy the old setup program installed: its uninstaller and
+         its entry in Apps go (this package's entry replaces it). Its
+         programs are replaced by the newer ones here (build.rs numbers each
+         release candidate), its shortcuts and .przm keys are the same as
+         this package's and are taken over. -->
+    <Component Id="OldSetupGone" Directory="INSTALLFOLDER" Condition="INNO_USER_DIR OR INNO_MACHINE_DIR">
+      <RemoveFile Id="InnoUninstaller" Name="unins000.*" On="install" />
+      <RemoveRegistryKey Root="HKMU" Key="$(var.InnoKey)" Action="removeOnInstall" />
+      <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="ReplacedOldSetup" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- The wizard. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.RepoDir)\packaging\windows\msi-banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.RepoDir)\packaging\windows\msi-dialog.bmp" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Start PrzmTerm" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#PrzmTermExe]" />
+    <CustomAction Id="StartPrzmTerm" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
+    <UIRef Id="PrzmTermWizard" />
+  </Package>
+
+  <Fragment>
+    <UI Id="PrzmTermWizard">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="InstallDir" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <!-- Welcome, scope, folder, options, ready; or, run again on the
+           same version, repair or remove. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ScopeDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="ScopeDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="ScopeDlg" Control="Next" Property="MSIINSTALLPERUSER" Value="1" Order="1" Condition="INSTALL_SCOPE = &quot;user&quot;" />
+      <Publish Dialog="ScopeDlg" Control="Next" Property="MSIINSTALLPERUSER" Value="{}" Order="2" Condition="INSTALL_SCOPE = &quot;machine&quot;" />
+      <Publish Dialog="ScopeDlg" Control="Next" Property="INSTALLFOLDER" Value="[USER_DIR]" Order="3" Condition="INSTALL_SCOPE = &quot;user&quot;" />
+      <Publish Dialog="ScopeDlg" Control="Next" Property="INSTALLFOLDER" Value="[MACHINE_DIR]" Order="4" Condition="INSTALL_SCOPE = &quot;machine&quot;" />
+      <Publish Dialog="ScopeDlg" Control="Next" Event="SetTargetPath" Value="INSTALLFOLDER" Order="5" />
+      <Publish Dialog="ScopeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="6" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="ScopeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="OptionsDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="OptionsDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="OptionsDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartPrzmTerm" Order="1"
+          Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <!-- For the current user or for everyone. -->
+      <Dialog Id="ScopeDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Who is PrzmTerm for?" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Install it for you alone, or for everyone who uses this computer." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Scope" Type="RadioButtonGroup" X="20" Y="60" Width="330" Height="120" Property="INSTALL_SCOPE">
+          <RadioButtonGroup Property="INSTALL_SCOPE">
+            <RadioButton Value="user" X="0" Y="0" Width="330" Height="16" Text="Only for &amp;me" />
+            <RadioButton Value="machine" X="0" Y="56" Width="330" Height="16" Text="For &amp;everyone who uses this computer" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="UserText" Type="Text" X="38" Y="78" Width="310" Height="30" NoPrefix="yes" Text="Into your own folder (AppData\Local\Programs). No administrator is needed, and PrzmTerm updates itself without asking." />
+        <Control Id="MachineText" Type="Text" X="38" Y="134" Width="310" Height="30" NoPrefix="yes" Text="Into Program Files. Windows asks for an administrator now and at each update." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- The PATH and the desktop shortcut. -->
+      <Dialog Id="OptionsDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Options" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose what else setup does." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Path" Type="CheckBox" X="20" Y="60" Width="330" Height="18" Property="ADDTOPATH" CheckBoxValue="1" Text="Add przm (the command line) to the &amp;PATH" />
+        <Control Id="PathText" Type="Text" X="38" Y="78" Width="310" Height="20" NoPrefix="yes" Text="Then przm runs from any terminal (open a new one after setup)." />
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="106" Width="330" Height="18" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a &amp;desktop shortcut" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

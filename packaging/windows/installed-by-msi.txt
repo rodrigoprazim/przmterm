@@ -1,0 +1,5 @@
+This copy of PrzmTerm was installed by its Windows Installer package (.msi).
+
+PrzmTerm updates it with the next package, into this same folder. To remove
+it, use Settings › Apps › Installed apps (your sessions and settings, kept
+in your own profile, stay).
