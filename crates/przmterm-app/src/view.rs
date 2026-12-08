@@ -553,7 +553,12 @@ impl TerminalView {
         let screen = term.screen();
         let painter = ui.painter_at(rect);
         let ink = self.ink();
-        painter.rect_filled(rect, CornerRadius::ZERO, rgb(ink.bg));
+        // The desktop shows through the background, if chosen.
+        painter.rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            crate::theme::backdrop(rgb(ink.bg)),
+        );
         let span = self.selection.and_then(|s| s.span(screen));
         // Highlights and search matches on the rows shown, by row.
         let first = screen.view_row_index(0);

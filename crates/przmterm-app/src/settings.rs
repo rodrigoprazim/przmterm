@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use przmterm_session::Folder;
-use przmterm_session::preferences::{Look, MouseOptions, PasteButton, Preferences};
+use przmterm_session::preferences::{
+    Look, MIN_OPACITY, MouseOptions, PasteButton, Preferences, Transparency, Unfocused,
+};
 
 use crate::editor::{Editor, EditorPages};
 use crate::shell::{self, Footer, Shell};
@@ -92,6 +94,12 @@ pub struct SettingsWindow {
 }
 
 impl SettingsWindow {
+    /// The see-through background as being edited: shown at once, before
+    /// it is saved.
+    pub fn transparency(&self) -> Transparency {
+        self.prefs.transparency
+    }
+
     /// Opens on General, or on the session defaults (`sessions`).
     pub fn new(config_dir: &Path, prefs: &Preferences, sessions: bool) -> Self {
         Self {
@@ -298,6 +306,9 @@ pub fn apply_saved(prefs: &mut Preferences, saved: &Preferences, before: &Prefer
     }
     if saved.debug_log != before.debug_log {
         prefs.debug_log = saved.debug_log;
+    }
+    if saved.transparency != before.transparency {
+        prefs.transparency = saved.transparency;
     }
 }
 
@@ -507,7 +518,46 @@ fn appearance_page(ui: &mut egui::Ui, prefs: &mut Preferences) -> bool {
             ui.weak(" (every session) and in Font, Colors and Cursor (one tab).");
         });
     });
+    // Not on Windows yet (see main: the window keeps an opaque surface).
+    if !cfg!(windows) {
+        transparency_section(ui, &mut prefs.transparency);
+    }
     to_terminal
+}
+
+/// The desktop seen through the window: on or off when PrzmTerm starts,
+/// how much at once.
+fn transparency_section(ui: &mut egui::Ui, t: &mut Transparency) {
+    section(
+        ui,
+        "Transparency",
+        "The terminal, the tabs and the session list let the desktop through; text, menus and dialogs stay solid",
+        |ui| {
+            let why = if cfg!(target_os = "linux") {
+                "Needs a desktop that composites its windows"
+            } else {
+                ""
+            };
+            settings_row(ui, "See-through window", why, |ui| {
+                toggle_switch(ui, &mut t.enabled, "")
+            });
+            ui.add_enabled_ui(t.enabled, |ui| {
+                settings_row(ui, "Opacity", "How solid the background is", |ui| {
+                    ui.add(egui::Slider::new(&mut t.opacity, MIN_OPACITY..=100).suffix(" %"))
+                });
+                settings_row(ui, "Behind other windows", "", |ui| {
+                    segmented_control(
+                        ui,
+                        &mut t.unfocused,
+                        &[
+                            (Unfocused::Keep, "See-through"),
+                            (Unfocused::Opaque, "Solid"),
+                        ],
+                    )
+                });
+            });
+        },
+    );
 }
 
 /// What the mouse does in the terminal.
@@ -587,6 +637,8 @@ mod tests {
         saved.tabs.confirm_close = false;
         saved.check_for_updates = !before.check_for_updates;
         saved.debug_log = true;
+        saved.transparency.enabled = true;
+        saved.transparency.opacity = 70;
         // Changed elsewhere while the window was open.
         let mut prefs = before.clone();
         prefs.quick_connect_history = vec!["10.0.0.1".into()];

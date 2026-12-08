@@ -28,6 +28,9 @@ pub struct Preferences {
     /// The session list: pinned or folded away, and how wide
     /// (`[session_list]`).
     pub session_list: SessionList,
+    /// The desktop seen through the window's background
+    /// (`[transparency]`).
+    pub transparency: Transparency,
     /// The log file has PrzmTerm's steps in detail (*Diagnostics…*).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub debug_log: bool,
@@ -137,6 +140,56 @@ impl Default for SessionList {
             scripts_tab: true,
         }
     }
+}
+
+/// The desktop seen through the window (`[transparency]`): the terminal,
+/// the tab strip and the session list only, never text, menus or dialogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Transparency {
+    /// Takes effect when PrzmTerm starts again: the window is made for it.
+    pub enabled: bool,
+    /// How solid the background is, in percent: [`MIN_OPACITY`] to 100.
+    pub opacity: u8,
+    /// What the window does while another one is in front.
+    pub unfocused: Unfocused,
+}
+
+/// The least opacity there is: below it, text over a busy desktop is hard
+/// to read.
+pub const MIN_OPACITY: u8 = 60;
+
+impl Default for Transparency {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            opacity: 85,
+            unfocused: Unfocused::Keep,
+        }
+    }
+}
+
+impl Transparency {
+    /// The background's alpha (255: solid), in a window that is or is not
+    /// in front.
+    pub fn alpha(&self, focused: bool) -> u8 {
+        if !self.enabled || (!focused && self.unfocused == Unfocused::Opaque) {
+            return u8::MAX;
+        }
+        let percent = u32::from(self.opacity.clamp(MIN_OPACITY, 100));
+        u8::try_from((percent * 255 + 50) / 100).unwrap_or(u8::MAX)
+    }
+}
+
+/// A see-through window while another one is in front.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfocused {
+    /// Stays as it is.
+    #[default]
+    Keep,
+    /// Turns solid, until it is in front again.
+    Opaque,
 }
 
 /// How tabs open, close and are switched (`[tabs]`).
@@ -278,6 +331,7 @@ impl Default for Preferences {
             mouse: MouseOptions::default(),
             tabs: TabOptions::default(),
             session_list: SessionList::default(),
+            transparency: Transparency::default(),
             debug_log: false,
             closed_folders: Default::default(),
             closed_script_folders: Default::default(),
@@ -310,6 +364,33 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparency_is_off_and_never_below_its_least() {
+        let t = Transparency::default();
+        assert_eq!(t.alpha(true), 255);
+        let mut t = Transparency { enabled: true, ..t };
+        assert_eq!(t.alpha(true), 217); // 85 %
+        t.opacity = 10; // From a file edited by hand.
+        assert_eq!(t.alpha(true), 153); // 60 %
+        t.opacity = 200;
+        assert_eq!(t.alpha(true), 255);
+        t.opacity = 70;
+        assert_eq!(t.alpha(false), t.alpha(true));
+        t.unfocused = Unfocused::Opaque;
+        assert_eq!(t.alpha(false), 255);
+        // Read from and written to the file as a table of its own.
+        let p = Preferences {
+            transparency: t,
+            ..Preferences::default()
+        };
+        let text = toml::to_string(&p).unwrap();
+        assert!(
+            text.contains("[transparency]\nenabled = true\nopacity = 70\nunfocused = \"opaque\""),
+            "{text}"
+        );
+        assert_eq!(toml::from_str::<Preferences>(&text).unwrap(), p);
+    }
 
     #[test]
     fn quick_connect_history_is_newest_first_and_short() {
@@ -413,6 +494,7 @@ mod tests {
             },
             tabs: TabOptions::default(),
             session_list: SessionList::default(),
+            transparency: Transparency::default(),
             debug_log: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
             closed_script_folders: ["Nokia".to_string()].into(),

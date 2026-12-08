@@ -4,7 +4,7 @@
 //! from here; the terminal's own colours belong to the sessions.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, IntoAtoms as _, Margin, Rect, Sense, Shadow,
@@ -216,6 +216,45 @@ pub fn caption_font() -> FontId {
 /// Whether the light look is the one shown (kept by [`sync`]).
 static LIGHT_SHOWN: AtomicBool = AtomicBool::new(false);
 
+/// The window was made to be seen through (Settings › Appearance), when
+/// PrzmTerm started.
+static SEE_THROUGH: AtomicBool = AtomicBool::new(false);
+/// The background's alpha in the window drawn now (255: solid).
+static BACKDROP: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// Whether the window was made to be seen through: set once, before it is.
+pub fn set_see_through(on: bool) {
+    SEE_THROUGH.store(on, Ordering::Relaxed);
+}
+
+pub fn see_through() -> bool {
+    SEE_THROUGH.load(Ordering::Relaxed)
+}
+
+/// The background's alpha for the window about to be drawn; solid unless
+/// the window was made to be seen through.
+pub fn set_backdrop(alpha: u8) {
+    let alpha = if see_through() { alpha } else { u8::MAX };
+    BACKDROP.store(alpha, Ordering::Relaxed);
+}
+
+/// `color` as a background the desktop shows through: the terminal's, the
+/// tab strip's and the session list's. Text, menus and dialogs stay solid.
+pub fn backdrop(color: Color32) -> Color32 {
+    with_alpha(color, BACKDROP.load(Ordering::Relaxed))
+}
+
+/// `color` at `alpha`, multiplied by it as egui keeps colours and as every
+/// compositor reads them (macOS's Core Animation too, though wgpu names
+/// Metal's mode "post-multiplied").
+fn with_alpha(color: Color32, alpha: u8) -> Color32 {
+    if alpha == u8::MAX {
+        return color;
+    }
+    let [r, g, b, _] = color.to_array();
+    Color32::from_rgba_unmultiplied(r, g, b, alpha)
+}
+
 /// The colours of the look shown now.
 pub fn p() -> &'static Palette {
     if LIGHT_SHOWN.load(Ordering::Relaxed) {
@@ -289,7 +328,7 @@ pub fn add_fonts(fonts: &mut egui::FontDefinitions) {
 /// the active one joins the terminal below.
 pub fn tab_strip() -> egui::Frame {
     egui::Frame::new()
-        .fill(p().bg_sidebar)
+        .fill(backdrop(p().bg_sidebar))
         .inner_margin(Margin {
             left: 6,
             right: 6,
@@ -300,6 +339,12 @@ pub fn tab_strip() -> egui::Frame {
 
 /// The session list's panel.
 pub fn sidebar(style: &egui::Style) -> egui::Frame {
+    egui::Frame::side_top_panel(style).fill(backdrop(p().bg_sidebar))
+}
+
+/// The session list opened over the terminal (unpinned): never seen
+/// through, or the terminal's text would show behind its own.
+pub fn sidebar_solid(style: &egui::Style) -> egui::Frame {
     egui::Frame::side_top_panel(style).fill(p().bg_sidebar)
 }
 
@@ -857,4 +902,23 @@ pub fn color_swatches(
         }
     });
     picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backdrop_lets_the_desktop_through_as_the_compositor_reads_it() {
+        let c = Color32::from_rgb(200, 100, 40);
+        assert_eq!(with_alpha(c, 255), c);
+        let seen = with_alpha(c, 128);
+        assert_eq!(seen.a(), 128);
+        assert!(seen.r() < 200 && seen.g() < 100 && seen.b() < 40);
+        // The same colour once divided again, but for rounding.
+        let back = seen.to_srgba_unmultiplied();
+        for (got, want) in back.iter().zip([200u8, 100, 40]) {
+            assert!(got.abs_diff(want) <= 1, "{back:?}");
+        }
+    }
 }

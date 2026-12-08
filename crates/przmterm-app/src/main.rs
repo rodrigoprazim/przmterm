@@ -112,9 +112,22 @@ fn main() -> eframe::Result {
         opener::Start::Run(instance) => instance,
     };
 
+    // On macOS and Linux the window is always made so it can be seen
+    // through: the transparency then goes on and off at once. Not on
+    // Windows: Direct3D lets the desktop through only by DirectComposition,
+    // and a window eframe makes keeps an opaque surface under it there (the
+    // first size of the window stays grey).
+    let see_through = !cfg!(windows);
+    theme::set_see_through(see_through);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PrzmTerm")
+            .with_transparent(see_through)
+            .with_fullsize_content_view(MAC_TITLE)
+            .with_titlebar_shown(!MAC_TITLE)
+            // Quick connect has the title's place (the title still names the
+            // window in Mission Control and the Window menu).
+            .with_title_shown(!MAC_TITLE)
             // Linux: the menu entry it belongs to (the .desktop file's name).
             .with_app_id("io.github.rodrigoprazim.przmterm")
             .with_inner_size([1100.0, 700.0])
@@ -409,7 +422,7 @@ fn tab_widget(
     let font = egui::TextStyle::Button.resolve(ui.style());
     // The active tab wears the terminal's colours, or the one chosen for it
     // (Settings › Tabs) with text that reads on it.
-    let fill = own.unwrap_or_else(|| view::rgb(ink.bg));
+    let fill = own.unwrap_or_else(|| theme::backdrop(view::rgb(ink.bg)));
     let text_color = match (active, own) {
         (false, _) => theme::p().text_secondary,
         (true, None) => view::rgb(ink.fg),
@@ -450,7 +463,7 @@ fn tab_widget(
         if active {
             painter.rect_filled(rect, top, fill);
         } else if hovered {
-            painter.rect_filled(rect, top, theme::p().tab_hover);
+            painter.rect_filled(rect, top, theme::backdrop(theme::p().tab_hover));
         }
         // A tab of a group starts with a bar in the group's colour.
         if let Some(color) = group {
@@ -591,6 +604,228 @@ const QUICK_CONNECT_ID: &str = "quick-connect";
 /// The menus are drawn in the window's top row (macOS has them in its
 /// menu bar).
 const MENUS_IN_WINDOW: bool = !cfg!(target_os = "macos");
+
+/// macOS: the system's title bar is drawn see-through (its title and
+/// buttons stay), over a solid strip of PrzmTerm's ([`title_strip`]): it
+/// draws the bar in the window's background, which is clear in a window
+/// that can be seen through.
+const MAC_TITLE: bool = cfg!(target_os = "macos");
+
+/// The height of macOS's title bar, in points.
+const MAC_TITLE_HEIGHT: f32 = 32.0;
+
+/// macOS: the solid strip under the system's see-through title bar. The
+/// system still moves the window from it; its double click reaches
+/// PrzmTerm, which does what the system's own does.
+fn title_strip(ui: &mut egui::Ui) {
+    if !MAC_TITLE {
+        return;
+    }
+    egui::Panel::top("mac-title")
+        .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+        .exact_size(MAC_TITLE_HEIGHT)
+        .resizable(false)
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            // A drag here is AppKit's own: with the title bar see-through
+            // over the content, it asks the view under the pointer whether
+            // a press may move the window, and winit's view (not opaque)
+            // says yes, so the system moves it before PrzmTerm sees the
+            // drag. Moving it again from here (StartDrag) made two drags,
+            // and the window left the pointer on the way to another screen.
+            // The double click is PrzmTerm's to pass on.
+            title_bar_clicks(ui);
+        });
+}
+
+/// macOS: the double click on the empty part of a row under the title bar
+/// (the widgets in it take their own clicks), as the system's title bar
+/// does it. Called before the row's widgets, which come on top.
+fn title_bar_clicks(ui: &mut egui::Ui) -> egui::Response {
+    let response = ui.interact(
+        ui.max_rect(),
+        ui.scope_id().with("title-bar-clicks"),
+        egui::Sense::click(),
+    );
+    if response.double_clicked() {
+        title_double_click(ui.ctx());
+        redraw_after_resize(ui.ctx());
+    }
+    response
+}
+
+/// macOS: draws the window again a few times over the next seconds, woken
+/// from another thread. AppKit animates a zoom in a loop of its own, and
+/// the frame asked for at its end can be lost: the window then kept its
+/// last drawing, stretched, until something else asked for one (the
+/// pointer moving, a key). A frame asking for the next one is no remedy:
+/// one lost breaks the chain; a wake from outside comes through.
+fn redraw_after_resize(ctx: &egui::Context) {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    if !MAC_TITLE {
+        return;
+    }
+    *REDRAW_UNTIL.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Instant::now() + Duration::from_millis(2500));
+    // One waker at a time: a resize by hand changes the size every frame.
+    if REDRAW_WAKER.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let ctx = ctx.clone();
+    let spawned = std::thread::Builder::new()
+        .name("redraw-after-resize".into())
+        .spawn(move || {
+            let pending = || {
+                REDRAW_UNTIL
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_some_and(|t| Instant::now() < t)
+            };
+            loop {
+                std::thread::sleep(Duration::from_millis(150));
+                ctx.request_repaint();
+                if pending() {
+                    continue;
+                }
+                REDRAW_WAKER.store(false, Ordering::Release);
+                // A resize noticed just now, while this one was stopping.
+                if !pending() || REDRAW_WAKER.swap(true, Ordering::AcqRel) {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        REDRAW_WAKER.store(false, Ordering::Release);
+        tracing::warn!("redraw after a resize: {e}");
+    }
+}
+
+/// Until when the window is woken to be drawn again after a resize.
+static REDRAW_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// A thread waking the window is running.
+static REDRAW_WAKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The main window's size last drawn, to notice it changing.
+static DRAWN_SIZE: std::sync::Mutex<Option<egui::Vec2>> = std::sync::Mutex::new(None);
+
+/// macOS: a size of the window not drawn yet (a zoom from the system's
+/// button or the Window menu as well as the title bar's double click):
+/// draws again over the next seconds (see [`redraw_after_resize`]).
+fn notice_resize(ctx: &egui::Context) {
+    if !MAC_TITLE {
+        return;
+    }
+    let size = ctx.input(|i| i.viewport().inner_rect.map(|r| r.size()));
+    let mut drawn = DRAWN_SIZE.lock().unwrap_or_else(|e| e.into_inner());
+    if size.is_some() && *drawn != size {
+        let first = drawn.is_none();
+        *drawn = size;
+        if !first {
+            redraw_after_resize(ctx);
+        }
+    }
+}
+
+/// macOS: whether a press in the title bar may move the window. AppKit
+/// moves it from anywhere in the bar, the widgets in it too, before
+/// PrzmTerm sees the press: selecting text in Quick connect moved the
+/// window. While the pointer is on a widget of the bar (not on its empty
+/// part, `background`) the window is not movable; elsewhere it is, and
+/// AppKit drags it as from its own title bar.
+fn title_bar_movable(ui: &egui::Ui, background: &egui::Response) {
+    let on_widget = ui
+        .ctx()
+        .pointer_hover_pos()
+        .is_some_and(|p| ui.max_rect().contains(p))
+        && !background.hovered();
+    set_windows_movable(!on_widget);
+}
+
+/// Whether the windows were last made movable (0 no, 1 yes, 2 not yet).
+static WINDOWS_MOVABLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+#[cfg(target_os = "macos")]
+fn set_windows_movable(movable: bool) {
+    use objc2_app_kit::NSApplication;
+    use std::sync::atomic::Ordering;
+    if WINDOWS_MOVABLE.swap(u8::from(movable), Ordering::Relaxed) == u8::from(movable) {
+        return;
+    }
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        window.setMovable(movable);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_windows_movable(movable: bool) {
+    WINDOWS_MOVABLE.store(u8::from(movable), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// macOS: where the row under the title bar starts, past the system's
+/// three buttons.
+const MAC_TITLE_INSET: f32 = 78.0;
+
+/// macOS: the widest Quick connect gets in the title bar, centred there
+/// with room to move the window on both sides.
+const MAC_QUICK_CONNECT_WIDTH: f32 = 560.0;
+
+/// What a double click on the title bar does.
+#[derive(Debug, PartialEq, Eq)]
+enum TitleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+impl TitleClick {
+    /// From macOS's `AppleActionOnDoubleClick` (System Settings › Desktop &
+    /// Dock); zooming when it is not set, as the system does.
+    fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("Minimize") => TitleClick::Minimize,
+            Some("None") => TitleClick::Nothing,
+            _ => TitleClick::Zoom,
+        }
+    }
+}
+
+/// What the system settings say a double click on a title bar does.
+#[cfg(target_os = "macos")]
+fn title_double_click_setting() -> TitleClick {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let setting = NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+        .map(|v| v.to_string());
+    TitleClick::from_setting(setting.as_deref())
+}
+
+/// Elsewhere the system draws the title bar: the strip is never shown.
+#[cfg(not(target_os = "macos"))]
+fn title_double_click_setting() -> TitleClick {
+    TitleClick::from_setting(None)
+}
+
+/// A double click on the title bar: the window zooms or minimizes, as
+/// from the system's own title bar, or nothing. Through viewport commands,
+/// carried out once the frame is drawn: AppKit's zoom runs its animation
+/// before it returns, and run from inside a frame (performZoom:) it held
+/// that frame for the whole animation, a third of a second, after which
+/// the frame was drawn at the old size and could stay so, stretched.
+fn title_double_click(ctx: &egui::Context) {
+    match title_double_click_setting() {
+        TitleClick::Zoom => {
+            let zoomed = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!zoomed));
+        }
+        TitleClick::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+        TitleClick::Nothing => {}
+    }
+}
 
 /// The ⚡ before Quick connect's field: says what the field is; clicked
 /// (it returns true), the keyboard goes to the field.
@@ -777,6 +1012,31 @@ impl Layout {
                 }
             }
         }
+    }
+
+    /// The gaps between the `n` panes in `area`: the strip right of each
+    /// pane (down past its bottom, through the corner) and the one under
+    /// it, inside `area`. With the panes they cover it once.
+    fn gaps(self, area: egui::Rect, n: usize, gap: f32) -> Vec<egui::Rect> {
+        let mut gaps = Vec::new();
+        for i in 0..n {
+            let r = self.rect(area, i, n, gap);
+            let right = egui::Rect::from_min_max(
+                egui::pos2(r.right(), r.top()),
+                egui::pos2(r.right() + gap, r.bottom() + gap),
+            );
+            let under = egui::Rect::from_min_max(
+                egui::pos2(r.left(), r.bottom()),
+                egui::pos2(r.right(), r.bottom() + gap),
+            );
+            for strip in [right, under] {
+                let strip = strip.intersect(area);
+                if strip.is_positive() {
+                    gaps.push(strip);
+                }
+            }
+        }
+        gaps
     }
 }
 
@@ -1071,6 +1331,8 @@ struct PrzmApp {
     confirm_broadcast: bool,
     /// Asking before quitting with sessions open.
     confirm_quit: bool,
+    /// What macOS was last told of the main window: see-through or not.
+    window_clear: Option<bool>,
     /// Asking before closing connected tabs or panes.
     confirm_close: Option<CloseRequest>,
     /// Tabs by when they were last the active one, newest first (their ids),
@@ -1302,6 +1564,7 @@ impl PrzmApp {
             broadcast: false,
             confirm_broadcast: false,
             confirm_quit: false,
+            window_clear: None,
             confirm_close: None,
             recent_tabs: Vec::new(),
             tab_walk: None,
@@ -1763,10 +2026,25 @@ impl PrzmApp {
         };
     }
 
+    /// Whether the window lets the desktop through now: made for it, and
+    /// the transparency on. Off, a solid colour is drawn under everything.
+    fn clear_window(&self) -> bool {
+        theme::see_through() && self.transparency().enabled
+    }
+
+    /// The see-through background: as Settings has it while open (a
+    /// preview), else as saved.
+    fn transparency(&self) -> przmterm_session::preferences::Transparency {
+        self.settings_window
+            .as_ref()
+            .map_or(self.prefs.transparency, |w| w.transparency())
+    }
+
     /// Draws the other windows: each its tabs and its active tab's panes.
     /// Dialogs open in the main window.
     fn show_windows(&mut self, ctx: &egui::Context) {
         let main = self.tabs.get(self.active_tab).map(|t| t.id);
+        let clear = self.clear_window();
         let ids: Vec<u32> = self.windows.iter().map(|w| w.id).collect();
         for id in ids {
             let Some(w) = self.windows.iter().position(|w| w.id == id) else {
@@ -1790,16 +2068,27 @@ impl PrzmApp {
                 egui::ViewportId::from_hash_of(("przm-window", id)),
                 egui::ViewportBuilder::default()
                     .with_title(title)
+                    .with_fullsize_content_view(MAC_TITLE)
+                    .with_titlebar_shown(!MAC_TITLE)
+                    // macOS is told at once, as the main window is; the
+                    // others are made for it or not.
+                    .with_transparent(if cfg!(target_os = "macos") {
+                        clear
+                    } else {
+                        theme::see_through()
+                    })
                     .with_inner_size([960.0, 600.0])
                     .with_min_inner_size([420.0, 260.0]),
                 |ui, _| {
                     let ctx = ui.ctx().clone();
+                    theme::set_backdrop(self.transparency().alpha(ctx.input(|i| i.focused)));
                     if ctx.input(|i| i.viewport().close_requested()) {
                         // Its tabs close first (asking if connected).
                         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                         closing = true;
                     }
                     actions.extend(self.shortcuts(&ctx));
+                    title_strip(ui);
                     self.tab_strip(ui, &mut actions);
                     self.terminal_area(ui, &mut actions);
                 },
@@ -2900,11 +3189,13 @@ impl PrzmApp {
             .order(egui::Order::Middle)
             .fixed_pos(strip.right_top())
             .show(&ctx, |ui| {
-                let list = theme::sidebar(ui.style())
+                // Solid: it lies over the terminal, whose text would show
+                // through a see-through background.
+                let list = theme::sidebar_solid(ui.style())
                     .shadow(ui.style().visuals.popup_shadow)
                     .show(ui, |ui| {
                         let size = egui::vec2(width, strip.height())
-                            - theme::sidebar(ui.style()).total_margin().sum();
+                            - theme::sidebar_solid(ui.style()).total_margin().sum();
                         ui.set_min_size(size);
                         ui.set_max_size(size);
                         self.side_page_ui(ui, actions, false);
@@ -5443,6 +5734,13 @@ impl PrzmApp {
             let area = ui.available_rect_before_wrap();
             let n = tab.panes.len();
             let gap = 4.0;
+            // Under a window seen through there is nothing: the gaps between
+            // panes are painted as the backgrounds are (in the colour drawn
+            // under a solid window).
+            let fill = theme::backdrop(egui::Color32::from_rgb(12, 12, 12));
+            for strip in tab.layout.gaps(area, n, gap) {
+                ui.painter().rect_filled(strip, 0.0, fill);
+            }
             tab.find.prepare(&mut tab.panes, tab.active);
             // A pane dragged by its caption: (from, where the pointer is).
             let mut dragging: Option<(usize, egui::Pos2)> = None;
@@ -7840,6 +8138,17 @@ fn folder_ui(
 }
 
 impl eframe::App for PrzmApp {
+    /// Under everything drawn: nothing at all in a window seen through,
+    /// whose backgrounds let the desktop through themselves (each only
+    /// once, or it would be more solid than chosen).
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.clear_window() {
+            [0.0; 4]
+        } else {
+            egui::Color32::from_rgb(12, 12, 12).to_normalized_gamma_f32()
+        }
+    }
+
     /// What sessions do on their own: read, log, answer triggers, run
     /// scripts and transfers, send anti-idle, reconnect. eframe calls this
     /// before each frame, and also while the window is minimized or hidden,
@@ -7893,6 +8202,14 @@ impl eframe::App for PrzmApp {
             theme::set_look(&ctx, self.look_shown);
         }
         theme::sync(&ctx);
+        theme::set_backdrop(self.transparency().alpha(ctx.input(|i| i.focused)));
+        // macOS draws the window (its title bar too) see-through or solid as
+        // told: as soon as the transparency goes on or off.
+        let clear = self.clear_window();
+        if cfg!(target_os = "macos") && self.window_clear != Some(clear) {
+            self.window_clear = Some(clear);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(clear));
+        }
         self.title_bar.follow(&ctx, frame);
         let mut actions: Vec<Action> = Vec::new();
         for id in appmenu::take() {
@@ -7941,13 +8258,20 @@ impl eframe::App for PrzmApp {
         }
 
         actions.extend(self.shortcuts(&ctx));
-
-        // On macOS the row starts with Quick connect's icon, nearer the edge.
+        notice_resize(&ctx);
+        // On macOS the toolbar is the title bar: under the system's buttons,
+        // as tall as its bar, Quick connect centred.
         let mut toolbar = egui::Frame::side_top_panel(ui.style());
-        if !MENUS_IN_WINDOW {
-            toolbar.inner_margin.left = theme::SPACE_4 as i8;
+        let mut toolbar_panel = egui::Panel::top("toolbar");
+        if MAC_TITLE {
+            toolbar.inner_margin.left = MAC_TITLE_INSET as i8;
+            // The row (a field's height) in the middle of the bar.
+            toolbar.inner_margin.top = 4;
+            toolbar.inner_margin.bottom = 0;
+            toolbar_panel = toolbar_panel.exact_size(MAC_TITLE_HEIGHT).resizable(false);
         }
-        egui::Panel::top("toolbar").frame(toolbar).show(ui, |ui| {
+        toolbar_panel.frame(toolbar).show(ui, |ui| {
+            let background = MAC_TITLE.then(|| title_bar_clicks(ui));
             ui.horizontal(|ui| {
                 // The menus, on the same row (macOS has them in its menu bar).
                 if MENUS_IN_WINDOW {
@@ -7958,7 +8282,7 @@ impl eframe::App for PrzmApp {
                 // each widget): the room around its glyph puts it as far from
                 // the field as the (?) is on the other side.
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let focus_quick_connect = quick_connect_icon(ui);
+                let focus_quick_connect = !MAC_TITLE && quick_connect_icon(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = theme::SPACE_8;
                     let keys = |id: &str| self.shortcuts.label_for(id).unwrap_or_default();
@@ -8077,11 +8401,36 @@ impl eframe::App for PrzmApp {
                             }
                         }
                     });
-                    // Last, so the field takes what is left of the row.
+                    // Last, so the field takes what is left of the row; in
+                    // macOS's title bar a part of it, centred.
                     ui.separator();
-                    self.quick_connect_field(ui, focus_quick_connect, &mut actions);
+                    if MAC_TITLE {
+                        let room = ui.available_width();
+                        let width = room.min(MAC_QUICK_CONNECT_WIDTH);
+                        ui.add_space(((room - width) / 2.0).max(0.0));
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, ui.available_height()),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                let focus = quick_connect_icon(ui);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = theme::SPACE_8;
+                                        self.quick_connect_field(ui, focus, &mut actions);
+                                    },
+                                );
+                            },
+                        );
+                    } else {
+                        self.quick_connect_field(ui, focus_quick_connect, &mut actions);
+                    }
                 });
             });
+            if let Some(background) = &background {
+                title_bar_movable(ui, background);
+            }
         });
 
         // A newer release found at startup: a link in the status bar.
@@ -8609,6 +8958,50 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn a_title_bar_double_click_does_as_the_system_says() {
+        assert_eq!(TitleClick::from_setting(None), TitleClick::Zoom);
+        assert_eq!(TitleClick::from_setting(Some("Maximize")), TitleClick::Zoom);
+        assert_eq!(TitleClick::from_setting(Some("Fill")), TitleClick::Zoom);
+        assert_eq!(
+            TitleClick::from_setting(Some("Minimize")),
+            TitleClick::Minimize
+        );
+        assert_eq!(TitleClick::from_setting(Some("None")), TitleClick::Nothing);
+    }
+
+    #[test]
+    fn panes_and_their_gaps_cover_the_area_once() {
+        // Every point of the area, in every layout of up to 7 panes: under
+        // exactly one pane or gap, so a see-through background is painted
+        // once everywhere.
+        let area = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(803.0, 517.0));
+        let gap = 4.0;
+        for layout in Layout::ALL {
+            for n in 1..=7 {
+                let mut parts: Vec<egui::Rect> =
+                    (0..n).map(|i| layout.rect(area, i, n, gap)).collect();
+                parts.extend(layout.gaps(area, n, gap));
+                let mut y = area.top() + 0.25;
+                while y < area.bottom() {
+                    let mut x = area.left() + 0.25;
+                    while x < area.right() {
+                        let p = egui::pos2(x, y);
+                        let under = parts
+                            .iter()
+                            .filter(|r| {
+                                r.min.x <= p.x && p.x < r.max.x && r.min.y <= p.y && p.y < r.max.y
+                            })
+                            .count();
+                        assert_eq!(under, 1, "{} panes, {p:?}", n);
+                        x += 1.5;
+                    }
+                    y += 1.5;
+                }
+            }
+        }
     }
 
     #[test]
