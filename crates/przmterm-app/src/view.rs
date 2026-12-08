@@ -516,7 +516,14 @@ impl TerminalView {
 
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let clicked = response.clicked() || response.drag_started();
-        if clicked || (active && !self.focus_requested) {
+        // The keys back, when nothing has them: a menu closed (Paste in
+        // the right-click menu), Escape pressed (egui lets go of the focus
+        // then), the window in front again.
+        let idle = active
+            && ui.input(|i| i.focused)
+            && ui.memory(|m| m.focused().is_none())
+            && !egui::Popup::is_any_open(ui.ctx());
+        if clicked || idle || (active && !self.focus_requested) {
             response.request_focus();
             self.focus_requested = true;
         }

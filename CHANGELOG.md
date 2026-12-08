@@ -28,6 +28,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   double click on its empty part zooms or minimizes as *Desktop & Dock*
   says.
 
+### Fixed
+
+- The terminal takes the keyboard back whenever nothing else has it: after
+  pasting from its right-click menu, after Escape, and when the window is
+  in front again (typing went nowhere until the terminal was clicked).
+
 ## [1.0.0-rc.19] - 2026-12-06
 
 ### Fixed
