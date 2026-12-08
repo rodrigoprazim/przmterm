@@ -97,6 +97,11 @@ fn no_system_tabs() {
 }
 
 fn main() -> eframe::Result {
+    // Windows: the copy of PrzmTerm that installs an update once PrzmTerm
+    // has ended (src/update.rs). Before the log, which is PrzmTerm's.
+    if let Some(code) = update::finish_update(std::env::args_os()) {
+        std::process::exit(code);
+    }
     // The detailed level, if chosen, follows once the preferences are read.
     diagnostics::init(false);
 

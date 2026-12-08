@@ -48,8 +48,15 @@ pub struct Asset {
     pub size: u64,
 }
 
-/// The end of the Windows setup program's name.
-const SETUP_SUFFIX: &str = "-windows-x86_64-setup.exe";
+/// The end of the Windows Installer package's name.
+const MSI_SUFFIX: &str = "-windows-x86_64.msi";
+
+/// The end of the setup program's name up to 1.0.0-rc.20 (Inno Setup):
+/// only to clear what older versions left in the temporary folder.
+const OLD_SETUP_SUFFIX: &str = "-windows-x86_64-setup.exe";
+
+/// What the Windows Installer package puts next to PrzmTerm.exe.
+const MSI_NOTE: &str = "installed-by-msi.txt";
 
 /// The ends of the release file's name for this system, the best first.
 fn asset_suffixes() -> &'static [&'static str] {
@@ -57,7 +64,7 @@ fn asset_suffixes() -> &'static [&'static str] {
         &["-macos-universal.dmg"]
     } else if cfg!(all(windows, target_arch = "x86_64")) {
         if installed_by_setup() {
-            &[SETUP_SUFFIX, "-windows-x86_64.zip"]
+            &[MSI_SUFFIX, "-windows-x86_64.zip"]
         } else {
             &["-windows-x86_64.zip"]
         }
@@ -78,10 +85,12 @@ fn exe_dir() -> Option<PathBuf> {
     Some(exe.parent()?.to_path_buf())
 }
 
-/// Windows: this copy was installed by the setup program, whose
-/// uninstaller lies next to it.
+/// Windows: this copy was installed by the Windows Installer package
+/// (its note lies next to it) or by the setup program before it (its
+/// uninstaller does), which the package replaces.
 fn installed_by_setup() -> bool {
-    cfg!(windows) && exe_dir().is_some_and(|d| d.join("unins000.exe").is_file())
+    cfg!(windows)
+        && exe_dir().is_some_and(|d| d.join(MSI_NOTE).is_file() || d.join("unins000.exe").is_file())
 }
 
 /// The end of the Debian / Ubuntu package's name.
@@ -102,12 +111,13 @@ fn is_deb(file: &Path) -> bool {
         .is_some_and(|n| n.ends_with(DEB_SUFFIX))
 }
 
-/// Whether `program` is a setup program to run rather than PrzmTerm itself.
+/// Whether `program` is a Windows Installer package to install rather
+/// than PrzmTerm itself.
 pub fn is_setup(program: &Path) -> bool {
     program
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.ends_with(SETUP_SUFFIX))
+        .is_some_and(|n| n.ends_with(MSI_SUFFIX))
 }
 
 /// What a check came to.
@@ -404,8 +414,8 @@ pub enum Place {
     Bundle(PathBuf),
     /// Windows and Linux: the folder of `przmterm` and `przm`.
     Folder(PathBuf),
-    /// Windows: the folder the setup program installed into; the new
-    /// setup program installs over it.
+    /// Windows: the folder the Windows Installer package (or the setup
+    /// program before it) installed into; the new package installs over it.
     Setup(PathBuf),
     /// Linux: the `.deb`'s /usr/bin; the new package installs over it
     /// (`pkexec dpkg -i`, which asks for an administrator's password).
@@ -439,9 +449,9 @@ pub enum Stage {
         total: u64,
     },
     Installing,
-    /// Installed: start the new version from here. On Windows, when the
-    /// setup program installed this copy, the new setup program (see
-    /// [`is_setup`]), which installs it once this copy has quit.
+    /// Installed: start the new version from here. On Windows, when an
+    /// installer installed this copy, the new package (see [`is_setup`]),
+    /// which installs it once this copy has quit.
     Installed(Ready),
     /// Not installed (a development build, or no right to replace the
     /// files): the checked file, left in Downloads and opened.
@@ -454,8 +464,8 @@ pub enum Stage {
 }
 
 /// What to start once this copy has quit: the new version, or the new
-/// setup program with its signed checksum, checked again right before it
-/// runs.
+/// Windows Installer package with its signed checksum, checked again right
+/// before it is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ready {
     pub program: PathBuf,
@@ -661,7 +671,7 @@ fn fetch_and_install(
     let why = match place() {
         None => Some("this is not an installed release".to_string()),
         Some(place) => match install(&file, &expected, &place, work.path()) {
-            // The setup program runs once this copy has quit: its folder
+            // The package is installed once this copy has quit: its folder
             // stays until then (and goes at the next start).
             Ok(ready) if ready.checksum.is_some() => {
                 let _ = work.keep();
@@ -722,8 +732,7 @@ fn install(file: &Path, expected: &str, place: &Place, work: &Path) -> Result<Re
             program: file.to_path_buf(),
             checksum: Some(expected.to_string()),
         }),
-        // A release without a setup program: its files, if they can be
-        // written.
+        // A release without a package: its files, if they can be written.
         Place::Setup(dir) => {
             install_folder(&read_checked(file, expected)?, dir).map(Ready::program)
         }
@@ -912,9 +921,9 @@ fn writable(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot write in {}: {e}", dir.display()))
 }
 
-/// Deletes what an update left behind: its folders (the setup program's,
-/// kept until it ran) and, on Windows, `….exe.old` and the setup program of
-/// versions before 1.0.0-rc.18.
+/// Deletes what an update left behind: its folders (the package's, kept
+/// until it was installed) and, on Windows, `….exe.old` and the setup
+/// program of versions before 1.0.0-rc.18.
 pub fn clean_up() {
     if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
         // An hour old at least: not another copy's update under way.
@@ -930,7 +939,10 @@ pub fn clean_up() {
                 .is_some_and(|age| age >= hour);
             if name.starts_with(WORK_PREFIX) && old && path.is_dir() {
                 let _ = std::fs::remove_dir_all(&path);
-            } else if cfg!(windows) && name.starts_with("przmterm-") && is_setup(&path) {
+            } else if cfg!(windows)
+                && name.starts_with("przmterm-")
+                && name.ends_with(OLD_SETUP_SUFFIX)
+            {
                 let _ = std::fs::remove_file(&path);
             }
         }
@@ -948,41 +960,20 @@ pub fn clean_up() {
     }
 }
 
-/// Starts the new version once this process has ended. A setup program is
-/// checked against its signed checksum first and held open, so it cannot
-/// change, until it has started.
+/// Starts the new version once this process has ended. A Windows
+/// Installer package is installed by [`finish_update`], in a copy of this
+/// program that waits for this one to end.
 pub fn start_after_exit(ready: &Ready) -> Result<(), String> {
     let program = ready.program.as_path();
-    let _held = match &ready.checksum {
-        Some(sum) => Some(open_checked(program, sum)?),
-        None => None,
-    };
-    let mut cmd;
+    // Checked again now, and again by the copy that installs it.
+    if let Some(sum) = &ready.checksum {
+        open_checked(program, sum)?;
+    }
     if cfg!(windows) && is_setup(program) {
-        // Installs quietly over this copy, for everyone or for this user as
-        // before (Windows asks for an administrator for everyone), closes
-        // what still runs and starts the new version.
-        let for_user = exe_dir()
-            .zip(std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-            .is_some_and(|(dir, local)| {
-                local
-                    .canonicalize()
-                    .is_ok_and(|local| dir.starts_with(local))
-            });
-        cmd = std::process::Command::new(program);
-        cmd.args([
-            "/SILENT",
-            "/SUPPRESSMSGBOXES",
-            "/NORESTART",
-            "/CLOSEAPPLICATIONS",
-            "/SP-",
-            if for_user {
-                "/CURRENTUSER"
-            } else {
-                "/ALLUSERS"
-            },
-        ]);
-    } else if cfg!(windows) {
+        return start_installer(ready);
+    }
+    let mut cmd;
+    if cfg!(windows) {
         // Its files were renamed out of the way: it can start right away.
         cmd = std::process::Command::new(program);
     } else {
@@ -1008,6 +999,141 @@ pub fn start_after_exit(ready: &Ready) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The first argument of the copy of PrzmTerm that installs a package.
+const FINISH_UPDATE: &str = "--finish-update";
+
+/// Windows: the package is installed by a copy of this program in the
+/// update's folder, which waits for this one to end (its files can then be
+/// replaced), installs the package, checked again against its signed
+/// checksum, and starts PrzmTerm. Nothing is scripted: the copy runs
+/// `msiexec` itself, which shows its progress and asks for an administrator
+/// when PrzmTerm is installed for everyone.
+fn start_installer(ready: &Ready) -> Result<(), String> {
+    let package = ready.program.as_path();
+    let checksum = ready
+        .checksum
+        .as_deref()
+        .ok_or("the package has no checksum")?;
+    let work = package.parent().ok_or("the package has no folder")?;
+    let this = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = this.parent().ok_or("this program has no folder")?;
+    let helper = work.join("PrzmTerm-update.exe");
+    std::fs::copy(&this, &helper).map_err(|e| format!("{}: {e}", helper.display()))?;
+    let scope = if installed_for_user() {
+        "user"
+    } else {
+        "everyone"
+    };
+    let mut child = std::process::Command::new(&helper)
+        .arg(FINISH_UPDATE)
+        .arg(package)
+        .arg(checksum)
+        .arg(scope)
+        .arg(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    // The copy reads its input until it closes, which happens when this
+    // process ends: held until then.
+    std::mem::forget(child.stdin.take());
+    Ok(())
+}
+
+/// Windows: whether this copy was installed for the current user only (in
+/// its own %LOCALAPPDATA%), not for everyone.
+fn installed_for_user() -> bool {
+    exe_dir()
+        .zip(std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .is_some_and(|(dir, local)| {
+            local
+                .canonicalize()
+                .is_ok_and(|local| dir.starts_with(local))
+        })
+}
+
+/// The arguments of [`start_installer`]'s copy: the package, its checksum,
+/// `user` or `everyone`, and the folder of PrzmTerm.
+#[derive(Debug, PartialEq, Eq)]
+struct Finish {
+    package: PathBuf,
+    checksum: String,
+    for_user: bool,
+    dir: PathBuf,
+}
+
+fn finish_arguments(args: &[std::ffi::OsString]) -> Option<Finish> {
+    match args {
+        [_, flag, package, checksum, scope, dir] if flag == FINISH_UPDATE => Some(Finish {
+            package: PathBuf::from(package),
+            checksum: checksum.to_str()?.to_string(),
+            for_user: match scope.to_str()? {
+                "user" => true,
+                "everyone" => false,
+                _ => return None,
+            },
+            dir: PathBuf::from(dir),
+        }),
+        _ => None,
+    }
+}
+
+/// `msiexec`'s arguments: the package, its progress shown without
+/// questions, no restart, the same scope as before and a log. The folder is
+/// the package's to find (where the copy it replaces was installed).
+fn msiexec_arguments(finish: &Finish, log: &Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "/i".into(),
+        finish.package.clone().into_os_string(),
+        "/passive".into(),
+        "/norestart".into(),
+    ];
+    if finish.for_user {
+        args.extend(["ALLUSERS=2".into(), "MSIINSTALLPERUSER=1".into()]);
+    } else {
+        args.push("ALLUSERS=1".into());
+    }
+    args.extend(["/l*".into(), log.as_os_str().to_owned()]);
+    args
+}
+
+/// Run first thing by `main`: when this is [`start_installer`]'s copy,
+/// installs the package and returns the exit code; otherwise `None`.
+pub fn finish_update(args: impl Iterator<Item = std::ffi::OsString>) -> Option<i32> {
+    let args: Vec<_> = args.collect();
+    if args.get(1).is_none_or(|a| a != FINISH_UPDATE) {
+        return None;
+    }
+    let Some(finish) = finish_arguments(&args) else {
+        return Some(2);
+    };
+    // Until PrzmTerm has ended (its end closes this input).
+    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    let installed = match open_checked(&finish.package, &finish.checksum) {
+        Ok(_held) => {
+            let log = crate::diagnostics::log_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("przmterm-update.log");
+            std::process::Command::new("msiexec")
+                .args(msiexec_arguments(&finish, &log))
+                .status()
+                .ok()
+                .and_then(|s| s.code())
+        }
+        Err(_) => None,
+    };
+    // The new version, or the old one if it was not installed (cancelled,
+    // refused or failed): PrzmTerm.exe is in the same folder either way.
+    let _ = std::process::Command::new(finish.dir.join("PrzmTerm.exe")).spawn();
+    Some(match installed {
+        // Installed; installed, a restart finishes it.
+        Some(0 | 3010 | 1641) => 0,
+        Some(code) => code,
+        None => 1,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1022,7 +1148,7 @@ mod tests {
             assets: [
                 "-macos-universal.dmg",
                 "-windows-x86_64.zip",
-                SETUP_SUFFIX,
+                MSI_SUFFIX,
                 "-linux-x86_64.tar.gz",
                 DEB_SUFFIX,
             ]
@@ -1125,8 +1251,12 @@ mod tests {
     }
 
     #[test]
-    fn tells_the_setup_program_apart() {
+    fn tells_the_windows_installer_package_apart() {
         assert!(is_setup(Path::new(
+            "C:/Temp/przmterm-1.0.0-rc.21-windows-x86_64.msi"
+        )));
+        // The old setup program is not run any more.
+        assert!(!is_setup(Path::new(
             "C:/Temp/przmterm-1.0.0-rc.4-windows-x86_64-setup.exe"
         )));
         assert!(!is_setup(Path::new("C:/PrzmTerm/PrzmTerm.exe")));
@@ -1168,7 +1298,7 @@ mod tests {
     #[test]
     fn a_file_changed_after_its_check_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("przmterm-9-windows-x86_64-setup.exe");
+        let file = tmp.path().join("przmterm-9-windows-x86_64.msi");
         std::fs::write(&file, b"the release").unwrap();
         let sum = hex(&Sha256::digest(b"the release"));
         assert_eq!(read_checked(&file, &sum).unwrap(), b"the release");
@@ -1177,12 +1307,67 @@ mod tests {
         std::fs::write(&file, b"something else").unwrap();
         assert!(read_checked(&file, &sum).unwrap_err().contains("changed"));
         assert!(open_checked(&file, &sum).unwrap_err().contains("changed"));
-        // A setup program is checked again when it is about to run.
+        // A package is checked again when it is about to be installed.
         let ready = Ready {
             program: file,
             checksum: Some(sum),
         };
         assert!(start_after_exit(&ready).unwrap_err().contains("changed"));
+    }
+
+    #[test]
+    fn the_copy_that_installs_a_package_reads_its_arguments() {
+        let args = |list: &[&str]| -> Vec<std::ffi::OsString> {
+            list.iter().map(|a| (*a).into()).collect()
+        };
+        let finish = finish_arguments(&args(&[
+            "PrzmTerm-update.exe",
+            "--finish-update",
+            "C:/Temp/przmterm-update-x/przmterm-1.0.0-rc.21-windows-x86_64.msi",
+            "ab12",
+            "user",
+            "C:/Users/someone/AppData/Local/Programs/PrzmTerm",
+        ]))
+        .unwrap();
+        assert!(finish.for_user);
+        assert_eq!(finish.checksum, "ab12");
+        let log = Path::new("C:/Temp/przmterm-update.log");
+        assert_eq!(
+            msiexec_arguments(&finish, log),
+            args(&[
+                "/i",
+                "C:/Temp/przmterm-update-x/przmterm-1.0.0-rc.21-windows-x86_64.msi",
+                "/passive",
+                "/norestart",
+                "ALLUSERS=2",
+                "MSIINSTALLPERUSER=1",
+                "/l*",
+                "C:/Temp/przmterm-update.log",
+            ])
+        );
+        let everyone = Finish {
+            for_user: false,
+            ..finish
+        };
+        assert!(
+            msiexec_arguments(&everyone, log)
+                .iter()
+                .any(|a| a == "ALLUSERS=1")
+        );
+
+        // Anything else is not the copy, or not a whole set of arguments.
+        assert_eq!(finish_update(args(&["PrzmTerm.exe"]).into_iter()), None);
+        assert_eq!(
+            finish_update(args(&["PrzmTerm.exe", "backup.przm"]).into_iter()),
+            None
+        );
+        assert_eq!(
+            finish_update(args(&["PrzmTerm-update.exe", "--finish-update", "x"]).into_iter()),
+            Some(2)
+        );
+        assert!(
+            finish_arguments(&args(&["p", "--finish-update", "m", "s", "someone", "d"])).is_none()
+        );
     }
 
     #[cfg(target_os = "linux")]
