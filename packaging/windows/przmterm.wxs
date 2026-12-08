@@ -169,15 +169,14 @@
       <Component Id="PrzmExe">
         <File Id="PrzmExe" Source="$(var.BinDir)\przm.exe" KeyPath="yes" />
       </Component>
-      <Component Id="Documents">
-        <File Id="Readme" Source="$(var.RepoDir)\README.md" KeyPath="yes" />
-        <File Id="Changelog" Source="$(var.RepoDir)\CHANGELOG.md" />
-        <File Id="LicenseMit" Source="$(var.RepoDir)\LICENSE-MIT" />
-        <File Id="LicenseApache" Source="$(var.RepoDir)\LICENSE-APACHE" />
-        <!-- PrzmTerm's update looks for it: this copy updates with the
-             next .msi (src/update.rs). -->
-        <File Id="InstalledBy" Source="$(var.RepoDir)\packaging\windows\installed-by-msi.txt" />
-      </Component>
+      <!-- One file each: Windows Installer then numbers them itself. -->
+      <File Id="Readme" Source="$(var.RepoDir)\README.md" />
+      <File Id="Changelog" Source="$(var.RepoDir)\CHANGELOG.md" />
+      <File Id="LicenseMit" Source="$(var.RepoDir)\LICENSE-MIT" />
+      <File Id="LicenseApache" Source="$(var.RepoDir)\LICENSE-APACHE" />
+      <!-- PrzmTerm's update looks for it: this copy updates with the next
+           .msi (src/update.rs). -->
+      <File Id="InstalledBy" Source="$(var.RepoDir)\packaging\windows\installed-by-msi.txt" />
       <!-- Where it went and what was chosen, for the next version. -->
       <Component Id="Choices">
         <RegistryValue Root="HKMU" Key="Software\PrzmTerm" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
