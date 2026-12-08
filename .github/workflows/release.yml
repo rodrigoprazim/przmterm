@@ -165,25 +165,17 @@ jobs:
               ;;
           esac
 
-      # The setup program: for everyone or for the current user only
-      # (packaging/windows/przmterm.iss), with the binaries signed above.
+      # The Windows Installer package: for the current user or for everyone
+      # (packaging/windows/przmterm.wxs), with the binaries signed above.
       # It is not signed itself yet.
-      - name: Setup program (Windows)
+      - name: Windows Installer package
         if: startsWith(matrix.name, 'windows')
         shell: pwsh
         run: |
           $version = "${{ needs.verify.outputs.version }}"
-          $numeric = ($version -split '[-+]')[0]
-          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup --no-progress -y
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          & $iscc /Q "/DAppVersion=$version" "/DNumericVersion=$numeric" `
-            "/DBinDir=$PWD\windows-bin" "/DRepoDir=$PWD" "/DOutputDir=$PWD" `
-            packaging\windows\przmterm.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "SETUP=przmterm-$version-windows-x86_64-setup.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $msi = "przmterm-$version-windows-x86_64.msi"
+          scripts/windows-msi.ps1 -Version $version -BinDir windows-bin -Output $msi
+          "MSI=$msi" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v7
         with:
@@ -193,8 +185,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.name, 'windows')
         with:
-          name: release-${{ matrix.name }}-setup
-          path: ${{ env.SETUP }}
+          name: release-${{ matrix.name }}-msi
+          path: ${{ env.MSI }}
 
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.name, 'linux')

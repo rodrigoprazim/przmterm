@@ -201,11 +201,12 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
 - [x] Signed releases: checksums signed with GPG, macOS (universal) ad-hoc
   signed; Windows signed when SignPath (or another free route) is in place
   (not required for 1.0)
-- [x] Windows setup program, for everyone or for the current user only
-  (no administrator needed)
+- [x] Windows installer, for everyone or for the current user only
+  (no administrator needed): a Windows Installer package (`.msi`, WiX)
+  since 1.0.0-rc.21, the Inno Setup program before
 - [x] Debian / Ubuntu package (`.deb`), beside the `.tar.gz`
 - [x] Installer artwork: a styled macOS disk image window and branded
-  Windows setup pages (`scripts/installer-art.py`)
+  Windows installer pages (`scripts/installer-art.py`)
 - [x] Find in the session (history and screen; every pane of a split tab
   if wanted) and highlights of one session while it is open (text or
   line, alert on the tab, savable as a keyword set)

@@ -36,10 +36,12 @@ PrzmTerm, delete what you installed, and the settings folder if you no
 longer want your sessions (see
 [Sessions and folders](docs/GUIDE.md#sessions-and-folders)).
 
-- **Windows:** run the `-setup.exe`. It asks whether to install for
-  everyone (Program Files, needs an administrator) or only for you (no
-  administrator needed), adds PrzmTerm to the Start menu and can put
-  `przm` (the command line) on the PATH; it is removed in *Settings › Apps*.
+- **Windows:** open the `.msi` (Windows Installer). It asks whether to
+  install only for you (no administrator needed) or for everyone (Program
+  Files, needs an administrator), adds PrzmTerm to the Start menu and can
+  put `przm` (the command line) on the PATH; it is removed in *Settings ›
+  Apps*. It installs over a copy from the setup program of 1.0.0-rc.20 and
+  earlier, in the same folder, and takes its place in *Apps*.
   Or unpack the `.zip` anywhere and run `PrzmTerm.exe` (the desktop app)
   or `przm.exe`. The files are not signed yet (see
   [Code signing policy](#code-signing-policy)), so the first time Windows
@@ -65,15 +67,18 @@ shows a newer version in the status bar. The window shows what is new.
 *Install and Restart* downloads the release, checks it against the signed
 checksums below, and replaces this copy: PrzmTerm.app on macOS, the
 programs in their folder elsewhere; a copy installed with the Windows
-setup program is updated by the new one, for everyone or for you as
-before, and one installed from the `.deb` by the new package (Linux asks
+`.msi` (or the setup program before it) is updated by the new `.msi`, for
+everyone or for you as before, and one installed from the `.deb` by the
+new package (Linux asks
 for your password). When it cannot (no right to write
 there), the checked file is left in Downloads and opened. The download
 goes to a new folder of a random name (for you alone on Linux and macOS),
 and the file is checked against the signed checksum again right where it
 is used: an archive is unpacked from the bytes that were checked, and the
-Windows setup program is checked, and kept from changing, when PrzmTerm
-restarts to run it. *Skip This
+Windows `.msi` is checked, and kept from changing, when PrzmTerm restarts
+to install it: a copy of PrzmTerm waits for it to quit, runs Windows
+Installer (`msiexec`, which shows its progress and, for everyone, asks for
+an administrator) and starts the new version. *Skip This
 Version* stops a release from being announced at start. Nothing is
 downloaded or installed until you click.
 

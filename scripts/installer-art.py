@@ -8,13 +8,10 @@ Writes, in the brand colours of the icon:
 - packaging/macos/dmg-background.png and dmg-background@2x.png: the window
   of the disk image (660 x 420 points). The icons are placed on it by
   packaging/macos/dmg-settings.py, so the two must agree on ICON_Y.
-- packaging/windows/wizard-image-{100,150,200}.bmp: the left panel of the
-  first and last setup pages (164 x 314 at 100 %).
-- packaging/windows/wizard-small-{100,150,200}.bmp: the corner image of the
-  other setup pages (55 x 55 at 100 %).
 - packaging/windows/msi-dialog.bmp: the first and last pages of the Windows
-  Installer package (493 x 312): the left panel above, the rest white, where
-  Windows Installer writes the page's text.
+  Installer package (493 x 312): a panel of the gradient, the icon and the
+  name at the left, the rest white, where Windows Installer writes the
+  page's text.
 - packaging/windows/msi-banner.bmp: the top of its other pages (493 x 58):
   white under the page's title, the icon at the right.
 
@@ -117,7 +114,8 @@ def icon(size):
 
 
 def wizard_image(scale):
-    """The left panel: the gradient, the icon and the name."""
+    """The left panel: the gradient, the icon and the name (164 x 314 at
+    scale 1)."""
     w, h = round(164 * scale), round(314 * scale)
     img = gradient(w, h)
     size = round(96 * scale)
@@ -131,16 +129,6 @@ def wizard_image(scale):
     )
     draw.text((w / 2, 240 * scale), "SSH · Telnet · Serial", font=font(REGULAR, 11 * scale), fill=SUBTLE, anchor="ms")
     draw.text((w / 2, 256 * scale), "SFTP · SCP", font=font(REGULAR, 11 * scale), fill=SUBTLE, anchor="ms")
-    return img
-
-
-def wizard_small(scale):
-    """The corner image: the icon on the page's white."""
-    size = round(55 * scale)
-    img = Image.new("RGB", (size, size), "white")
-    inner = round(size * 0.9)
-    off = (size - inner) // 2
-    img.paste(i := icon(inner), (off, off), i)
     return img
 
 
@@ -165,10 +153,6 @@ def main():
     mac.mkdir(parents=True, exist_ok=True)
     dmg_background(1).save(mac / "dmg-background.png", optimize=True)
     dmg_background(2).save(mac / "dmg-background@2x.png", optimize=True)
-    for percent in (100, 150, 200):
-        scale = percent / 100
-        wizard_image(scale).save(win / f"wizard-image-{percent}.bmp")
-        wizard_small(scale).save(win / f"wizard-small-{percent}.bmp")
     msi_dialog().save(win / "msi-dialog.bmp")
     msi_banner().save(win / "msi-banner.bmp")
 
