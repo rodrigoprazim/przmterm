@@ -66,8 +66,8 @@ impl Preferences {
 }
 
 /// What the mouse does in the terminal (`[mouse]`). Everything is off
-/// unless chosen.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// unless chosen, but the check of pasted text with line breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MouseOptions {
     /// Copy what is selected at once.
@@ -82,9 +82,36 @@ pub struct MouseOptions {
     pub open_urls: bool,
     /// A triple-click selects the line with its line break.
     pub triple_click_newline: bool,
-    /// Text with line breaks is pasted at once, by the keys or the mouse,
-    /// without being shown to check first (each line runs as a command).
-    pub paste_unchecked: bool,
+    /// Pasted text (by the keys or the mouse) with at least this many line
+    /// breaks is shown to check first, since each line runs as a command;
+    /// 0 pastes everything at once.
+    pub paste_check_breaks: u32,
+}
+
+impl Default for MouseOptions {
+    fn default() -> Self {
+        Self {
+            copy_on_select: false,
+            paste: false,
+            paste_button: PasteButton::default(),
+            hide_pointer: false,
+            open_urls: false,
+            triple_click_newline: false,
+            paste_check_breaks: 1,
+        }
+    }
+}
+
+impl MouseOptions {
+    /// Whether pasted `text` is shown to check first: it has at least
+    /// `paste_check_breaks` line breaks (a CR LF counts once).
+    pub fn paste_needs_check(&self, text: &str) -> bool {
+        if self.paste_check_breaks == 0 {
+            return false;
+        }
+        let breaks = text.replace("\r\n", "\n").matches(['\n', '\r']).count();
+        breaks >= self.paste_check_breaks as usize
+    }
 }
 
 /// The session list at the side (`[session_list]`), as it was left.
@@ -369,6 +396,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pasted_text_is_checked_from_its_line_breaks() {
+        let mut mouse = MouseOptions::default();
+        assert_eq!(mouse.paste_check_breaks, 1);
+        assert!(!mouse.paste_needs_check("one line"));
+        assert!(mouse.paste_needs_check("ls\n"));
+        assert!(mouse.paste_needs_check("ls\r\n"));
+        mouse.paste_check_breaks = 3;
+        assert!(!mouse.paste_needs_check("a\r\nb\r\nc"));
+        assert!(mouse.paste_needs_check("a\nb\rc\n"));
+        mouse.paste_check_breaks = 0;
+        assert!(!mouse.paste_needs_check("a\nb\nc\nd\n"));
+    }
+
+    #[test]
     fn transparency_is_off_and_never_below_its_least() {
         let t = Transparency::default();
         assert_eq!(t.alpha(true), 255);
@@ -493,7 +534,7 @@ mod tests {
                 copy_on_select: true,
                 paste: true,
                 paste_button: PasteButton::Right,
-                paste_unchecked: true,
+                paste_check_breaks: 0,
                 ..MouseOptions::default()
             },
             tabs: TabOptions::default(),

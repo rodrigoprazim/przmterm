@@ -1135,9 +1135,9 @@ impl TerminalView {
     }
 
     /// Pastes `text`; with line breaks it waits for the user to confirm
-    /// (each line would run as a command), unless chosen otherwise.
+    /// (each line would run as a command), from as many as chosen.
     fn paste(&mut self, text: String, bracketed: bool, input: &mut Vec<u8>) {
-        if text.contains(['\n', '\r']) && !self.mouse.paste_unchecked {
+        if self.mouse.paste_needs_check(&text) {
             self.pending_paste = Some(text);
         } else {
             input.extend(encode_paste(&text, bracketed));

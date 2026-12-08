@@ -18,9 +18,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   it on and off; the window can turn solid while another one is in front.
   On Linux it needs a desktop that composites its windows. Not on Windows
   yet: a window there keeps an opaque surface under what PrzmTerm draws.
-- *Settings* › *Mouse* › *Check text with line breaks* (on): turned off,
-  text with line breaks is pasted at once, by the keys or the mouse,
-  without being shown to check first (`paste_unchecked`).
+- *Settings* › *Mouse* › *Look before pasting*: from how many line breaks
+  pasted text (by the keys or the mouse) is shown to check first, 1 as
+  before, or off to paste everything at once (`paste_check_breaks`).
 
 ### Changed
 
