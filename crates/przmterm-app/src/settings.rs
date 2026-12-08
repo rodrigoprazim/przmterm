@@ -610,7 +610,7 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
         let mut check = breaks > 0;
         settings_row(
             ui,
-            "Look before pasting",
+            "Check pasted text",
             "Text pasted with line breaks, by the keys or the mouse, is shown first: each line runs as a command",
             |ui| {
                 ui.horizontal(|ui| {

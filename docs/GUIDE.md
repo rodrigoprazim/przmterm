@@ -345,8 +345,8 @@ size it had. To keep a size, set it in *Font, Colors and Cursor*.
 Drag to select, double-click selects a word, triple-click a line. Right-click
 opens Copy / Paste, Find and Highlight (the text selected, when there is
 one), Select all and Reset terminal. Text with line breaks is shown before
-it is pasted, to check or edit it (*Settings* › *Mouse* › *Look before
-pasting* says from how many line breaks, or turns it off).
+it is pasted, to check or edit it (*Settings* › *Mouse* › *Check pasted
+text* says from how many line breaks, or turns it off).
 
 **Reset terminal** undoes what a program left set when it did not end
 cleanly (or a file of escape sequences was shown with `cat`): its screen
@@ -367,7 +367,7 @@ until chosen but the last:
 - *Open web addresses* with Ctrl+click (⌘+click): the pointer turns into a
   hand over an address while Ctrl (⌘) is held.
 - *Triple-click* selects the line with its line break.
-- *Look before pasting* (on, from 1 line break): pasted text, by the keys
+- *Check pasted text* (on, from 1 line break): pasted text, by the keys
   or the mouse, with at least that many line breaks is shown to check
   first. Off, everything is pasted at once, and each line runs as a
   command.
