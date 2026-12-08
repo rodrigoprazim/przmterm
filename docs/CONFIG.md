@@ -459,6 +459,7 @@ paste_button = "middle"
 hide_pointer = false
 open_urls = true
 triple_click_newline = false
+paste_check_breaks = 1
 
 [tabs]
 double_click = "clone"
@@ -500,6 +501,7 @@ unless chosen:
 | `hide_pointer` | `true` or `false` | `false` | Hide the pointer while typing, until it moves. |
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
+| `paste_check_breaks` | `0` to `99` | `1` | Pasted text (by the keys or the mouse) with at least this many line breaks is shown to check first, since each line runs as a command (*Settings* › *Mouse* › *Check pasted text*). `0` pastes everything at once. A CR LF counts as one. |
 
 `[tabs]`, how tabs are shown, opened, closed and switched (*Settings* ›
 *Tabs*):

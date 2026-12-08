@@ -516,7 +516,14 @@ impl TerminalView {
 
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let clicked = response.clicked() || response.drag_started();
-        if clicked || (active && !self.focus_requested) {
+        // The keys back, when nothing has them: a menu closed (Paste in
+        // the right-click menu), Escape pressed (egui lets go of the focus
+        // then), the window in front again.
+        let idle = active
+            && ui.input(|i| i.focused)
+            && ui.memory(|m| m.focused().is_none())
+            && !egui::Popup::is_any_open(ui.ctx());
+        if clicked || idle || (active && !self.focus_requested) {
             response.request_focus();
             self.focus_requested = true;
         }
@@ -532,13 +539,12 @@ impl TerminalView {
         inner.max.x -= SCROLLBAR_W;
         let cols = ((inner.width() / cell_w).floor() as usize).max(1);
         let rows = ((inner.height() / cell_h).floor() as usize).max(1);
-        // What is left over (less than a row) goes above the first row, not
-        // under the last: the prompt stays just above the bottom edge at
-        // every font size and zoom.
-        let spare = inner.height() - rows as f32 * cell_h;
-        if spare > 0.0 {
-            inner.min.y += spare;
-        }
+        // What is left over (less than a row) is shared out between the
+        // rows, a fraction of a point each: the first row starts at the top
+        // edge and the last ends at the bottom one, at every font size,
+        // zoom and window size. Rows, cursor, selection and pointer all go
+        // by this pitch; the text keeps its size.
+        let cell_h = (inner.height() / rows as f32).max(cell_h);
         let mut resized = None;
         if (cols, rows) != (term.screen().cols(), term.screen().rows()) {
             term.resize(cols, rows);
@@ -1129,9 +1135,9 @@ impl TerminalView {
     }
 
     /// Pastes `text`; with line breaks it waits for the user to confirm
-    /// (each line would run as a command).
+    /// (each line would run as a command), from as many as chosen.
     fn paste(&mut self, text: String, bracketed: bool, input: &mut Vec<u8>) {
-        if text.contains(['\n', '\r']) {
+        if self.mouse.paste_needs_check(&text) {
             self.pending_paste = Some(text);
         } else {
             input.extend(encode_paste(&text, bracketed));

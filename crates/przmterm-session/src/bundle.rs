@@ -434,6 +434,28 @@ mod tests {
     }
 
     #[test]
+    fn app_settings_go_through_a_backup_whole() {
+        // What Settings saves, the newest options too, comes back as it was.
+        use crate::preferences::{Preferences, Transparency, Unfocused};
+        let here = tempfile::tempdir().unwrap();
+        let mut prefs = Preferences::default();
+        prefs.mouse.paste_check_breaks = 3;
+        prefs.transparency = Transparency {
+            enabled: true,
+            opacity: 70,
+            unfocused: Unfocused::Opaque,
+        };
+        prefs.tabs.active_color = Some("Teal".into());
+        prefs.save(here.path()).unwrap();
+        let bundle = backup_parts(here.path(), &[Part::Settings]).unwrap();
+        assert_eq!(bundle.files.len(), 1);
+
+        let there = tempfile::tempdir().unwrap();
+        restore_parts(there.path(), &bundle, &[Part::Settings]).unwrap();
+        assert_eq!(Preferences::load(there.path()), prefs);
+    }
+
+    #[test]
     fn backup_and_restore_on_another_machine() {
         let here = tempfile::tempdir().unwrap();
         sample(here.path());

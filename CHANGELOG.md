@@ -18,6 +18,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   it on and off; the window can turn solid while another one is in front.
   On Linux it needs a desktop that composites its windows. Not on Windows
   yet: a window there keeps an opaque surface under what PrzmTerm draws.
+- *Settings* › *Mouse* › *Check pasted text*: from how many line breaks
+  pasted text (by the keys or the mouse) is shown to check first, 1 as
+  before, or off to paste everything at once (`paste_check_breaks`).
 
 ### Changed
 
@@ -27,6 +30,16 @@ All notable changes to PrzmTerm are recorded here. The format follows
   see-through window; the system still moves the window from it, and a
   double click on its empty part zooms or minimizes as *Desktop & Dock*
   says.
+- The terminal's text reaches both its top and its bottom edge, at every
+  window size, font size and zoom: what is left over (less than a row) is
+  shared out between the rows, a fraction of a point each, where it went
+  all above the first row.
+
+### Fixed
+
+- The terminal takes the keyboard back whenever nothing else has it: after
+  pasting from its right-click menu, after Escape, and when the window is
+  in front again (typing went nowhere until the terminal was clicked).
 
 ## [1.0.0-rc.19] - 2026-12-06
 

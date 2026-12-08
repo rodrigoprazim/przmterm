@@ -601,6 +601,37 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
             "Selects the line with its line break",
             |ui| toggle_switch(ui, &mut mouse.triple_click_newline, ""),
         );
+        // Turned off and on again, the number chosen before comes back.
+        let id = ui.scope_id().with("paste-check-breaks");
+        let mut breaks = mouse.paste_check_breaks;
+        if breaks > 0 {
+            ui.data_mut(|d| d.insert_temp(id, breaks));
+        }
+        let mut check = breaks > 0;
+        settings_row(
+            ui,
+            "Check pasted text",
+            "Text pasted with line breaks, by the keys or the mouse, is shown first: each line runs as a command",
+            |ui| {
+                ui.horizontal(|ui| {
+                    toggle_switch(ui, &mut check, "");
+                    if check {
+                        if breaks == 0 {
+                            breaks = ui.data(|d| d.get_temp(id)).unwrap_or(1);
+                        }
+                        ui.label("from");
+                        ui.add(egui::DragValue::new(&mut breaks).range(1..=99));
+                        ui.label(if breaks == 1 {
+                            "line break"
+                        } else {
+                            "line breaks"
+                        });
+                    }
+                })
+                .response
+            },
+        );
+        mouse.paste_check_breaks = if check { breaks.max(1) } else { 0 };
     });
     section(ui, "Pointer", "", |ui| {
         settings_row(
