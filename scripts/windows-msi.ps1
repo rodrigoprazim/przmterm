@@ -27,22 +27,23 @@ function Get-NumericVersion([string] $Text) {
   if ($plain -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$') {
     throw "not a version: $Text"
   }
+  $base = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
   $pre = $Matches[4]
   $fourth = if (-not $pre) { 1000 }
             elseif ($pre -match '^rc\.(\d+)$') { [Math]::Min([int] $Matches[1], 999) }
             else { 0 }
-  return "$($Matches[1]).$($Matches[2]).$($Matches[3]).$fourth"
+  return "$base.$fourth"
 }
 
 if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
   dotnet tool install --global wix --version $WixVersion
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  if ($LASTEXITCODE -ne 0) { throw "could not install WiX $WixVersion" }
   $env:PATH = "$env:PATH;$env:USERPROFILE\.dotnet\tools"
 }
 foreach ($ext in 'WixToolset.UI.wixext', 'WixToolset.Util.wixext') {
   if (-not (wix extension list -g | Select-String -SimpleMatch $ext)) {
     wix extension add -g "$ext/$WixVersion"
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { throw "could not add $ext $WixVersion" }
   }
 }
 
@@ -54,5 +55,5 @@ wix build (Join-Path $Repo 'packaging\windows\przmterm.wxs') `
   -d "Version=$numeric" -d "DisplayVersion=$Version" `
   -d "BinDir=$bin" -d "RepoDir=$Repo" `
   -o $Output
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 Write-Output "Built $Output (Windows Installer version $numeric)"
