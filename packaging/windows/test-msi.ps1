@@ -62,7 +62,10 @@ $v2 = Join-Path $Work 'przmterm-1.0.0-rc.22-windows-x86_64.msi'
 & (Join-Path $Repo 'scripts\windows-msi.ps1') -Version '1.0.0-rc.22' -BinDir $bin -Output $v2
 
 Write-Output 'Windows Installer validation (ICE)'
-wix msi validate $v1
+# ICE57 counts a shortcut kept by an HKMU value as mixing per-user and
+# per-machine data: in a package for either, HKMU is HKCU or HKLM with the
+# scope, as the shortcut's folder is.
+wix msi validate -sice ICE57 $v1
 Check ($LASTEXITCODE -eq 0) 'the package passes the ICE checks'
 
 foreach ($scope in 'user', 'machine') {
@@ -121,7 +124,10 @@ foreach ($scope in 'user', 'machine') {
 Write-Output 'Over the old setup program (1.0.0-rc.20, for the current user)'
 $old = Join-Path $Work 'old-setup.exe'
 Invoke-WebRequest -Uri $OldSetup -OutFile $old
-$p = Start-Process $old -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,desktopicon' -Wait -PassThru
+# Waits for the setup program alone: -Wait would wait for the PrzmTerm it
+# starts as well.
+$p = Start-Process $old -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,desktopicon' -PassThru
+$p.WaitForExit()
 if ($p.ExitCode -ne 0) { throw "the old setup program ended with $($p.ExitCode)" }
 # It starts PrzmTerm when it runs silently: an update.
 Start-Sleep -Seconds 3
