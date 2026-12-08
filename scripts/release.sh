@@ -19,10 +19,33 @@ current_version() {
   perl -ne 'if (/^version = "([^"]*)"/) { print $1; exit }' Cargo.toml
 }
 
+# Releases are cut from main as it is on GitHub: a release commit made on
+# another branch, or on a main that is behind, leaves the tag pointing at
+# code that main does not have.
+on_main_in_sync() {
+  local branch
+  branch=$(git symbolic-ref --quiet --short HEAD || echo "a detached HEAD")
+  [[ $branch == main ]] || die "on $branch, not main: run \`git checkout main\` first"
+  git fetch --quiet origin main || die "could not fetch origin/main"
+  local here there
+  here=$(git rev-parse HEAD)
+  there=$(git rev-parse origin/main)
+  if [[ $here != "$there" ]]; then
+    if git merge-base --is-ancestor HEAD origin/main; then
+      die "main is behind origin/main: run \`git pull --ff-only origin main\` first"
+    elif git merge-base --is-ancestor origin/main HEAD; then
+      die "main has commits origin/main does not: push them or drop them first"
+    else
+      die "main and origin/main have diverged: sort that out first"
+    fi
+  fi
+}
+
 [[ $# -ge 1 ]] || die "usage: $0 [--next] X.Y.Z"
 
 if [[ $1 == "--next" ]]; then
   [[ $# -eq 2 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: $0 --next X.Y.Z"
+  on_main_in_sync
   set_version "$2-dev"
   git commit -am "chore: start $2-dev"
   echo "main is now at $2-dev"
@@ -32,6 +55,7 @@ fi
 VERSION=$1
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "version must look like X.Y.Z or 1.0.0-rc.N"
 [[ -z $(git status --porcelain) ]] || die "working tree is not clean"
+on_main_in_sync
 git rev-parse "v$VERSION" >/dev/null 2>&1 && die "tag v$VERSION already exists"
 
 # The Unreleased section must say what is in the release.

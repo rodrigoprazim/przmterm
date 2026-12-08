@@ -41,6 +41,8 @@ Every user-visible change adds a line under `## [Unreleased]` in
 1. Check the version's gate in ROADMAP.md is met and CI is green on `main`.
 2. Run `scripts/release.sh 0.Y.0`. It sets the version, dates the changelog
    section, commits `release: v0.Y.0` and creates the tag `v0.Y.0`.
+   It refuses to run unless the checkout is on `main` and `main` matches
+   `origin/main` exactly, so the tag always lands on what `main` holds.
 3. Push: `git push origin main v0.Y.0`.
 4. The `release` workflow verifies the tag matches the workspace version,
    builds Linux, macOS and Windows binaries and publishes a GitHub release.
