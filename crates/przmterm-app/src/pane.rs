@@ -187,8 +187,15 @@ fn release_log_path(path: &std::path::Path) {
         .remove(path);
 }
 
+/// The next pane's [`Pane::id`].
+static NEXT_PANE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// One terminal and the connection behind it.
 pub struct Pane {
+    /// Stays the same while the pane lives, wherever it moves (another
+    /// place in the tab, another tab): what waits for it, a paste to
+    /// confirm, finds it by this.
+    pub id: u64,
     pub term: Terminal,
     pub transport: Box<dyn Transport>,
     pub view: TerminalView,
@@ -336,6 +343,7 @@ impl Pane {
         origin: Option<Session>,
     ) -> Self {
         Self {
+            id: NEXT_PANE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             term,
             transport,
             view,

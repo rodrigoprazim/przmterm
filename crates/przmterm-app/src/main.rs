@@ -540,12 +540,15 @@ struct FontDialog {
     before: Vec<view::Look>,
 }
 
-/// A multi-line paste waiting to be confirmed.
-#[derive(Default)]
+/// A multi-line paste waiting to be confirmed, in its tab.
 struct PasteConfirm {
-    tab: usize,
-    pane: usize,
+    /// The pane it goes to ([`Pane::id`]): it is dropped if that pane
+    /// closes, never sent to another.
+    pane: u64,
     text: String,
+    /// The keyboard was in it (its text or a button) as the last frame
+    /// ended.
+    keys_here: bool,
 }
 
 /// `Cmd+key` on macOS, `Ctrl+key` elsewhere, for hints.
@@ -981,6 +984,9 @@ struct Tab {
     numbered: bool,
     /// Finding text in the tab's sessions.
     find: findbar::FindBar,
+    /// A paste with line breaks waiting to be confirmed, for one of its
+    /// panes: shown while the tab is the one in front.
+    paste: Option<PasteConfirm>,
 }
 
 impl Layout {
@@ -1063,6 +1069,7 @@ impl Tab {
             copy: None,
             numbered: false,
             find: findbar::FindBar::default(),
+            paste: None,
         }
     }
 
@@ -1358,7 +1365,6 @@ struct PrzmApp {
     /// The Xmodem/Ymodem/Zmodem dialog.
     transfer_dialog: Option<transfer::TransferDialog>,
     /// Pasted text with line breaks, shown to check before it is sent.
-    paste_confirm: Option<PasteConfirm>,
     /// SFTP browsers.
     sftp_windows: Vec<sftp::SftpBrowser>,
     sftp_next: u64,
@@ -1604,7 +1610,6 @@ impl PrzmApp {
             look_shown: przmterm_session::preferences::Look::Dark,
             title_bar: titlebar::TitleBar::default(),
             transfer_dialog: None,
-            paste_confirm: None,
             fonts,
             sftp_windows: Vec::new(),
             sftp_next: 0,
@@ -4581,20 +4586,52 @@ impl PrzmApp {
 }
 
 impl PrzmApp {
-    /// Shows a multi-line paste to check (and edit) before it is sent.
-    fn paste_dialog(&mut self, ctx: &egui::Context, center: egui::Pos2, escape: bool) {
-        let Some(confirm) = &mut self.paste_confirm else {
+    /// Shows the active tab's paste with line breaks, to check (and edit)
+    /// before it is sent to the pane it was pasted into. It belongs to that
+    /// tab: another tab in front hides it, and the terminals stay usable
+    /// (to copy something into it from another session, say).
+    fn paste_dialog(&mut self, ctx: &egui::Context) {
+        let broadcast = self.broadcast;
+        let center = ctx.content_rect().center();
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
-        // Taken before the text box sees it (there Enter adds a line).
-        let send_keys =
-            ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let Some(pane) = tab.paste.as_ref().map(|c| c.pane) else {
+            return;
+        };
+        // Its pane closed (or became another session): nothing goes.
+        let Some(target) = tab.panes.iter().position(|p| p.id == pane) else {
+            tab.paste = None;
+            return;
+        };
+        // Where it goes, as the tab bar says it ("router (2)"), or the
+        // pane's caption in a split tab.
+        let into = if tab.panes.len() > 1 {
+            tab.panes[target].title()
+        } else {
+            tab.title()
+        };
+        let Some(confirm) = &mut tab.paste else {
+            return;
+        };
+        let text_id = egui::Id::unique(("paste-text", tab.id));
+        let window_id = egui::Id::unique(("paste", tab.id));
+        // Escape and ⌘Enter are its own while the keyboard is in it (its
+        // text or its buttons), as the last frame ended (egui lets go of the
+        // keyboard on Escape before anyone looks); in a terminal they are the
+        // terminal's. Taken before the text box sees them (there Enter adds
+        // a line).
+        let keys_here = confirm.keys_here;
+        let send_keys = keys_here
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let escape = keys_here && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let lines = confirm.text.lines().count().max(1);
         let mut done = None;
         // Wide by default; the corner drags it to any size.
         let rows = lines.clamp(3, 14) as f32;
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
-        let shown = egui::Window::new("Paste")
+        egui::Window::new(format!("Paste into {into}"))
+            .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
             .collapsible(false)
@@ -4618,6 +4655,7 @@ impl PrzmApp {
                         ui.add_sized(
                             ui.available_size(),
                             egui::TextEdit::multiline(&mut confirm.text)
+                                .id(text_id)
                                 .font(egui::TextStyle::Monospace)
                                 .code_editor(),
                         );
@@ -4637,28 +4675,29 @@ impl PrzmApp {
                     }
                 });
             });
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
-        match done {
-            Some(true) => {
-                let PasteConfirm { tab, pane, text } =
-                    self.paste_confirm.take().unwrap_or_default();
-                let broadcast = self.broadcast && tab == self.active_tab;
-                if let Some(t) = self.tabs.get_mut(tab) {
-                    let bracketed = t
-                        .panes
-                        .get(pane)
-                        .is_some_and(|p| p.term.screen().bracketed_paste());
-                    let bytes = crate::input::encode_paste(&text, bracketed);
-                    for (i, p) in t.panes.iter_mut().enumerate() {
-                        if (i == pane || broadcast) && !p.transport.is_closed() {
-                            p.send(&bytes);
-                        }
-                    }
+        let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
+        confirm.keys_here = ctx
+            .memory(|m| m.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|r| r.layer_id == layer);
+        let Some(send) = done else {
+            return;
+        };
+        let Some(PasteConfirm { text, .. }) = tab.paste.take() else {
+            return;
+        };
+        if send {
+            let bracketed = tab.panes[target].term.screen().bracketed_paste();
+            let bytes = crate::input::encode_paste(&text, bracketed);
+            for (i, p) in tab.panes.iter_mut().enumerate() {
+                if (i == target || broadcast) && !p.transport.is_closed() {
+                    p.send(&bytes);
                 }
             }
-            Some(false) => self.paste_confirm = None,
-            None => {}
         }
+        // The keys back to the pane it went to.
+        tab.active = target;
+        tab.panes[target].view.focus();
     }
 
     fn modal_open(&self) -> bool {
@@ -4680,7 +4719,6 @@ impl PrzmApp {
             || self.script_deletion.is_some()
             || self.keymap_editor.is_some()
             || self.transfer_dialog.is_some()
-            || self.paste_confirm.is_some()
             || self.bundle_dialog.is_some()
             || self.backup_choice.is_some()
             || self.folder_dialog.is_some()
@@ -5946,12 +5984,14 @@ impl PrzmApp {
         });
 
         if let Some((pane, text)) = pasted {
-            self.paste_confirm = Some(PasteConfirm {
-                tab: self.active_tab,
-                pane,
+            let tab = &mut self.tabs[self.active_tab];
+            tab.paste = Some(PasteConfirm {
+                pane: tab.panes[pane].id,
                 text,
+                keys_here: false,
             });
         }
+        self.paste_dialog(&ctx);
 
         if self.broadcast
             && let Some(bytes) = typed
@@ -6319,7 +6359,6 @@ impl PrzmApp {
         let center = ctx.content_rect().center();
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
-        self.paste_dialog(ctx, center, escape);
         self.group_dialogs(ctx, center, enter, escape);
         if let Some(request) = self.confirm_close.clone() {
             let (title, text) = match &request {
