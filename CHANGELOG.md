@@ -7,6 +7,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.22] - 2026-12-09
+
 ### Changed
 
 - Tabs of the same session are numbered while more than one is open,
@@ -1474,7 +1476,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Desktop app with a session tree, terminal widget, xterm key mapping and a demo shell.
 - CI on Linux, macOS and Windows and a release workflow for version tags.
 
-[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.21...main
+[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.22...main
 [0.1.0]: https://github.com/rodrigoprazim/przmterm/releases/tag/v0.1.0
 [0.2.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.2.0...v0.3.0
@@ -1505,3 +1507,4 @@ All notable changes to PrzmTerm are recorded here. The format follows
 [1.0.0-rc.19]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.18...v1.0.0-rc.19
 [1.0.0-rc.20]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.19...v1.0.0-rc.20
 [1.0.0-rc.21]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.20...v1.0.0-rc.21
+[1.0.0-rc.22]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.21...v1.0.0-rc.22
