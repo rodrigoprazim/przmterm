@@ -7,6 +7,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Tabs of the same session are numbered while more than one is open,
+  *router (1)*, *router (2)*…, left to right, and numbered again as they
+  close or move: closing *router (1)* makes *router (2)* the new
+  *router (1)*. Before, a tab kept the number it opened with.
+
 ### Fixed
 
 - A paste with line breaks waiting to be confirmed belongs to the tab it

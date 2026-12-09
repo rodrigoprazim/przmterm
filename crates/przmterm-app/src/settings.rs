@@ -386,7 +386,7 @@ fn tabs_page(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOpt
         settings_row(
             ui,
             "Number tabs of the same session",
-            "A second tab of a session is “router (2)”, a third “router (3)”",
+            "While a session is open in more than one tab: “router (1)”, “router (2)”…, left to right",
             |ui| toggle_switch(ui, &mut tabs.number_duplicates, ""),
         );
     });

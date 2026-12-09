@@ -551,6 +551,25 @@ struct PasteConfirm {
     keys_here: bool,
 }
 
+/// The numbers of tabs of the same session (`keys`, in the tabs' order):
+/// 1, 2, 3… left to right while more than one is open, none for a session
+/// open once, for the PrzmTerm shell (`None` keys) or when `on` is off.
+fn copy_numbers<K: Eq + std::hash::Hash>(keys: &[Option<K>], on: bool) -> Vec<Option<u32>> {
+    let mut count: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
+    for key in keys.iter().flatten() {
+        *count.entry(key).or_default() += 1;
+    }
+    let mut next: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
+    keys.iter()
+        .map(|key| {
+            let key = key.as_ref().filter(|k| on && count[k] > 1)?;
+            let n = next.entry(key).or_default();
+            *n += 1;
+            Some(*n)
+        })
+        .collect()
+}
+
 /// `Cmd+key` on macOS, `Ctrl+key` elsewhere, for hints.
 fn keys_label(key: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -977,11 +996,10 @@ struct Tab {
     /// Set with "Rename": shown instead of the session's title, until the
     /// tab closes (the session itself keeps its name).
     name: Option<String>,
-    /// Another tab of the same session was open when it opened: "(2)", "(3)"…
-    /// after its title (Settings › Tabs).
+    /// Its number among the open tabs of the same session, left to right:
+    /// "(1)", "(2)"… after its title while there is more than one
+    /// (Settings › Tabs). Worked out again as tabs open, close and move.
     copy: Option<u32>,
-    /// `copy` was worked out.
-    numbered: bool,
     /// Finding text in the tab's sessions.
     find: findbar::FindBar,
     /// A paste with line breaks waiting to be confirmed, for one of its
@@ -1067,7 +1085,6 @@ impl Tab {
             layout: Layout::Grid,
             name: None,
             copy: None,
-            numbered: false,
             find: findbar::FindBar::default(),
             paste: None,
         }
@@ -3405,28 +3422,10 @@ impl PrzmApp {
         let live: std::collections::HashSet<u64> = self.tabs.iter().map(|t| t.id).collect();
         self.recent_tabs.retain(|r| live.contains(r));
 
-        let on = self.prefs.tabs.number_duplicates;
-        for i in 0..self.tabs.len() {
-            if !on {
-                self.tabs[i].copy = None;
-                self.tabs[i].numbered = false;
-                continue;
-            }
-            if self.tabs[i].numbered {
-                continue;
-            }
-            self.tabs[i].numbered = true;
-            let Some(key) = self.tabs[i].session_key() else {
-                continue;
-            };
-            let taken: Vec<u32> = (0..self.tabs.len())
-                .filter(|&j| j != i && self.tabs[j].numbered)
-                .filter(|&j| self.tabs[j].session_key().as_ref() == Some(&key))
-                .map(|j| self.tabs[j].copy.unwrap_or(1))
-                .collect();
-            if !taken.is_empty() {
-                self.tabs[i].copy = (2..).find(|n| !taken.contains(n));
-            }
+        let keys: Vec<_> = self.tabs.iter().map(Tab::session_key).collect();
+        let numbers = copy_numbers(&keys, self.prefs.tabs.number_duplicates);
+        for (tab, copy) in self.tabs.iter_mut().zip(numbers) {
+            tab.copy = copy;
         }
     }
 
@@ -9002,6 +9001,34 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn tabs_of_one_session_are_numbered_left_to_right() {
+        let keys = |list: &[Option<&'static str>]| list.to_vec();
+        // Open once: no number; the shell (None): never.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a"), None, Some("b")]), true),
+            vec![None, None, None]
+        );
+        // Three tabs of a, one of b, in this order.
+        assert_eq!(
+            copy_numbers(
+                &keys(&[Some("a"), Some("b"), Some("a"), None, Some("a")]),
+                true
+            ),
+            vec![Some(1), None, Some(2), None, Some(3)]
+        );
+        // The first closed: the other two are 1 and 2 again.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("b"), Some("a"), None, Some("a")]), true),
+            vec![None, Some(1), None, Some(2)]
+        );
+        // Turned off in Settings.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a"), Some("a")]), false),
+            vec![None, None]
+        );
     }
 
     #[test]
