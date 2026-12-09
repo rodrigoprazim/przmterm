@@ -540,12 +540,34 @@ struct FontDialog {
     before: Vec<view::Look>,
 }
 
-/// A multi-line paste waiting to be confirmed.
-#[derive(Default)]
+/// A multi-line paste waiting to be confirmed, in its tab.
 struct PasteConfirm {
-    tab: usize,
-    pane: usize,
+    /// The pane it goes to ([`Pane::id`]): it is dropped if that pane
+    /// closes, never sent to another.
+    pane: u64,
     text: String,
+    /// The keyboard was in it (its text or a button) as the last frame
+    /// ended.
+    keys_here: bool,
+}
+
+/// The numbers of tabs of the same session (`keys`, in the tabs' order):
+/// 1, 2, 3… left to right while more than one is open, none for a session
+/// open once, for the PrzmTerm shell (`None` keys) or when `on` is off.
+fn copy_numbers<K: Eq + std::hash::Hash>(keys: &[Option<K>], on: bool) -> Vec<Option<u32>> {
+    let mut count: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
+    for key in keys.iter().flatten() {
+        *count.entry(key).or_default() += 1;
+    }
+    let mut next: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
+    keys.iter()
+        .map(|key| {
+            let key = key.as_ref().filter(|k| on && count[k] > 1)?;
+            let n = next.entry(key).or_default();
+            *n += 1;
+            Some(*n)
+        })
+        .collect()
 }
 
 /// `Cmd+key` on macOS, `Ctrl+key` elsewhere, for hints.
@@ -974,13 +996,15 @@ struct Tab {
     /// Set with "Rename": shown instead of the session's title, until the
     /// tab closes (the session itself keeps its name).
     name: Option<String>,
-    /// Another tab of the same session was open when it opened: "(2)", "(3)"…
-    /// after its title (Settings › Tabs).
+    /// Its number among the open tabs of the same session, left to right:
+    /// "(1)", "(2)"… after its title while there is more than one
+    /// (Settings › Tabs). Worked out again as tabs open, close and move.
     copy: Option<u32>,
-    /// `copy` was worked out.
-    numbered: bool,
     /// Finding text in the tab's sessions.
     find: findbar::FindBar,
+    /// A paste with line breaks waiting to be confirmed, for one of its
+    /// panes: shown while the tab is the one in front.
+    paste: Option<PasteConfirm>,
 }
 
 impl Layout {
@@ -1061,8 +1085,8 @@ impl Tab {
             layout: Layout::Grid,
             name: None,
             copy: None,
-            numbered: false,
             find: findbar::FindBar::default(),
+            paste: None,
         }
     }
 
@@ -1358,7 +1382,6 @@ struct PrzmApp {
     /// The Xmodem/Ymodem/Zmodem dialog.
     transfer_dialog: Option<transfer::TransferDialog>,
     /// Pasted text with line breaks, shown to check before it is sent.
-    paste_confirm: Option<PasteConfirm>,
     /// SFTP browsers.
     sftp_windows: Vec<sftp::SftpBrowser>,
     sftp_next: u64,
@@ -1604,7 +1627,6 @@ impl PrzmApp {
             look_shown: przmterm_session::preferences::Look::Dark,
             title_bar: titlebar::TitleBar::default(),
             transfer_dialog: None,
-            paste_confirm: None,
             fonts,
             sftp_windows: Vec::new(),
             sftp_next: 0,
@@ -3400,28 +3422,10 @@ impl PrzmApp {
         let live: std::collections::HashSet<u64> = self.tabs.iter().map(|t| t.id).collect();
         self.recent_tabs.retain(|r| live.contains(r));
 
-        let on = self.prefs.tabs.number_duplicates;
-        for i in 0..self.tabs.len() {
-            if !on {
-                self.tabs[i].copy = None;
-                self.tabs[i].numbered = false;
-                continue;
-            }
-            if self.tabs[i].numbered {
-                continue;
-            }
-            self.tabs[i].numbered = true;
-            let Some(key) = self.tabs[i].session_key() else {
-                continue;
-            };
-            let taken: Vec<u32> = (0..self.tabs.len())
-                .filter(|&j| j != i && self.tabs[j].numbered)
-                .filter(|&j| self.tabs[j].session_key().as_ref() == Some(&key))
-                .map(|j| self.tabs[j].copy.unwrap_or(1))
-                .collect();
-            if !taken.is_empty() {
-                self.tabs[i].copy = (2..).find(|n| !taken.contains(n));
-            }
+        let keys: Vec<_> = self.tabs.iter().map(Tab::session_key).collect();
+        let numbers = copy_numbers(&keys, self.prefs.tabs.number_duplicates);
+        for (tab, copy) in self.tabs.iter_mut().zip(numbers) {
+            tab.copy = copy;
         }
     }
 
@@ -4581,20 +4585,52 @@ impl PrzmApp {
 }
 
 impl PrzmApp {
-    /// Shows a multi-line paste to check (and edit) before it is sent.
-    fn paste_dialog(&mut self, ctx: &egui::Context, center: egui::Pos2, escape: bool) {
-        let Some(confirm) = &mut self.paste_confirm else {
+    /// Shows the active tab's paste with line breaks, to check (and edit)
+    /// before it is sent to the pane it was pasted into. It belongs to that
+    /// tab: another tab in front hides it, and the terminals stay usable
+    /// (to copy something into it from another session, say).
+    fn paste_dialog(&mut self, ctx: &egui::Context) {
+        let broadcast = self.broadcast;
+        let center = ctx.content_rect().center();
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
-        // Taken before the text box sees it (there Enter adds a line).
-        let send_keys =
-            ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let Some(pane) = tab.paste.as_ref().map(|c| c.pane) else {
+            return;
+        };
+        // Its pane closed (or became another session): nothing goes.
+        let Some(target) = tab.panes.iter().position(|p| p.id == pane) else {
+            tab.paste = None;
+            return;
+        };
+        // Where it goes, as the tab bar says it ("router (2)"), or the
+        // pane's caption in a split tab.
+        let into = if tab.panes.len() > 1 {
+            tab.panes[target].title()
+        } else {
+            tab.title()
+        };
+        let Some(confirm) = &mut tab.paste else {
+            return;
+        };
+        let text_id = egui::Id::unique(("paste-text", tab.id));
+        let window_id = egui::Id::unique(("paste", tab.id));
+        // Escape and ⌘Enter are its own while the keyboard is in it (its
+        // text or its buttons), as the last frame ended (egui lets go of the
+        // keyboard on Escape before anyone looks); in a terminal they are the
+        // terminal's. Taken before the text box sees them (there Enter adds
+        // a line).
+        let keys_here = confirm.keys_here;
+        let send_keys = keys_here
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let escape = keys_here && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let lines = confirm.text.lines().count().max(1);
         let mut done = None;
         // Wide by default; the corner drags it to any size.
         let rows = lines.clamp(3, 14) as f32;
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
-        let shown = egui::Window::new("Paste")
+        egui::Window::new(format!("Paste into {into}"))
+            .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
             .collapsible(false)
@@ -4618,6 +4654,7 @@ impl PrzmApp {
                         ui.add_sized(
                             ui.available_size(),
                             egui::TextEdit::multiline(&mut confirm.text)
+                                .id(text_id)
                                 .font(egui::TextStyle::Monospace)
                                 .code_editor(),
                         );
@@ -4637,28 +4674,29 @@ impl PrzmApp {
                     }
                 });
             });
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
-        match done {
-            Some(true) => {
-                let PasteConfirm { tab, pane, text } =
-                    self.paste_confirm.take().unwrap_or_default();
-                let broadcast = self.broadcast && tab == self.active_tab;
-                if let Some(t) = self.tabs.get_mut(tab) {
-                    let bracketed = t
-                        .panes
-                        .get(pane)
-                        .is_some_and(|p| p.term.screen().bracketed_paste());
-                    let bytes = crate::input::encode_paste(&text, bracketed);
-                    for (i, p) in t.panes.iter_mut().enumerate() {
-                        if (i == pane || broadcast) && !p.transport.is_closed() {
-                            p.send(&bytes);
-                        }
-                    }
+        let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
+        confirm.keys_here = ctx
+            .memory(|m| m.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|r| r.layer_id == layer);
+        let Some(send) = done else {
+            return;
+        };
+        let Some(PasteConfirm { text, .. }) = tab.paste.take() else {
+            return;
+        };
+        if send {
+            let bracketed = tab.panes[target].term.screen().bracketed_paste();
+            let bytes = crate::input::encode_paste(&text, bracketed);
+            for (i, p) in tab.panes.iter_mut().enumerate() {
+                if (i == target || broadcast) && !p.transport.is_closed() {
+                    p.send(&bytes);
                 }
             }
-            Some(false) => self.paste_confirm = None,
-            None => {}
         }
+        // The keys back to the pane it went to.
+        tab.active = target;
+        tab.panes[target].view.focus();
     }
 
     fn modal_open(&self) -> bool {
@@ -4680,7 +4718,6 @@ impl PrzmApp {
             || self.script_deletion.is_some()
             || self.keymap_editor.is_some()
             || self.transfer_dialog.is_some()
-            || self.paste_confirm.is_some()
             || self.bundle_dialog.is_some()
             || self.backup_choice.is_some()
             || self.folder_dialog.is_some()
@@ -5946,12 +5983,14 @@ impl PrzmApp {
         });
 
         if let Some((pane, text)) = pasted {
-            self.paste_confirm = Some(PasteConfirm {
-                tab: self.active_tab,
-                pane,
+            let tab = &mut self.tabs[self.active_tab];
+            tab.paste = Some(PasteConfirm {
+                pane: tab.panes[pane].id,
                 text,
+                keys_here: false,
             });
         }
+        self.paste_dialog(&ctx);
 
         if self.broadcast
             && let Some(bytes) = typed
@@ -6319,7 +6358,6 @@ impl PrzmApp {
         let center = ctx.content_rect().center();
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
-        self.paste_dialog(ctx, center, escape);
         self.group_dialogs(ctx, center, enter, escape);
         if let Some(request) = self.confirm_close.clone() {
             let (title, text) = match &request {
@@ -8963,6 +9001,34 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn tabs_of_one_session_are_numbered_left_to_right() {
+        let keys = |list: &[Option<&'static str>]| list.to_vec();
+        // Open once: no number; the shell (None): never.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a"), None, Some("b")]), true),
+            vec![None, None, None]
+        );
+        // Three tabs of a, one of b, in this order.
+        assert_eq!(
+            copy_numbers(
+                &keys(&[Some("a"), Some("b"), Some("a"), None, Some("a")]),
+                true
+            ),
+            vec![Some(1), None, Some(2), None, Some(3)]
+        );
+        // The first closed: the other two are 1 and 2 again.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("b"), Some("a"), None, Some("a")]), true),
+            vec![None, Some(1), None, Some(2)]
+        );
+        // Turned off in Settings.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a"), Some("a")]), false),
+            vec![None, None]
+        );
     }
 
     #[test]

@@ -239,8 +239,8 @@ pub struct TabOptions {
     /// Opening a session that has a disconnected tab reconnects in that tab
     /// instead of opening another.
     pub reuse_disconnected: bool,
-    /// A second tab of the same session is named "router (2)", the third
-    /// "router (3)"…
+    /// Tabs of the same session are numbered while more than one is open,
+    /// left to right: "router (1)", "router (2)"…
     pub number_duplicates: bool,
     /// What the bar does with tabs that do not fit in it.
     pub overflow: TabOverflow,

@@ -448,8 +448,9 @@ right-click the caption to move it left or right.
   asks first (on);
 - whether opening a session that has a **disconnected tab** reconnects in
   that tab instead of opening another (on);
-- whether a second tab of the same session is **numbered**, *router (2)*,
-  *router (3)* (on);
+- whether tabs of the same session are **numbered** while more than one is
+  open, *router (1)*, *router (2)*, left to right, and again as they close
+  or move (on);
 - whether **Ctrl+Tab goes to the tab used last**, as Alt+Tab does between
   programs: press Tab again with Ctrl held to go further back (off: Ctrl+Tab
   goes to the next tab on the right);

@@ -7,6 +7,24 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Tabs of the same session are numbered while more than one is open,
+  *router (1)*, *router (2)*…, left to right, and numbered again as they
+  close or move: closing *router (1)* makes *router (2)* the new
+  *router (1)*. Before, a tab kept the number it opened with.
+
+### Fixed
+
+- A paste with line breaks waiting to be confirmed belongs to the tab it
+  was pasted in: another tab in front hides it, coming back shows it as
+  left, and its title names where it goes (*Paste into router (2)*). It
+  goes to its own session even when tabs close or move meanwhile (it
+  could go to another one), and is dropped if that session's pane closes.
+  The terminals stay usable while it waits: copy something in another
+  session and paste it into the text. Escape and ⌘Enter (Ctrl+Enter) are
+  the window's only while the keyboard is in it.
+
 ## [1.0.0-rc.21] - 2026-12-08
 
 ### Changed
