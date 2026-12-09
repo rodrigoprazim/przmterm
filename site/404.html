@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found: PrzmTerm</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0c18">
+<link rel="icon" href="/przmterm/favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url(/przmterm/fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:600;font-display:swap;src:url(/przmterm/fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(/przmterm/fonts/JetBrainsMono-Regular.woff2) format("woff2")}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0c18;color:#edeef5;font:16px/1.6 "Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:24px}
+main{max-width:560px}
+img{width:64px;height:64px;margin-bottom:28px}
+pre{margin:0 0 26px;font:14px/1.7 "JetBrains Mono",ui-monospace,monospace;color:#d6d6da;background:#1a1b20;border:1px solid #2e2e34;border-radius:10px;padding:14px 16px;overflow-x:auto}
+pre .p{color:#a3a8c3}pre .e{color:#ef4444}
+h1{font-size:2rem;line-height:1.15;letter-spacing:-.025em;font-weight:600;margin:0 0 10px}
+p{color:#a3a8c3;margin:0 0 26px}
+a.btn{display:inline-block;font-weight:600;font-size:.95rem;padding:11px 18px;border-radius:10px;text-decoration:none;margin:0 10px 10px 0}
+a.primary{background:#2563eb;color:#fff;border:1px solid #3b74f0}
+a.ghost{color:#edeef5;border:1px solid #2a3157}
+a.btn:hover{filter:brightness(1.1)}
+a:focus-visible{outline:2px solid #6ec8ff;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+  <img src="/przmterm/favicon.svg" alt="PrzmTerm">
+  <pre><span class="p">[you@web ~]#</span> open <span id="path"></span>
+<span class="e">404: nothing at this address</span></pre>
+  <h1 id="h">This page does not exist</h1>
+  <p id="t">It may have moved when the documentation changed. The wiki has a search that finds every section.</p>
+  <a class="btn primary" href="/przmterm/wiki/" id="b1">Search the wiki</a>
+  <a class="btn ghost" href="/przmterm/" id="b2">Go to the home page</a>
+</main>
+<script>
+document.getElementById("path").textContent = location.pathname;
+let l = null; try { l = localStorage.getItem("przm-lang"); } catch(e){}
+if ((l || navigator.language || "").toLowerCase().startsWith("pt")){
+  document.documentElement.lang = "pt-BR";
+  document.getElementById("h").textContent = "Esta página não existe";
+  document.getElementById("t").textContent = "Ela pode ter mudado de lugar quando a documentação foi atualizada. O wiki tem uma busca que encontra todas as seções.";
+  document.getElementById("b1").textContent = "Buscar no wiki";
+  document.getElementById("b2").textContent = "Ir para a página inicial";
+}
+</script>
+</body>
+</html>

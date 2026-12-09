@@ -2,3 +2,5 @@
 **/*.rs.bk
 .DS_Store
 site/wiki/
+_site/
+.venv-site/

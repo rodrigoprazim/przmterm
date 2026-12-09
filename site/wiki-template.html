@@ -6,14 +6,21 @@
 <title>{{TITLE}}: PrzmTerm wiki</title>
 <meta name="description" content="{{DESC}}">
 <meta name="theme-color" content="#0a0c18">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 100 824 824'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2317606b'/%3E%3Cstop offset='1' stop-color='%231a1c3a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='100' y='100' width='824' height='824' rx='186' fill='url(%23b)'/%3E%3Cpath d='M250 300L360 300L560 512L450 512Z' fill='%238fe3ff'/%3E%3Cpath d='M250 300L450 512L405 512L250 348Z' fill='%234fb6e8'/%3E%3Cpath d='M450 512L560 512L360 724L250 724Z' fill='%232f86c4'/%3E%3Cpath d='M450 512L405 512L250 676L250 724Z' fill='%231d6aa6'/%3E%3Crect x='600' y='636' width='200' height='88' rx='10' fill='%23f4f8fc'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icon-256.png">
+<meta property="og:title" content="{{TITLE}}: PrzmTerm wiki">
+<meta property="og:description" content="{{DESC}}">
+<meta property="og:image" content="https://rodrigoprazim.github.io/przmterm/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+@font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url(../fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:500;font-display:swap;src:url(../fonts/Inter-Medium.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:600;font-display:swap;src:url(../fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(../fonts/JetBrainsMono-Regular.woff2) format("woff2")}
 :root{
   --page:#0a0c18; --page-2:#0e1124; --line:#1e2340; --line-2:#2a3157;
-  --text:#edeef5; --body:#c9cce0; --text-2:#a3a8c3; --text-3:#6f7596;
+  --text:#edeef5; --body:#c9cce0; --text-2:#a3a8c3; --text-3:#7d84a8;
   --prism-1:#8fe3ff; --prism-2:#4fb6e8; --prism-3:#2f86c4; --primary:#2563eb;
   --code-bg:#121214; --code-line:#2a2a30;
   --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -45,7 +52,8 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .gh{display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:.875rem;font-weight:500;padding:7px 10px;border-radius:8px;border:1px solid var(--line-2)}
 .gh:hover{color:var(--text);text-decoration:none}
 .gh svg{width:16px;height:16px}
-.menu-btn{display:none;background:none;border:1px solid var(--line-2);color:var(--text);border-radius:8px;padding:6px 10px;font:500 .85rem var(--sans);cursor:pointer}
+.menu-btn{display:none;background:none;border:1px solid var(--line-2);color:var(--text);border-radius:8px;padding:6px 8px;cursor:pointer}
+.menu-btn svg.i{width:18px;height:18px}
 
 /* three columns */
 .layout{max-width:1440px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:270px minmax(0,1fr) 230px;gap:48px}
@@ -54,7 +62,11 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 .search input{width:100%;height:38px;border-radius:8px;border:1px solid var(--line-2);background:var(--page-2);color:var(--text);font:400 .9rem var(--sans);padding:0 34px 0 34px}
 .search input::placeholder{color:var(--text-3)}
 .search input:focus{outline:none;border-color:var(--prism-3)}
-.search svg{position:absolute;left:11px;top:11px;width:16px;height:16px;color:var(--text-3)}
+.search svg.i{position:absolute;left:11px;top:11px;width:16px;height:16px;color:var(--text-3)}
+svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.dl{display:inline-flex;align-items:center;gap:8px;background:#2563eb;border:1px solid #3b74f0;color:#fff;font-weight:600;font-size:.85rem;padding:7px 12px;border-radius:8px}
+.dl:hover{background:#1d4ed8;text-decoration:none}
+.dl svg.i{width:16px;height:16px}
 .search kbd{position:absolute;right:9px;top:9px;font:500 .72rem var(--mono);color:var(--text-3);border:1px solid var(--line-2);border-radius:4px;padding:0 5px}
 .pages{list-style:none;margin:0;padding:0}
 .pages > li > a{display:block;padding:7px 12px;margin-right:16px;border-radius:7px;color:var(--text-2);font-weight:500;font-size:.93rem}
@@ -79,8 +91,8 @@ main{padding:40px 0 80px;min-width:0}
 .lang-note{display:none;font-size:.88rem;color:var(--text-2);border:1px solid var(--line-2);border-radius:8px;padding:10px 14px;margin-bottom:24px;background:var(--page-2)}
 html[lang="pt-BR"] .lang-note{display:block}
 .doc{max-width:780px}
-.doc h1{color:var(--text);font-size:2.4rem;line-height:1.12;letter-spacing:-.03em;font-weight:650;margin:0 0 18px}
-.doc h2{color:var(--text);font-size:1.55rem;line-height:1.25;letter-spacing:-.02em;font-weight:620;margin:56px 0 14px;padding-top:28px;border-top:1px solid var(--line)}
+.doc h1{color:var(--text);font-size:2.4rem;line-height:1.12;letter-spacing:-.03em;font-weight:600;margin:0 0 18px}
+.doc h2{color:var(--text);font-size:1.55rem;line-height:1.25;letter-spacing:-.02em;font-weight:600;margin:56px 0 14px;padding-top:28px;border-top:1px solid var(--line)}
 .doc h3{color:var(--text);font-size:1.15rem;letter-spacing:-.01em;font-weight:600;margin:36px 0 10px}
 .doc h4{color:var(--text);font-size:1rem;margin:28px 0 8px}
 .doc h1 + p{font-size:1.12rem;color:var(--text-2)}
@@ -91,7 +103,7 @@ html[lang="pt-BR"] .lang-note{display:block}
 .doc li::marker{color:var(--prism-3)}
 .doc strong{color:var(--text);font-weight:600}
 .doc em{color:var(--text)}
-.doc code{font-family:var(--mono);font-size:.86em;color:var(--text);background:#191c33;border:1px solid var(--line);border-radius:5px;padding:.08em .38em}
+.doc code{overflow-wrap:anywhere;font-family:var(--mono);font-size:.86em;color:var(--text);background:#191c33;border:1px solid var(--line);border-radius:5px;padding:.08em .38em}
 .doc blockquote{margin:0 0 18px;padding:12px 18px;border-left:3px solid var(--prism-3);background:var(--page-2);border-radius:0 8px 8px 0;color:var(--text-2)}
 .doc blockquote p:last-child{margin:0}
 .doc hr{border:0;border-top:1px solid var(--line);margin:40px 0}
@@ -100,10 +112,10 @@ html[lang="pt-BR"] .lang-note{display:block}
 .doc th{background:var(--page-2);color:var(--text);font-weight:600;text-align:left}
 .doc th,.doc td{padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 .doc tr:last-child td{border-bottom:0}
-.doc td code{white-space:nowrap}
+.doc td code{white-space:nowrap;overflow-wrap:normal}
 .codeblock{position:relative;margin:0 0 20px;background:var(--code-bg);border:1px solid var(--code-line);border-radius:10px}
 .codeblock pre{margin:0;padding:16px 18px;overflow-x:auto;font:400 .84rem/1.7 var(--mono);color:#d4d4d8}
-.codeblock pre code{background:none;border:0;padding:0;font-size:inherit;color:inherit}
+.codeblock pre code{background:none;border:0;padding:0;font-size:inherit;color:inherit;overflow-wrap:normal}
 .codeblock .lang{position:absolute;top:8px;right:64px;font:500 .7rem var(--mono);color:#71717a}
 .codeblock .copy{position:absolute;top:6px;right:8px;background:#27272a;border:1px solid #3f3f46;color:#a1a1aa;border-radius:6px;font:500 .72rem var(--sans);padding:3px 8px;cursor:pointer;opacity:0}
 .codeblock:hover .copy,.codeblock .copy:focus{opacity:1}
@@ -145,7 +157,7 @@ footer a{color:var(--text-2)}
 }
 @media (max-width:860px){
   .nav-links{display:none}
-  .menu-btn{display:block}
+  .menu-btn{display:flex}
   .gh .lbl{display:none}
   .layout{grid-template-columns:minmax(0,1fr)}
   .side{display:none;position:fixed;top:64px;left:0;right:0;bottom:0;height:auto;z-index:30;background:var(--page);padding:20px 20px 40px;border:0}
@@ -158,7 +170,7 @@ footer a{color:var(--text-2)}
   .pn.next{grid-column:auto}
 }
 @media (max-width:480px){
-  .gh{display:none}
+  .gh,.dl span{display:none}
   .nav-in{gap:14px;padding:0 16px}
   .layout{padding:0 16px}
 }
@@ -173,26 +185,30 @@ footer a{color:var(--text-2)}
     <path d="M450 512L560 512L360 724L250 724Z" fill="#2f86c4"/><path d="M450 512L405 512L250 676L250 724Z" fill="#1d6aa6"/>
     <rect x="600" y="636" width="200" height="88" rx="10" fill="#f4f8fc"/>
   </symbol>
-  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="l-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="l-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="l-menu" viewBox="0 0 24 24"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></symbol>
+  <symbol id="l-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="b-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
 </svg>
 
 <header class="nav">
   <div class="nav-in">
-    <a class="brand" href="../index.html"><svg><use href="#logo"/></svg>PrzmTerm <span class="wk">Wiki</span></a>
+    <a class="brand" href="../"><svg><use href="#logo"/></svg>PrzmTerm <span class="wk">Wiki</span></a>
     <nav class="nav-links" aria-label="Site">
-      <a href="../index.html#features" data-i18n="nav.features">Features</a>
-      <a href="../index.html#download" data-i18n="nav.download">Download</a>
-      <a href="../index.html#releases" data-i18n="nav.releases">Releases</a>
-      <a href="index.html" aria-current="page">Wiki</a>
+      <a href="../#features" data-i18n="nav.features">Features</a>
+      <a href="../#download" data-i18n="nav.download">Download</a>
+      <a href="../#releases" data-i18n="nav.releases">Releases</a>
+      <a href="./" aria-current="page">Wiki</a>
     </nav>
     <div class="nav-end">
-      <button class="menu-btn" type="button" id="menuBtn" aria-expanded="false" aria-controls="side" data-i18n="menu">Menu</button>
+      <button class="menu-btn" type="button" id="menuBtn" aria-expanded="false" aria-controls="side" aria-label="Menu"><svg class="i" aria-hidden="true"><use href="#l-menu"/></svg></button>
       <div class="lang" role="group" aria-label="Language">
         <button type="button" data-lang="en" aria-pressed="true">EN</button>
         <button type="button" data-lang="pt" aria-pressed="false">PT</button>
       </div>
-      <a class="gh" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#i-gh"/></svg><span class="lbl">GitHub</span></a>
+      <a class="gh" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#b-github"/></svg><span class="lbl">GitHub</span></a>
+      <a class="dl" href="../#download"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span data-i18n="download">Download</span></a>
     </div>
   </div>
 </header>
@@ -200,7 +216,7 @@ footer a{color:var(--text-2)}
 <div class="layout">
   <aside class="side" id="side" aria-label="Wiki">
     <div class="search" role="search">
-      <svg><use href="#i-search"/></svg>
+      <svg class="i"><use href="#l-search"/></svg>
       <input id="q" type="search" placeholder="Search the wiki" aria-label="Search the wiki" autocomplete="off" data-i18n-ph="search">
       <kbd>/</kbd>
     </div>
@@ -211,7 +227,7 @@ footer a{color:var(--text-2)}
   </aside>
 
   <main>
-    <div class="crumb"><a href="index.html">Wiki</a> / <span data-en="{{TITLE}}" data-pt="{{TITLE_PT}}">{{TITLE}}</span></div>
+    <div class="crumb"><a href="./">Wiki</a> / <span data-en="{{TITLE}}" data-pt="{{TITLE_PT}}">{{TITLE}}</span></div>
     <p class="lang-note">A documentação do PrzmTerm está em inglês, como no repositório.</p>
     <article class="doc">
 {{BODY}}
@@ -230,13 +246,13 @@ footer a{color:var(--text-2)}
   </nav>
 </div>
 
-<footer>PrzmTerm, MIT or Apache 2.0. <a href="../index.html" data-i18n="home">Back to the home page</a></footer>
+<footer>PrzmTerm, MIT or Apache 2.0. <a href="../" data-i18n="home">Back to the home page</a></footer>
 
 <script src="search-index.js"></script>
 <script>
 (() => {
 "use strict";
-const PT = {"nav.features":"Recursos","nav.download":"Download","nav.releases":"Versões","menu":"Menu","search":"Buscar no wiki",
+const PT = {"nav.features":"Recursos","nav.download":"Download","nav.releases":"Versões","download":"Baixar","search":"Buscar no wiki",
   "onpage":"Nesta página","edit":"Editar esta página no GitHub","prev":"Anterior","next":"Próxima","home":"Voltar para a página inicial",
   "copy":"Copiar","copied":"Copiado","none":"Nada encontrado para"};
 const EN = {"copied":"Copied","none":"Nothing found for"};

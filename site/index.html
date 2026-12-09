@@ -3,126 +3,110 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PrzmTerm: SSH, Telnet and serial terminal for network engineers</title>
-<meta name="description" content="A native terminal client for network and systems engineers: SSH, Telnet and serial consoles, a session tree with inherited settings, logging and automation. Written in Rust for macOS, Windows and Linux.">
+<title>PrzmTerm: SSH, Telnet and serial in one native app</title>
+<meta name="description" content="A native terminal client for SSH, Telnet and serial consoles, for servers, cloud VMs, home labs and network gear: a session tree with inherited settings, logging and automation. Written in Rust for macOS, Windows and Linux.">
 <meta name="theme-color" content="#0a0c18">
-<meta property="og:title" content="PrzmTerm">
-<meta property="og:description" content="SSH, Telnet and serial in one native app. Written in Rust for macOS, Windows and Linux. No Electron, no web view.">
+<link rel="canonical" href="https://rodrigoprazim.github.io/przmterm/">
 <meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='100 100 824 824'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2317606b'/%3E%3Cstop offset='1' stop-color='%231a1c3a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='100' y='100' width='824' height='824' rx='186' fill='url(%23b)'/%3E%3Cpath d='M250 300L360 300L560 512L450 512Z' fill='%238fe3ff'/%3E%3Cpath d='M250 300L450 512L405 512L250 348Z' fill='%234fb6e8'/%3E%3Cpath d='M450 512L560 512L360 724L250 724Z' fill='%232f86c4'/%3E%3Cpath d='M450 512L405 512L250 676L250 724Z' fill='%231d6aa6'/%3E%3Crect x='600' y='636' width='200' height='88' rx='10' fill='%23f4f8fc'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<meta property="og:site_name" content="PrzmTerm">
+<meta property="og:title" content="PrzmTerm: every host, one terminal">
+<meta property="og:description" content="SSH, Telnet and serial in one native app, with a session tree, logging and automation. Rust, for macOS, Windows and Linux. No Electron, no web view.">
+<meta property="og:url" content="https://rodrigoprazim.github.io/przmterm/">
+<meta property="og:image" content="https://rodrigoprazim.github.io/przmterm/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-256.png" sizes="256x256" type="image/png">
+<link rel="apple-touch-icon" href="icon-256.png">
+<link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json" id="ld">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PrzmTerm","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Windows, Linux","softwareVersion":"1.0.0-rc.21","license":"https://github.com/rodrigoprazim/przmterm#license","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/rodrigoprazim/przmterm/releases","url":"https://rodrigoprazim.github.io/przmterm/","author":{"@type":"Person","name":"Rodrigo Prazim"}}</script>
+<!-- Filled in by scripts/build-site.py from Cargo.toml and CHANGELOG.md, so the page is right without JavaScript; the GitHub API replaces it when it answers. -->
+<script type="application/json" id="release-data">{"tag":"v1.0.0-rc.21","ver":"1.0.0-rc.21","date":"2026-12-08","pre":true,"notes":""}</script>
 <style>
 /* ------------------------------------------------------------------
-   Tokens. Page colours come from the PrzmTerm icon (teal → indigo
-   tile, the four prism facets, the white cursor); the app mock-up
-   uses the dark palette from crates/przmterm-app/src/theme.rs.
+   Page colours come from the PrzmTerm icon (teal to indigo tile, the
+   four prism facets, the white cursor); the window uses the app's own
+   dark palette (crates/przmterm-app/src/theme.rs). Fonts are the ones
+   the app ships, served from here: no request leaves for a font CDN.
 ------------------------------------------------------------------- */
+@font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url(fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:500;font-display:swap;src:url(fonts/Inter-Medium.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:600;font-display:swap;src:url(fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(fonts/JetBrainsMono-Regular.woff2) format("woff2")}
 :root{
-  --page:#0a0c18;          /* the icon's indigo, taken to night */
-  --page-2:#0e1124;
-  --line:#1e2340;
-  --line-2:#2a3157;
-  --text:#edeef5;
-  --text-2:#a3a8c3;
-  --text-3:#6f7596;
-
-  --prism-1:#8fe3ff;       /* light facet */
-  --prism-2:#4fb6e8;
-  --prism-3:#2f86c4;
-  --prism-4:#1d6aa6;       /* deep facet */
-  --cursor:#6ec8ff;        /* the terminal cursor */
-  --cursor-white:#f4f8fc;  /* the icon's cursor */
-  --teal:#17606b;
-  --primary:#2563eb;
-  --primary-hover:#1d4ed8;
-
-  /* app (theme.rs, DARK) */
-  --a-app:#121214; --a-side:#18181b; --a-surface:#1f1f23; --a-input:#27272a;
-  --a-hover:#2e2e33; --a-sel:#1b2b4f; --a-border:#2a2a30; --a-border-2:#3f3f46;
-  --a-text:#ededef; --a-text-2:#a1a1aa; --a-text-3:#71717a;
-  --a-primary-text:#60a5fa; --a-success:#22c55e; --a-warning:#f59e0b;
-  --a-danger:#ef4444; --a-folder:#e8a33d; --a-logging:#0f766e;
-
+  --page:#0a0c18; --page-2:#0e1124; --page-3:#12162d;
+  --line:#1e2340; --line-2:#2a3157;
+  --text:#edeef5; --text-2:#a3a8c3; --text-3:#7d84a8;
+  --prism-1:#8fe3ff; --prism-2:#4fb6e8; --prism-3:#2f86c4; --prism-4:#1d6aa6;
+  --cursor:#6ec8ff; --cursor-white:#f4f8fc;
+  --primary:#2563eb; --primary-hover:#1d4ed8; --sel:#1b2b4f;
   --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-
-  --step--1:.875rem; --step-0:1rem; --step-1:1.25rem; --step-2:1.6rem;
-  --step-3:2.25rem; --step-4:clamp(2.4rem,5.4vw,4.4rem);
   --wrap:1180px;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:80px}
-body{margin:0;background:var(--page);color:var(--text);font-family:var(--sans);font-size:var(--step-0);line-height:1.6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
+body{margin:0;background:var(--page);color:var(--text);font-family:var(--sans);font-size:1rem;line-height:1.6;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden}
 a{color:var(--prism-1);text-decoration:none}
 a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--cursor);outline-offset:3px;border-radius:6px}
 code,pre,kbd{font-family:var(--mono)}
 img,svg{display:block}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .wrap{max-width:var(--wrap);margin:0 auto;padding:0 24px}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
 
 /* ---------- nav ---------- */
-.nav{position:sticky;top:0;z-index:50;background:rgba(10,12,24,.72);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav{position:sticky;top:0;z-index:50;background:rgba(10,12,24,.8);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);border-bottom:1px solid transparent;transition:border-color .2s}
 .nav.scrolled{border-bottom-color:var(--line)}
 .nav-in{display:flex;align-items:center;gap:28px;height:64px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:600;font-size:1.05rem;letter-spacing:-.01em}
 .brand:hover{text-decoration:none}
 .brand svg{width:30px;height:30px}
 .nav-links{display:flex;gap:22px;margin-left:8px}
-.nav-links a{color:var(--text-2);font-size:var(--step--1);font-weight:500}
+.nav-links a{color:var(--text-2);font-size:.875rem;font-weight:500}
 .nav-links a:hover{color:var(--text);text-decoration:none}
 .nav-end{margin-left:auto;display:flex;align-items:center;gap:10px}
 .lang{display:flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
 .lang button{background:none;border:0;color:var(--text-3);font:500 .75rem var(--sans);padding:6px 9px;cursor:pointer}
 .lang button[aria-pressed="true"]{background:var(--line);color:var(--text)}
-.gh{display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:var(--step--1);font-weight:500;padding:7px 10px;border-radius:8px;border:1px solid var(--line-2)}
+.gh{display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:.875rem;font-weight:500;padding:7px 10px;border-radius:8px;border:1px solid var(--line-2)}
 .gh:hover{color:var(--text);border-color:var(--text-3);text-decoration:none}
 .gh svg{width:16px;height:16px}
-.gh .stars{color:var(--text-3);font-variant-numeric:tabular-nums}
+.gh .stars{display:flex;align-items:center;gap:4px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.gh .stars svg.i{width:13px;height:13px}
 .gh .stars:empty{display:none}
 
 /* ---------- buttons ---------- */
-.btn{display:inline-flex;align-items:center;gap:10px;font:600 .95rem var(--sans);padding:12px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;transition:background .15s,box-shadow .2s,border-color .15s;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 .95rem var(--sans);padding:12px 20px;border-radius:10px;border:1px solid transparent;cursor:pointer;transition:background .15s,border-color .15s;white-space:nowrap}
 .btn:hover{text-decoration:none}
-.btn svg{width:18px;height:18px;flex:none}
-.btn-primary{background:var(--primary);color:#fff;}
-.btn-primary:hover{background:var(--primary-hover);}
+.btn-primary{background:var(--primary);color:#fff;border-color:#3b74f0}
+.btn-primary:hover{background:var(--primary-hover)}
 .btn-ghost{color:var(--text);border-color:var(--line-2);background:rgba(255,255,255,.02)}
 .btn-ghost:hover{border-color:var(--text-3);background:rgba(255,255,255,.05)}
 .btn-sm{padding:8px 14px;font-size:.85rem;border-radius:8px}
-.btn .sub{font-weight:400;opacity:.75;font-size:.8rem}
+.btn .sz{font-weight:400;opacity:.8;font-size:.82rem;font-variant-numeric:tabular-nums}
 
 /* ---------- hero ---------- */
-.hero{position:relative;padding:88px 0 0;isolation:isolate}
-.beam{position:absolute;inset:-120px 0 auto 0;height:1100px;z-index:-1;pointer-events:none;overflow:hidden;mask-image:linear-gradient(#000 60%,transparent);-webkit-mask-image:linear-gradient(#000 60%,transparent)}
-.beam::before{content:"";position:absolute;left:50%;top:-10%;width:1600px;height:1400px;transform:translateX(-50%);
-  background:
-    radial-gradient(ellipse 38% 30% at 50% 58%,rgba(37,99,235,.14),transparent 70%),
-    conic-gradient(from 200deg at 50% 0%,transparent 0deg,rgba(143,227,255,.05) 8deg,rgba(79,182,232,.08) 14deg,rgba(47,134,196,.06) 20deg,rgba(29,106,166,.03) 26deg,transparent 34deg,transparent 360deg)}
-.beam::after{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:56px 56px;opacity:.28;mask-image:radial-gradient(ellipse 60% 45% at 50% 30%,#000 10%,transparent 70%);-webkit-mask-image:radial-gradient(ellipse 60% 45% at 50% 30%,#000 10%,transparent 70%)}
-.hero-copy{text-align:center;max-width:860px;margin:0 auto}
-.release-pill{display:inline-flex;align-items:center;gap:10px;padding:5px 6px 5px 6px;border:1px solid var(--line-2);border-radius:999px;background:rgba(14,17,36,.7);color:var(--text-2);font-size:.85rem;margin-bottom:28px}
-.release-pill:hover{text-decoration:none;border-color:var(--prism-3);color:var(--text)}
-.release-pill .tag{white-space:nowrap;font-family:var(--mono);font-size:.78rem;color:#06121c;background:var(--prism-1);padding:2px 9px;border-radius:999px;font-weight:500;}
-.release-pill .txt{padding-right:8px}
-h1{font-size:var(--step-4);line-height:1.04;letter-spacing:-.035em;font-weight:650;margin:0 0 22px;text-wrap:balance}
-h1 .mark{display:inline-flex;align-items:baseline;gap:.14em;vertical-align:baseline}
-h1 .chev{display:inline-block;width:.62em;height:.74em;transform:translateY(.06em);}
+.hero{padding:72px 0 0}
+.hero-copy{text-align:center;max-width:760px;margin:0 auto}
+h1{font-size:clamp(2rem,4.2vw,3.5rem);line-height:1.08;letter-spacing:-.032em;font-weight:600;margin:0 0 16px;text-wrap:balance}
+h1 .chev{display:inline-block;width:.62em;height:.74em;margin-right:.18em;vertical-align:-.04em}
 h1 .cur{display:inline-block;width:.42em;height:.16em;background:var(--cursor-white);border-radius:.03em;margin-left:.12em;animation:blink 1.1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.lede{font-size:clamp(1.05rem,1.6vw,1.22rem);color:var(--text-2);max-width:640px;margin:0 auto 34px;text-wrap:pretty}
+.lede{font-size:clamp(1rem,1.4vw,1.125rem);color:var(--text-2);max-width:640px;margin:0 auto 28px;text-wrap:balance}
 .cta{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
-.fine{margin:18px 0 0;color:var(--text-3);font-size:.85rem}
+.fine{margin:16px 0 0;color:var(--text-3);font-size:.82rem}
 .fine a{color:var(--text-2)}
 
-/* ---------- app mock-up: drawn from a screenshot of the real window ---------- */
+/* ---------- the window: drawn from a screenshot of PrzmTerm on macOS; hosts and addresses are examples ---------- */
 .stage{position:relative;margin:64px auto 0;max-width:1180px;padding:0 24px}
 .app{--t-bar:#252525;--t-app:#121214;--t-side:#18171c;--t-term:#191a1f;--t-field:#27262b;--t-line:#232228;--t-text:#d6d6da;--t-dim:#8b8a90;
   border-radius:10px;background:var(--t-app);border:1px solid #2e2e34;overflow:hidden;font-family:var(--sans);color:var(--t-text);font-size:12.5px;line-height:1.35;text-align:left;user-select:none}
-.app svg{width:14px;height:14px;flex:none}
+.app svg.i{width:14px;height:14px}
 .w-title{position:relative;display:flex;align-items:center;height:28px;padding:0 12px;background:var(--t-bar);color:#9b9b9b;font-size:12px}
 .lights{display:flex;gap:8px;margin-right:14px}
 .lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}
@@ -136,11 +120,11 @@ h1 .cur{display:inline-block;width:.42em;height:.16em;background:var(--cursor-wh
 .w-side-h b{font-weight:500;margin-right:auto}
 .w-side-h svg{color:#b4b4b8}
 .w-search{display:flex;align-items:center;gap:6px;height:22px;margin:0 8px 8px;border-radius:6px;background:var(--t-field);color:var(--t-dim);padding:0 8px;font-size:12px}
-.w-search svg{width:12px;height:12px}
+.w-search svg.i{width:12px;height:12px}
 .w-tree{list-style:none;margin:0;padding:0 4px;font-size:12.5px}
 .w-tree li{display:flex;align-items:center;gap:6px;height:21px;padding:0 6px;border-radius:4px;white-space:nowrap;color:#dcdce0}
 .w-tree li.sel{background:#262a36}
-.w-tree .c{width:10px;color:#8b8a90;font-size:8px;text-align:center}
+.w-tree .c{width:11px;height:11px;color:#8b8a90}
 .w-tree .i1{padding-left:22px}
 .w-tree .i0s{padding-left:22px}
 .w-tree .fold{color:#e8a33d}
@@ -151,13 +135,13 @@ h1 .cur{display:inline-block;width:.42em;height:.16em;background:var(--cursor-wh
 .w-tab .nm{overflow:hidden;text-overflow:ellipsis}
 .w-tab .ok{color:#22c55e}
 .w-tab .lg{color:#14b8a6}
-.w-tab .x{color:var(--t-dim);font-size:11px}
+.w-tab .x{color:var(--t-dim);width:12px;height:12px}
 .w-tabs .plus{display:flex;align-items:center;padding:0 12px;color:#b4b4b8}
 .term{flex:1;background:var(--t-term);padding:8px 10px;font-family:var(--mono);font-size:12px;line-height:1.56;color:#d6d6da;white-space:pre;overflow:hidden}
 .term .ifc{color:#3fa7e0}.term .up{color:#22c55e}.term .dn{color:#ef4444}.term .mac{color:#d4d44a}.term .v4{color:#c678dd}.term .v6{color:#5aa9e6}.term .pr{color:#d6d6da}
 .term .bar{display:inline-block;width:2px;height:1.2em;vertical-align:-.25em;background:#22c55e;animation:blink 1.1s steps(1) infinite}
 .w-btns{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-top:1px solid var(--t-line);background:var(--t-app);white-space:nowrap;overflow:hidden}
-.w-btns span{height:20px;display:flex;align-items:center;padding:0 9px;border-radius:5px;font-size:12px;color:#121214}
+.w-btns > span{height:20px;display:flex;align-items:center;padding:0 9px;border-radius:5px;font-size:12px;color:#121214}
 .w-btns .grp{background:#26252a;color:#d6d6da;gap:5px}
 .w-btns .more{color:#b4b4b8;padding:0 6px}
 .w-btns .plus{color:#d6d6da;padding:0 6px}
@@ -169,143 +153,146 @@ h1 .cur{display:inline-block;width:.42em;height:.16em;background:var(--cursor-wh
 .w-status .dim{color:var(--t-dim)}
 .w-status .right{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0}
 .w-status .sc{height:19px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:5px;font-size:12px}
+.w-status .sc svg.i{width:12px;height:12px}
 .w-status .c-btn{background:#162856;color:#7ea8ec}
 .w-status .c-hl{background:#232227;color:#d6d6da}
 .w-status .c-log{background:#107972;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis}
-/* ---------- protocol strip ---------- */
-.strip{margin-top:72px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(14,17,36,.5)}
-.strip ul{list-style:none;margin:0 auto;padding:18px 24px;max-width:var(--wrap);display:flex;flex-wrap:wrap;justify-content:center;gap:10px 34px;font-family:var(--mono);font-size:.9rem;color:var(--text-2)}
-.strip li{display:flex;align-items:center;gap:9px}
-.strip li::before{content:"";width:6px;height:6px;transform:rotate(45deg);background:var(--prism-2);}
 
 /* ---------- sections ---------- */
 section{padding:120px 0 0}
-.sec-head{max-width:720px;margin-bottom:48px}
-.sec-head.center{margin-left:auto;margin-right:auto;text-align:center}
-h2{font-size:var(--step-3);line-height:1.1;letter-spacing:-.028em;font-weight:650;margin:0 0 16px;text-wrap:balance}
+.sec-head{max-width:720px;margin-bottom:44px}
+h2{font-size:clamp(1.9rem,3.2vw,2.4rem);line-height:1.1;letter-spacing:-.028em;font-weight:600;margin:0 0 16px;text-wrap:balance}
 .sec-head p{color:var(--text-2);font-size:1.08rem;margin:0;text-wrap:pretty}
-h3{font-size:var(--step-1);letter-spacing:-.015em;margin:0 0 10px;font-weight:600}
+h3{font-size:1.2rem;letter-spacing:-.015em;margin:0 0 10px;font-weight:600}
 
-/* ---------- features: the settings window ---------- */
-.settings{display:grid;grid-template-columns:240px 1fr;border:1px solid var(--line-2);border-radius:16px;background:linear-gradient(180deg,rgba(31,31,35,.55),rgba(18,18,20,.75));overflow:hidden;min-height:470px}
-.pages{border-right:1px solid var(--line);padding:14px 10px;background:rgba(24,24,27,.6)}
+/* ---------- features: shaped like PrzmTerm's own Settings window ---------- */
+.settings{display:grid;grid-template-columns:240px minmax(0,1fr);border:1px solid var(--line-2);border-radius:14px;background:#111217;overflow:hidden;min-height:480px}
+.pages{border-right:1px solid var(--line);padding:14px 10px;background:#15161b}
 .pages button{width:100%;display:flex;align-items:center;gap:11px;padding:10px 12px;margin-bottom:2px;border:0;border-radius:8px;background:none;color:var(--text-2);font:500 .93rem var(--sans);text-align:left;cursor:pointer}
-.pages button svg{width:17px;height:17px;flex:none;color:var(--text-3)}
+.pages button svg.i{width:17px;height:17px;color:var(--text-3)}
 .pages button:hover{background:rgba(255,255,255,.04);color:var(--text)}
-.pages button[aria-selected="true"]{background:var(--a-sel);color:#fff}
-.pages button[aria-selected="true"] svg{color:var(--prism-1);}
-.page{padding:34px 40px 36px;display:flex;flex-direction:column}
-.page h3{font-size:var(--step-2);letter-spacing:-.022em;line-height:1.15;margin-bottom:12px}
+.pages button[aria-selected="true"]{background:var(--sel);color:#fff}
+.pages button[aria-selected="true"] svg.i{color:var(--prism-1)}
+.page{padding:34px 40px 36px;display:flex;flex-direction:column;min-width:0}
+.page h3{font-size:1.55rem;letter-spacing:-.022em;line-height:1.15;margin-bottom:12px}
 .page > p{color:var(--text-2);max-width:62ch;margin:0 0 26px}
-.rows{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:rgba(12,12,14,.5)}
-.row{display:flex;align-items:center;gap:18px;padding:13px 18px;border-top:1px solid var(--line)}
+.rows{border:1px solid #26262c;border-radius:10px;overflow:hidden;background:#0d0e12}
+.row{display:flex;align-items:center;gap:18px;padding:13px 18px;border-top:1px solid #222228}
 .row:first-child{border-top:0}
 .row .l{flex:1;min-width:0}
 .row .l b{display:block;font-weight:500;font-size:.95rem}
 .row .l span{display:block;color:var(--text-3);font-size:.83rem;line-height:1.4}
-.tg{width:36px;height:20px;border-radius:999px;background:var(--a-border-2);position:relative;flex:none}
+.tg{width:36px;height:20px;border-radius:999px;background:#3f3f46;position:relative;flex:none}
 .tg::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#d4d4d8;transition:left .2s}
-.tg.on{background:var(--primary);}
+.tg.on{background:var(--primary)}
 .tg.on::after{left:19px;background:#fff}
-.seg{display:flex;background:var(--a-input);border:1px solid var(--a-border);border-radius:7px;padding:2px;flex:none}
-.seg span{font-size:.8rem;padding:4px 10px;border-radius:5px;color:var(--a-text-2);white-space:nowrap}
-.seg span.on{background:var(--a-hover);color:#fff;}
-.chip{font-family:var(--mono);font-size:.78rem;padding:4px 9px;border-radius:6px;background:var(--a-input);border:1px solid var(--a-border);color:var(--a-text);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis;flex:none}
+.seg{display:flex;background:#27272a;border:1px solid #2a2a30;border-radius:7px;padding:2px;flex:none}
+.seg span{font-size:.8rem;padding:4px 10px;border-radius:5px;color:#a1a1aa;white-space:nowrap}
+.seg span.on{background:#2e2e33;color:#fff;box-shadow:inset 0 0 0 1px #3f3f46}
+.chip{font-family:var(--mono);font-size:.78rem;padding:4px 9px;border-radius:6px;background:#27272a;border:1px solid #2a2a30;color:#ededef;white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis;flex:none}
 .chip.bad{background:#b91c1c;border-color:#b91c1c;color:#fff}
-.chip.teal{background:var(--a-logging);border-color:var(--a-logging);color:#fff}
+.chip.teal{background:#0f766e;border-color:#0f766e;color:#fff}
+.chip.sky{background:#0c4a6e;border-color:#0369a1;color:#e0f2fe}
 .page-foot{margin-top:auto;padding-top:22px;font-size:.88rem}
+.page-foot a{display:inline-flex;align-items:center;gap:6px}
+.page-foot svg.i{width:15px;height:15px}
 
 /* ---------- automation ---------- */
 .auto{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
-.auto-copy p{color:var(--text-2);margin:0 0 18px}
-.ways{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:16px}
+.auto-copy > p{color:var(--text-2);margin:0 0 18px}
+.ways{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:18px}
 .ways li{display:grid;grid-template-columns:28px 1fr;gap:12px}
-.ways svg{width:22px;height:22px;color:var(--prism-2);margin-top:2px}
+.ways svg.i{width:20px;height:20px;color:var(--prism-2);margin-top:3px}
 .ways b{display:block;font-weight:600}
 .ways span{color:var(--text-2);font-size:.93rem}
-.code{border:1px solid var(--line-2);border-radius:14px;background:#0c0c0e;overflow:hidden;}
-.code-tabs{display:flex;border-bottom:1px solid var(--a-border);background:var(--a-side)}
-.code-tabs button{background:none;border:0;border-right:1px solid var(--a-border);padding:11px 18px;color:var(--a-text-2);font:500 .85rem var(--sans);cursor:pointer}
+.code{border:1px solid var(--line-2);border-radius:12px;background:#0c0c0e;overflow:hidden}
+.code-tabs{display:flex;border-bottom:1px solid #232228;background:#18171c}
+.code-tabs button{background:none;border:0;border-right:1px solid #232228;padding:11px 18px;color:#a1a1aa;font:500 .85rem var(--sans);cursor:pointer;display:flex;align-items:center;gap:7px}
 .code-tabs button[aria-selected="true"]{background:#0c0c0e;color:#fff;box-shadow:inset 0 2px 0 var(--prism-2)}
-.code-tabs .copy{margin-left:auto;border-right:0;border-left:1px solid var(--a-border);color:var(--a-text-3)}
+.code-tabs .copy{margin-left:auto;border-right:0;border-left:1px solid #232228;color:#8b8a90}
+.code-tabs .copy svg.i{width:14px;height:14px}
 .code-tabs .copy:hover{color:#fff}
 .code pre{margin:0;padding:22px 22px 24px;font-size:.84rem;line-height:1.7;color:#d4d4d8;overflow-x:auto;min-height:300px}
 .code .c{color:#71717a}.code .s{color:#86efac}.code .k{color:#c4b5fd}.code .f{color:#7dd3fc}.code .n{color:#fbbf24}.code .pr{color:var(--prism-2);user-select:none}
-.code-note{padding:12px 22px;border-top:1px solid var(--a-border);color:var(--a-text-2);font-size:.85rem;background:var(--a-app)}
+.code-note{padding:12px 22px;border-top:1px solid #232228;color:#a1a1aa;font-size:.85rem;background:#121214}
 
 /* ---------- download ---------- */
-.dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.dl > *,.settings > *,.verify > *,.auto > *,.rel > *{min-width:0}
-.os{border:1px solid var(--line-2);border-radius:16px;background:var(--page-2);padding:26px 26px 24px;display:flex;flex-direction:column}
-.os.main{background:radial-gradient(120% 80% at 0% 0%,rgba(23,96,107,.45),transparent 55%),linear-gradient(180deg,#121633,#0d1022);border-color:rgba(79,182,232,.45);}
-.os-h{display:flex;align-items:center;gap:14px;margin-bottom:14px}
-.os-h svg{width:30px;height:30px;color:var(--text)}
-.os.main .os-h svg{width:40px;height:40px}
-.os-h h3{margin:0;font-size:1.25rem}
-.os.main .os-h h3{font-size:1.6rem}
-.os-h .arch{display:block;color:var(--text-3);font-size:.85rem;font-weight:400;letter-spacing:0}
-.os .files{display:flex;flex-direction:column;gap:8px;margin:6px 0 18px}
-.file{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:10px;border:1px solid var(--line-2);color:var(--text);background:rgba(255,255,255,.02)}
-.file:hover{border-color:var(--prism-3);background:rgba(79,182,232,.06);text-decoration:none}
-.file svg{width:18px;height:18px;color:var(--prism-2);flex:none}
-.file .fn{flex:1;min-width:0}
-.file .fn b{display:block;font-weight:500;font-size:.92rem}
-.file .fn span{display:block;color:var(--text-3);font-size:.78rem;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file .sz{color:var(--text-3);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
-.file.primary{background:var(--primary);border-color:var(--primary);}
-.file.primary:hover{background:var(--primary-hover)}
-.file.primary svg,.file.primary .fn span,.file.primary .sz{color:#dbeafe}
-.note{font-size:.86rem;color:var(--text-2);border-top:1px dashed var(--line-2);padding-top:14px;margin-top:auto}
-.note p{margin:0 0 6px}
-.note p:last-child{margin:0}
-.note code{font-size:.78rem;color:var(--text);background:var(--line);padding:1px 5px;border-radius:4px}
-.verify{margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.box{border:1px solid var(--line-2);border-radius:16px;padding:24px 26px;background:var(--page-2)}
-.box p{color:var(--text-2);margin:0 0 14px;font-size:.93rem}
-.box pre{margin:0;background:#0c0c0e;border:1px solid var(--a-border);border-radius:10px;padding:14px 16px;font-size:.8rem;line-height:1.7;color:#d4d4d8;overflow-x:auto}
+.dl-top{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.ossel{display:flex;background:var(--page-2);border:1px solid var(--line-2);border-radius:10px;padding:3px}
+.ossel button{border:0;background:none;color:var(--text-2);font:500 .92rem var(--sans);padding:8px 18px;border-radius:7px;cursor:pointer}
+.ossel button:hover{color:var(--text)}
+.ossel button[aria-selected="true"]{background:var(--sel);color:#fff}
+.dl-meta{color:var(--text-3);font-size:.88rem;display:flex;gap:14px;flex-wrap:wrap}
+.dl-meta a{color:var(--text-2)}
+.dl-panel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);border:1px solid var(--line-2);border-radius:14px;background:var(--page-2);overflow:hidden}
+.dl-get{padding:30px 32px;border-right:1px solid var(--line)}
+.dl-get h3{font-size:1.5rem;margin:0 0 4px}
+.dl-get .arch{color:var(--text-3);font-size:.9rem;margin:0 0 22px}
+.dl-main{display:flex;width:100%;justify-content:space-between;white-space:normal;text-align:left}
+.dl-main .sz,.dl-alt .sz{white-space:nowrap}
+.dl-main .lbl{display:flex;align-items:center;gap:10px}
+.dl-file{font-family:var(--mono);font-size:.78rem;color:var(--text-3);margin:10px 0 0;word-break:break-all}
+.dl-alt{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.dl-alt a{display:flex;align-items:center;gap:12px;color:var(--text);padding:6px 0}
+.dl-alt a:hover{text-decoration:none;color:var(--prism-1)}
+.dl-alt svg.i{color:var(--prism-2);width:17px;height:17px}
+.dl-alt .sz{margin-left:auto;color:var(--text-3);font-size:.85rem;font-variant-numeric:tabular-nums}
+.dl-alt .what{display:block;color:var(--text-3);font-size:.82rem}
+.dl-steps{padding:30px 32px}
+.dl-steps h4{margin:0 0 14px;font-size:1rem;font-weight:600}
+.dl-steps ol{margin:0;padding:0;list-style:none;counter-reset:s}
+.dl-steps li{counter-increment:s;position:relative;padding:0 0 16px 38px;color:var(--text-2);font-size:.93rem}
+.dl-steps li::before{content:counter(s);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);display:grid;place-items:center;font:500 .78rem var(--mono);color:var(--prism-1)}
+.dl-steps li b{color:var(--text);font-weight:500}
+.dl-steps code,.dl-get code,.dl-more code{font-size:.8rem;color:var(--text);background:#191c33;border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.dl-steps code.cmd{display:block;margin:8px 0 2px;padding:8px 10px;background:#0c0c0e;border-color:#232228;white-space:pre;overflow-x:auto}
+.dl-steps .upd{margin-top:6px;padding-top:16px;border-top:1px solid var(--line);color:var(--text-3);font-size:.86rem;display:flex;gap:10px}
+.dl-steps .upd svg.i{color:var(--prism-2);width:17px;height:17px;margin-top:2px}
+.dl-more{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-top:48px}
+.dl-more p{color:var(--text-2);margin:0 0 14px;font-size:.93rem}
+.dl-more pre{margin:0;background:#0c0c0e;border:1px solid #232228;border-radius:10px;padding:14px 16px;font-size:.8rem;line-height:1.7;color:#d4d4d8;overflow-x:auto}
 .fp{font-family:var(--mono);font-size:.82rem;color:var(--prism-1);word-spacing:.2em;display:block;margin:-4px 0 14px}
 
 /* ---------- releases ---------- */
 .rel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:start}
 .track{list-style:none;margin:0;padding:0;position:relative}
 .track::before{content:"";position:absolute;left:7px;top:10px;bottom:10px;width:2px;background:linear-gradient(var(--prism-4),var(--prism-1))}
-.track li{position:relative;display:grid;grid-template-columns:30px 76px 1fr auto;align-items:baseline;gap:6px;padding:7px 0}
+.track li{position:relative;display:grid;grid-template-columns:30px 92px 1fr auto;align-items:baseline;gap:6px;padding:7px 0}
 .track li::before{content:"";position:relative;left:2px;top:1px;width:12px;height:12px;border-radius:50%;background:var(--page);border:2px solid var(--prism-3);box-sizing:border-box;align-self:center}
 .track li.done::before{background:var(--prism-3)}
-.track li.now::before{background:var(--prism-1);border-color:var(--prism-1);}
+.track li.now::before{background:var(--prism-1);border-color:var(--prism-1)}
 .track li.next::before{border-style:dashed;border-color:var(--text-3)}
 .track .v{font-family:var(--mono);font-size:.85rem;color:var(--text)}
 .track .t{color:var(--text-2);font-size:.92rem}
 .track .d{color:var(--text-3);font-size:.8rem;font-variant-numeric:tabular-nums}
 .track li.now .v,.track li.now .t{color:var(--prism-1)}
 .track li.next .t{color:var(--text)}
-.notes{border:1px solid var(--line-2);border-radius:16px;background:var(--page-2);overflow:hidden}
+.notes{border:1px solid var(--line-2);border-radius:14px;background:var(--page-2);overflow:hidden}
 .notes-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:20px 24px;border-bottom:1px solid var(--line)}
-.notes-h h3{margin:0;font-family:var(--mono);font-size:1.05rem;font-weight:500}
+.notes-h h3{margin:0;font-family:var(--mono);font-size:1.05rem;font-weight:400}
 .badge{font-size:.75rem;font-weight:500;padding:3px 9px;border-radius:999px;border:1px solid rgba(245,158,11,.5);color:#fbbf24}
 .badge.stable{border-color:rgba(34,197,94,.5);color:#4ade80}
 .notes-h .when{color:var(--text-3);font-size:.85rem;margin-left:auto}
-.notes-b{padding:6px 24px 20px;max-height:420px;overflow:hidden;position:relative;font-size:.93rem;color:var(--text-2)}
+.notes-b{padding:6px 24px 20px;max-height:430px;overflow:hidden;position:relative;font-size:.93rem;color:var(--text-2)}
 .notes-b.open{max-height:none}
 .notes-b:not(.open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(transparent,var(--page-2))}
 .notes-b h4{color:var(--text);font-size:.95rem;margin:18px 0 6px}
 .notes-b ul{margin:0;padding-left:18px}
-.notes-b li{margin:5px 0}
+.notes-b li{margin:6px 0}
 .notes-b li::marker{color:var(--prism-2)}
 .notes-b code{font-size:.82em;color:var(--text);background:var(--line);padding:1px 5px;border-radius:4px}
 .notes-f{display:flex;gap:10px;flex-wrap:wrap;padding:14px 24px 20px;border-top:1px solid var(--line)}
 
 /* ---------- closing + footer ---------- */
-.closing{padding:140px 0 120px;text-align:center;position:relative;overflow:hidden;isolation:isolate}
-
-.closing .icon{width:96px;height:96px;margin:0 auto 26px;}
-.closing h2{font-size:clamp(2rem,4vw,3rem)}
+.closing{padding:140px 0 120px;text-align:center}
+.closing .icon{width:88px;height:88px;margin:0 auto 26px}
 .closing p{color:var(--text-2);max-width:560px;margin:0 auto 30px}
 footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);font-size:.86rem}
 .foot{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:flex-start}
 .foot .brand{font-size:.95rem}
-.foot p{margin:8px 0 0;max-width:420px}
-.foot nav{display:flex;gap:40px;margin-left:auto;flex-wrap:wrap}
+.foot .brand svg{width:24px;height:24px}
+.foot p{margin:8px 0 0;max-width:430px}
+.foot nav{display:flex;gap:44px;margin-left:auto;flex-wrap:wrap}
 .foot nav div{display:flex;flex-direction:column;gap:7px}
 .foot nav b{color:var(--text-2);font-weight:600;margin-bottom:2px}
 .foot nav a{color:var(--text-3)}
@@ -313,23 +300,21 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
 
 /* ---------- responsive ---------- */
 @media (max-width:1020px){
-  .dl{grid-template-columns:1fr 1fr}
-  .os.main{grid-column:1 / -1}
   .nav-links{display:none}
-  .auto,.rel{grid-template-columns:1fr;gap:36px}
+  .auto,.rel{grid-template-columns:minmax(0,1fr);gap:36px}
 }
 @media (max-width:860px){
-  .settings{grid-template-columns:1fr}
+  .settings{grid-template-columns:minmax(0,1fr)}
   .pages{display:flex;overflow-x:auto;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:10px}
   .pages button{width:auto;white-space:nowrap;margin:0}
   .page{padding:26px 22px}
-  .dl,.verify{grid-template-columns:1fr}
-  .os.main{grid-column:auto}
+  .dl-panel,.dl-more{grid-template-columns:minmax(0,1fr)}
+  .dl-get{border-right:0;border-bottom:1px solid var(--line)}
   .w-side{display:none}
   .w-body{height:380px}
   .term{font-size:10.5px}
   .w-status .hide-s{display:none}
-  .w-tool .sep,.w-tool svg:not(:first-child){display:none}
+  .w-tool .sep,.w-tool svg.i:not(:first-child){display:none}
 }
 @media (max-width:560px){
   .hero{padding-top:56px}
@@ -337,12 +322,14 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
   .nav-end .btn{display:none}
   .stage{padding:0 12px}
   .w-title{font-size:0}
-  .w-btns span:nth-child(n+5):not(.plus){display:none}
+  .w-btns > span:nth-child(n+5):not(.plus){display:none}
   .row{flex-wrap:wrap;gap:10px}
+  .row .l{flex:1 1 100%}
   .row .chip{max-width:100%}
-  .track li{grid-template-columns:24px 70px 1fr}
+  .track li{grid-template-columns:24px 84px 1fr}
   .track .d{display:none}
   section{padding-top:88px}
+  .dl-get,.dl-steps{padding:24px 20px}
 }
 </style>
 </head>
@@ -367,76 +354,80 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
     <path d="M450 512L560 512L360 724L250 724Z" fill="#2f86c4"/>
     <path d="M450 512L405 512L250 676L250 724Z" fill="#1d6aa6"/>
   </symbol>
-  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
-  <symbol id="i-dl" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
-  <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.3-.1 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.3 3-2.5 1-1.4 1.4-2.8 1.4-2.8 0-.1-2.6-1.1-2.6-4.2zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></symbol>
-  <symbol id="i-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.1l7.4-1v7.2H3V5.1zm0 13.8l7.4 1v-7.1H3v6.1zm8.3 1.1L21 21.4v-8.6h-9.7V20zm0-15.9v7.3H21V2.6l-9.7 1.5z"/></symbol>
-  <symbol id="i-linux" viewBox="0 0 24 24"><ellipse cx="12" cy="13.5" rx="6.2" ry="8" fill="currentColor"/><ellipse cx="12" cy="16" rx="3.8" ry="5" fill="#0d1022"/><circle cx="10.2" cy="8.6" r="1.1" fill="#0d1022"/><circle cx="13.8" cy="8.6" r="1.1" fill="#0d1022"/><path d="M10.6 10.6h2.8L12 12.4z" fill="#fbbf24"/><ellipse cx="8" cy="21.6" rx="2.6" ry="1.2" fill="#fbbf24"/><ellipse cx="16" cy="21.6" rx="2.6" ry="1.2" fill="#fbbf24"/></symbol>
-  <symbol id="i-plug" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
-  <symbol id="i-split" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 3v18M12 12h9"/></symbol>
-  <symbol id="i-file" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M12 18v-6M9 15l3-3 3 3"/></symbol>
-  <symbol id="i-log" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
-  <symbol id="i-term" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 17l6-6-6-6M12 19h8"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></symbol>
-  <symbol id="i-script" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></symbol>
-  <symbol id="i-bot" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 8V4H8M4 8h16v12H4zM2 14h2M20 14h2M9 13v2M15 13v2"/></symbol>
-  <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
-  <symbol id="u-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
-  <symbol id="u-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
-  <symbol id="u-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
-  <symbol id="u-cols" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></symbol>
-  <symbol id="u-rows" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></symbol>
-  <symbol id="u-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
-  <symbol id="u-reload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
-  <symbol id="u-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
-  <symbol id="u-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
-  <symbol id="u-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="u-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
-  <symbol id="u-sterm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m7 11 2-2-2-2M11 13h4"/></symbol>
-  <symbol id="u-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
-  <symbol id="u-usb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v6a5 5 0 0 1-10 0z"/><path d="M10 3v4M14 3v4M12 18v4"/></symbol>
-  <symbol id="u-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
-  <symbol id="u-fpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M13.4 12.6a2.1 2.1 0 1 1 3 3L11 21l-4 1 1-4Z"/></symbol>
-  <symbol id="u-pbottom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18"/></symbol>
-  <symbol id="u-hl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
-  <symbol id="u-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="l-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="l-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></symbol>
+  <symbol id="l-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="l-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/></symbol>
+  <symbol id="l-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></symbol>
+  <symbol id="l-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="l-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="l-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="l-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="l-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="l-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></symbol>
+  <symbol id="l-zap" viewBox="0 0 24 24"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></symbol>
+  <symbol id="l-circle-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/><path d="M12 17h.01"/></symbol>
+  <symbol id="l-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="l-columns-2" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="l-rows-2" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/></symbol>
+  <symbol id="l-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="l-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="l-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+  <symbol id="l-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="l-usb" viewBox="0 0 24 24"><circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5"/><path d="m21 3-3 1 2 2Z"/><path d="M9.26 7.68 5 12l2 5"/><path d="m10 14 5 2 3.5-3.5"/><path d="m18 12 1-1 1 1-1 1Z"/></symbol>
+  <symbol id="l-file-pen-line" viewBox="0 0 24 24"><path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z"/><path d="M14.487 7.858A1 1 0 0 1 14 7V2"/><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516"/><path d="M8 18h1"/></symbol>
+  <symbol id="l-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/></symbol>
+  <symbol id="l-highlighter" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
+  <symbol id="l-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="l-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="l-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+  <symbol id="l-code-xml" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+  <symbol id="l-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+  <symbol id="l-file-up" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/></symbol>
+  <symbol id="l-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/></symbol>
+  <symbol id="l-folder-tree" viewBox="0 0 24 24"><path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="l-lock-keyhole" viewBox="0 0 24 24"><circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></symbol>
+  <symbol id="l-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="l-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="l-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="l-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></symbol>
+  <symbol id="l-file-code" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></symbol>
+  <symbol id="l-menu" viewBox="0 0 24 24"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></symbol>
+  <symbol id="l-cable" viewBox="0 0 24 24"><path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z"/><path d="M17 21v-2"/><path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10"/><path d="M21 21v-2"/><path d="M3 5V3"/><path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z"/><path d="M7 5V3"/></symbol>
+  <symbol id="b-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
 </svg>
 
 <header class="nav" id="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="#top" aria-label="PrzmTerm"><svg><use href="#logo"/></svg>PrzmTerm</a>
+    <a class="brand" href="#top" aria-label="PrzmTerm"><svg aria-hidden="true"><use href="#logo"/></svg>PrzmTerm</a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#features" data-i18n="nav.features">Features</a>
       <a href="#automation" data-i18n="nav.automation">Automation</a>
       <a href="#download" data-i18n="nav.download">Download</a>
       <a href="#releases" data-i18n="nav.releases">Releases</a>
-      <a href="wiki/index.html" data-i18n="nav.docs">Wiki</a>
+      <a href="wiki/">Wiki</a>
     </nav>
     <div class="nav-end">
       <div class="lang" role="group" aria-label="Language">
         <button type="button" data-lang="en" aria-pressed="true">EN</button>
         <button type="button" data-lang="pt" aria-pressed="false">PT</button>
       </div>
-      <a class="gh" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#i-gh"/></svg><span class="lbl">GitHub</span><span class="stars" id="stars"></span></a>
+      <a class="gh" href="https://github.com/rodrigoprazim/przmterm"><svg aria-hidden="true"><use href="#b-github"/></svg><span class="lbl">GitHub</span><span class="stars" id="stars"></span></a>
       <a class="btn btn-primary btn-sm" href="#download" data-i18n="nav.cta">Download</a>
     </div>
   </div>
 </header>
 
 <main id="top">
-<!-- ================= HERO ================= -->
 <div class="hero">
-  <div class="beam" aria-hidden="true"></div>
   <div class="wrap hero-copy">
-    <a class="release-pill" href="#releases"><span class="tag" data-ver>v1.0.0-rc.13</span><span class="txt" id="pillTxt">Release candidate for 1.0 is out</span></a>
-    <h1><span class="mark"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg></span> <span data-i18n="hero.h1">The terminal client for network and systems engineers</span><span class="cur" aria-hidden="true"></span></h1>
-    <p class="lede" data-i18n="hero.lede">SSH, Telnet and serial consoles in one native app, with a session tree that passes settings down, logging on every connection and automation built in. Written in Rust for macOS, Windows and Linux. No Electron, no web view.</p>
+    <h1><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="hero.h1">Every host, one terminal</span><span class="cur" aria-hidden="true"></span></h1>
+    <p class="lede" data-i18n="hero.lede">SSH, Telnet and serial in one native app for macOS, Windows and Linux. For servers, cloud VMs, home labs and network gear.</p>
     <div class="cta">
-      <a class="btn btn-primary" id="heroDl" href="#download"><svg id="heroIcon"><use href="#i-dl"/></svg><span id="heroDlTxt">Download</span></a>
-      <a class="btn btn-ghost" href="https://github.com/rodrigoprazim/przmterm"><svg><use href="#i-gh"/></svg><span data-i18n="hero.gh">View source on GitHub</span></a>
+      <a class="btn btn-primary" id="heroDl" href="#download"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span id="heroDlTxt">Download</span><span class="sz" id="heroDlSz"></span></a>
+      <a class="btn btn-ghost" href="wiki/"><svg class="i" aria-hidden="true"><use href="#l-book-open"/></svg><span data-i18n="hero.wiki">Read the wiki</span></a>
     </div>
-    <p class="fine" data-i18n="hero.fine">Free and open source under MIT or Apache 2.0. No telemetry. <a href="#download">All platforms and formats</a></p>
+    <p class="fine"><span data-i18n="hero.fine">Free and open source, written in Rust. No telemetry.</span> <a href="#releases"><span id="pillTxt">Latest</span>: <span data-ver>v1.0.0-rc.21</span></a></p>
   </div>
 
   <!-- The PrzmTerm window as it looks on macOS (drawn from a screenshot of the app; hosts and addresses are examples) -->
@@ -444,78 +435,71 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
     <div class="app" role="img" aria-label="The PrzmTerm window: session tree on the left, a tab connected over SSH, the button bar and the status bar with logging on.">
       <div class="w-title"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>root@srv-dns-01:~ — PrzmTerm</div>
       <div class="w-tool">
-        <svg><use href="#u-zap"/></svg>
+        <svg class="i"><use href="#l-zap"/></svg>
         <span class="qc">Quick connect: host or user@host:port, then Enter</span>
-        <svg><use href="#u-help"/></svg><svg><use href="#u-down"/></svg>
+        <svg class="i"><use href="#l-circle-help"/></svg><svg class="i"><use href="#l-chevron-down"/></svg>
         <span class="sep"></span>
-        <svg><use href="#u-folder"/></svg>
+        <svg class="i"><use href="#l-folder"/></svg>
         <span class="sep"></span>
-        <svg><use href="#u-cols"/></svg><svg><use href="#u-rows"/></svg><svg><use href="#u-more"/></svg>
+        <svg class="i"><use href="#l-columns-2"/></svg><svg class="i"><use href="#l-rows-2"/></svg><svg class="i"><use href="#l-ellipsis"/></svg>
       </div>
       <div class="w-body">
         <aside class="w-side">
-          <div class="w-side-h"><b>Sessions</b><svg><use href="#u-reload"/></svg><svg><use href="#u-lock"/></svg><svg><use href="#u-gear"/></svg><svg><use href="#u-plus"/></svg></div>
-          <div class="w-search"><svg><use href="#u-search"/></svg><span>Name, host or IP</span></div>
+          <div class="w-side-h"><b>Sessions</b><svg class="i"><use href="#l-refresh-cw"/></svg><svg class="i"><use href="#l-lock"/></svg><svg class="i"><use href="#l-settings"/></svg><svg class="i"><use href="#l-plus"/></svg></div>
+          <div class="w-search"><svg class="i"><use href="#l-search"/></svg><span>Name, host or IP</span></div>
           <ul class="w-tree">
-            <li><span class="c">▶</span><svg class="fold"><use href="#u-folder"/></svg>Customers</li>
-            <li><span class="c">▶</span><svg class="fold"><use href="#u-folder"/></svg>Core</li>
-            <li><span class="c">▼</span><svg class="fold"><use href="#u-folder"/></svg>Datacenter</li>
-            <li class="i1 sel"><svg class="sess"><use href="#u-sterm"/></svg>srv-dns-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>srv-dns-02</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>pve-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>pve-02</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>gitlab-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>grafana-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>monitoring-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>backup-01</li>
-            <li><span class="c">▼</span><svg class="fold"><use href="#u-folder"/></svg>Network</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>core-sw-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>olt-01</li>
-            <li class="i1"><svg class="sess"><use href="#u-sterm"/></svg>bng-01</li>
-            <li class="i0s"><svg class="sess"><use href="#u-sterm"/></svg>jump-host</li>
-            <li class="i0s"><svg class="sess"><use href="#u-monitor"/></svg>router-lab</li>
-            <li class="i0s"><svg class="sess"><use href="#u-usb"/></svg>console-ttyUSB0</li>
-            <li class="i0s"><svg class="sess"><use href="#u-sterm"/></svg>10.0.0.5</li>
+            <li><svg class="i c"><use href="#l-chevron-right"/></svg><svg class="i fold"><use href="#l-folder"/></svg>Customers</li>
+            <li><svg class="i c"><use href="#l-chevron-right"/></svg><svg class="i fold"><use href="#l-folder"/></svg>Core</li>
+            <li><svg class="i c"><use href="#l-chevron-down"/></svg><svg class="i fold"><use href="#l-folder"/></svg>Datacenter</li>
+            <li class="i1 sel"><svg class="i sess"><use href="#l-square-terminal"/></svg>srv-dns-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>srv-dns-02</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>pve-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>pve-02</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>gitlab-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>grafana-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>monitoring-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>backup-01</li>
+            <li><svg class="i c"><use href="#l-chevron-down"/></svg><svg class="i fold"><use href="#l-folder"/></svg>Network</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>core-sw-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>olt-01</li>
+            <li class="i1"><svg class="i sess"><use href="#l-square-terminal"/></svg>bng-01</li>
+            <li class="i0s"><svg class="i sess"><use href="#l-square-terminal"/></svg>jump-host</li>
+            <li class="i0s"><svg class="i sess"><use href="#l-monitor"/></svg>router-lab</li>
+            <li class="i0s"><svg class="i sess"><use href="#l-usb"/></svg>console-ttyUSB0</li>
+            <li class="i0s"><svg class="i sess"><use href="#l-square-terminal"/></svg>10.0.0.5</li>
           </ul>
         </aside>
         <div class="w-main">
           <div class="w-tabs">
-            <div class="w-tab"><svg class="ok"><use href="#u-link"/></svg><span class="nm">root@srv-dns-01</span><svg class="lg"><use href="#u-fpen"/></svg><span class="x">✕</span></div>
-            <span class="plus"><svg><use href="#u-plus"/></svg></span>
+            <div class="w-tab"><svg class="i ok"><use href="#l-link"/></svg><span class="nm">root@srv-dns-01</span><svg class="i lg"><use href="#l-file-pen-line"/></svg><svg class="i x"><use href="#l-x"/></svg></div>
+            <span class="plus"><svg class="i"><use href="#l-plus"/></svg></span>
           </div>
           <div class="term" id="term" aria-hidden="true"></div>
           <div class="w-btns" aria-hidden="true">
-            <span class="grp">Default <svg width="10" height="10"><use href="#u-down"/></svg></span><span class="more">⋯</span>
+            <span class="grp">Default <svg class="i"><use href="#l-chevron-down"/></svg></span><span class="more"><svg class="i"><use href="#l-ellipsis"/></svg></span>
             <span class="b1">List LVM</span><span class="b2">Linux Health</span><span class="b3">Ping watch</span><span class="b4">Password</span><span class="b5">Username</span>
-            <span class="plus">+</span>
+            <span class="plus"><svg class="i"><use href="#l-plus"/></svg></span>
           </div>
         </div>
       </div>
       <div class="w-status">
-        <svg class="ok"><use href="#u-link"/></svg><span class="m">192.0.2.10:22</span><span class="proto">SSH</span><span class="dim hide-s">132×38</span>
+        <svg class="i ok"><use href="#l-link"/></svg><span class="m">192.0.2.10:22</span><span class="proto">SSH</span><span class="dim hide-s">132×38</span>
         <span class="right">
-          <span class="sc c-btn hide-s"><svg width="12" height="12"><use href="#u-pbottom"/></svg>Buttons</span>
-          <svg class="hide-s"><use href="#u-search"/></svg>
-          <span class="sc c-hl hide-s"><svg width="12" height="12"><use href="#u-hl"/></svg>Highlights</span>
-          <span class="sc c-log"><svg width="12" height="12"><use href="#u-fpen"/></svg>srv-dns-01_20261201-002214.log</span>
+          <span class="sc c-btn hide-s"><svg class="i"><use href="#l-panel-bottom"/></svg>Buttons</span>
+          <svg class="i hide-s"><use href="#l-search"/></svg>
+          <span class="sc c-hl hide-s"><svg class="i"><use href="#l-highlighter"/></svg>Highlights</span>
+          <span class="sc c-log"><svg class="i"><use href="#l-file-pen-line"/></svg>srv-dns-01_20261201-002214.log</span>
         </span>
       </div>
     </div>
   </div>
-
-  <div class="strip">
-    <ul aria-label="Protocols and tools">
-      <li>SSH</li><li>Telnet</li><li>Serial</li><li>SFTP</li><li>SCP</li><li>Zmodem</li><li>Rhai</li><li>MCP</li><li>przm CLI</li>
-    </ul>
-  </div>
 </div>
 
-<!-- ================= FEATURES ================= -->
 <section id="features">
   <div class="wrap">
     <div class="sec-head">
-      <h2 data-i18n="feat.h2">Built for the gear you actually log into</h2>
-      <p data-i18n="feat.p">Switches, OLTs, routers and Linux boxes, through SSH, Telnet or a console cable. Pick a page to see what PrzmTerm does there.</p>
+      <h2 data-i18n="feat.h2">From a Raspberry Pi to a core router</h2>
+      <p data-i18n="feat.p">Linux servers, cloud VMs, home labs and network gear, over SSH, Telnet or a console cable. Pick a page to see what PrzmTerm does there.</p>
     </div>
     <div class="settings">
       <div class="pages" role="tablist" id="pages" aria-label="Features"></div>
@@ -524,16 +508,15 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
   </div>
 </section>
 
-<!-- ================= AUTOMATION ================= -->
 <section id="automation">
   <div class="wrap auto">
     <div class="auto-copy">
       <h2 data-i18n="auto.h2">Everything is a command</h2>
       <p data-i18n="auto.p">The window, the <code>przm</code> command line, scripts and the MCP server all go through the same command bus. Whatever you click, you can also script.</p>
       <ul class="ways">
-        <li><svg><use href="#i-term"/></svg><div><b data-i18n="auto.w1t">przm on the shell</b><span data-i18n="auto.w1">Run commands on a saved session from a terminal or a cron job, and manage sessions without opening the app.</span></div></li>
-        <li><svg><use href="#i-script"/></svg><div><b data-i18n="auto.w2t">Rhai scripts</b><span data-i18n="auto.w2">Type, wait for a prompt, read the answer and react. Put a script on a button, a shortcut or a session's logon.</span></div></li>
-        <li><svg><use href="#i-bot"/></svg><div><b data-i18n="auto.w3t">AI assistants through MCP</b><span data-i18n="auto.w3">Claude Desktop or Claude Code can open the sessions you allow, read the screen and send commands. Destructive commands are blocked by default.</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#l-terminal"/></svg><div><b data-i18n="auto.w1t">przm on the shell</b><span data-i18n="auto.w1">Run commands on a saved session from a terminal or a cron job, and manage sessions without opening the app.</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#l-file-code"/></svg><div><b data-i18n="auto.w2t">Rhai scripts</b><span data-i18n="auto.w2">Type, wait for a prompt, read the answer and react. The script manager checks a script as you type and tests it without a device.</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#l-bot"/></svg><div><b data-i18n="auto.w3t">AI assistants through MCP</b><span data-i18n="auto.w3">Claude Desktop or Claude Code can open the sessions you allow, read the screen and send commands. Destructive commands are blocked by default.</span></div></li>
       </ul>
     </div>
     <div class="code">
@@ -541,7 +524,7 @@ footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--text-3);
         <button role="tab" aria-selected="true" data-code="cli">przm</button>
         <button role="tab" aria-selected="false" data-code="rhai">show-version.rhai</button>
         <button role="tab" aria-selected="false" data-code="mcp">MCP</button>
-        <button class="copy" id="copyBtn" type="button" data-i18n="auto.copy">Copy</button>
+        <button class="copy" id="copyBtn" type="button"><svg class="i" aria-hidden="true"><use href="#l-copy"/></svg><span id="copyTxt">Copy</span></button>
       </div>
 <pre id="code-cli"><span class="c"># Run commands on a saved session and print the output</span>
 <span class="pr">$ </span><span class="f">przm run</span> core-sw-01 -c <span class="s">'show clock'</span> -c <span class="s">'show version'</span>
@@ -572,29 +555,38 @@ session.<span class="f">wait_for</span>(<span class="s">"show version"</span>, <
 
 <span class="c"># Tools: list_sessions, open_session, send, read_screen,</span>
 <span class="c">#        run_script, close_session</span></pre>
-      <div class="code-note" id="codeNote" data-i18n="auto.note.cli">Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.</div>
+      <div class="code-note" id="codeNote">Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.</div>
     </div>
   </div>
 </section>
 
-<!-- ================= DOWNLOAD ================= -->
 <section id="download">
   <div class="wrap">
     <div class="sec-head">
       <h2 data-i18n="dl.h2">Download PrzmTerm</h2>
-      <p><span data-i18n="dl.p">One binary per platform, built from this repository by GitHub Actions. Latest release:</span> <a href="https://github.com/rodrigoprazim/przmterm/releases" id="dlVer" data-ver>v1.0.0-rc.13</a><span id="dlDate"></span>.</p>
+      <p data-i18n="dl.p">One package per system, built from the repository by GitHub Actions and checked against signed checksums.</p>
     </div>
-    <div class="dl" id="dl"></div>
-    <div class="verify">
-      <div class="box">
+    <div class="dl-top">
+      <div class="ossel" role="tablist" aria-label="System" id="ossel">
+        <button role="tab" data-os="mac" aria-selected="true">macOS</button>
+        <button role="tab" data-os="win" aria-selected="false">Windows</button>
+        <button role="tab" data-os="linux" aria-selected="false">Linux</button>
+      </div>
+      <div class="dl-meta"><a id="dlVer" data-ver href="https://github.com/rodrigoprazim/przmterm/releases">v1.0.0-rc.21</a><span id="dlDate"></span><a href="https://github.com/rodrigoprazim/przmterm/releases" data-i18n="dl.all">All releases</a></div>
+    </div>
+    <div class="dl-panel" role="tabpanel" id="dlPanel"></div>
+
+    <div class="dl-more">
+      <div>
         <h3 data-i18n="dl.verify">Verify the download</h3>
-        <p data-i18n="dl.verifyP"><code>SHA256SUMS.txt</code> lists every file's checksum and is signed with the <a href="https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc">release key</a>. Its fingerprint:</p>
+        <p data-i18n="dl.verifyP"><code>SHA256SUMS.txt</code> lists every file's checksum and is signed with the <a href="https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc">release key</a>, valid until 2031-11-07. Its fingerprint:</p>
         <span class="fp">7DD0 DEC1 0FB0 F51E E1AD 6455 96A1 88FD 92F2 8ECF</span>
-<pre>gpg --import release-key.asc
+<pre>curl -LO https://raw.githubusercontent.com/rodrigoprazim/przmterm/main/docs/release-key.asc
+gpg --import release-key.asc
 gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
 sha256sum --check --ignore-missing SHA256SUMS.txt</pre>
       </div>
-      <div class="box">
+      <div>
         <h3 data-i18n="dl.build">Build from source</h3>
         <p data-i18n="dl.buildP">Needs Rust 1.95 or newer. The desktop app is <code>przmterm</code>, the command line is <code>przm</code>.</p>
 <pre>git clone https://github.com/rodrigoprazim/przmterm
@@ -606,7 +598,6 @@ cargo run --release -p przmterm-cli -- --help</pre>
   </div>
 </section>
 
-<!-- ================= RELEASES ================= -->
 <section id="releases">
   <div class="wrap">
     <div class="sec-head">
@@ -616,10 +607,10 @@ cargo run --release -p przmterm-cli -- --help</pre>
     <div class="rel">
       <ol class="track" id="track"></ol>
       <div class="notes">
-        <div class="notes-h"><h3 id="relName">v1.0.0-rc.13</h3><span class="badge" id="relBadge" data-i18n="rel.rc">Release candidate</span><span class="when" id="relWhen">2026-11-30</span></div>
+        <div class="notes-h"><h3 id="relName" data-ver>v1.0.0-rc.21</h3><span class="badge" id="relBadge">Release candidate</span><span class="when" id="relWhen"></span></div>
         <div class="notes-b" id="relBody"></div>
         <div class="notes-f">
-          <button class="btn btn-ghost btn-sm" id="relMore" type="button" data-i18n="rel.more">Show all notes</button>
+          <button class="btn btn-ghost btn-sm" id="relMore" type="button">Show all notes</button>
           <a class="btn btn-ghost btn-sm" id="relLink" href="https://github.com/rodrigoprazim/przmterm/releases" data-i18n="rel.gh">Release on GitHub</a>
           <a class="btn btn-ghost btn-sm" href="https://github.com/rodrigoprazim/przmterm/blob/main/CHANGELOG.md" data-i18n="rel.cl">Full changelog</a>
         </div>
@@ -628,14 +619,13 @@ cargo run --release -p przmterm-cli -- --help</pre>
   </div>
 </section>
 
-<!-- ================= CLOSING ================= -->
 <section class="closing">
   <div class="wrap">
     <svg class="icon" aria-hidden="true"><use href="#logo"/></svg>
     <h2 data-i18n="end.h2">Bring your SecureCRT sessions along</h2>
     <p data-i18n="end.p">The import wizard reads your SecureCRT sessions, so you can switch without retyping a single host.</p>
     <div class="cta">
-      <a class="btn btn-primary" href="#download"><svg><use href="#i-dl"/></svg><span data-i18n="end.cta">Download PrzmTerm</span></a>
+      <a class="btn btn-primary" href="#download"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span data-i18n="end.cta">Download PrzmTerm</span></a>
       <a class="btn btn-ghost" href="wiki/guide.html#moving-from-securecrt" data-i18n="end.guide">Read the migration guide</a>
     </div>
   </div>
@@ -645,12 +635,12 @@ cargo run --release -p przmterm-cli -- --help</pre>
 <footer>
   <div class="wrap foot">
     <div>
-      <a class="brand" href="#top"><svg width="24" height="24"><use href="#logo"/></svg>PrzmTerm</a>
+      <a class="brand" href="#top"><svg aria-hidden="true"><use href="#logo"/></svg>PrzmTerm</a>
       <p data-i18n="foot.p">A clean-room project by Rodrigo Prazim. Licensed under MIT or Apache 2.0, at your option. PrzmTerm connects only to the hosts you open and asks GitHub about new releases; nothing else leaves your computer.</p>
     </div>
     <nav aria-label="Footer">
-      <div><b data-i18n="foot.docs">Wiki</b>
-        <a href="wiki/index.html" data-i18n="foot.start">Getting started</a>
+      <div><b>Wiki</b>
+        <a href="wiki/" data-i18n="foot.start">Getting started</a>
         <a href="wiki/guide.html" data-i18n="foot.guide">User guide</a>
         <a href="wiki/config.html" data-i18n="foot.config">Configuration</a>
         <a href="wiki/scripting.html" data-i18n="foot.script">Scripting</a>
@@ -673,126 +663,132 @@ const GH = "https://github.com/" + REPO;
 
 /* ---------------- strings ---------------- */
 const PT = {
-  "nav.features":"Recursos","nav.automation":"Automação","nav.download":"Download","nav.releases":"Versões","nav.docs":"Wiki","nav.cta":"Baixar",
-  "hero.pill":"Release candidate da 1.0 disponível",
-  "hero.h1":"O cliente de terminal para engenheiros de redes e sistemas",
-  "hero.lede":"Consoles SSH, Telnet e serial num só app nativo, com uma árvore de sessões que herda configurações, log em toda conexão e automação embutida. Escrito em Rust para macOS, Windows e Linux. Sem Electron, sem web view.",
-  "hero.gh":"Ver o código no GitHub",
-  "hero.fine":"Livre e de código aberto, sob MIT ou Apache 2.0. Sem telemetria. <a href=\"#download\">Todas as plataformas e formatos</a>",
-  "feat.h2":"Feito para os equipamentos que você acessa de verdade",
-  "feat.p":"Switches, OLTs, roteadores e servidores Linux, por SSH, Telnet ou cabo console. Escolha uma página para ver o que o PrzmTerm faz ali.",
+  "nav.features":"Recursos","nav.automation":"Automação","nav.download":"Download","nav.releases":"Versões","nav.cta":"Baixar",
+  "hero.h1":"Todos os hosts, um terminal",
+  "hero.lede":"SSH, Telnet e serial num só app nativo para macOS, Windows e Linux. Para servidores, VMs na nuvem, home labs e equipamentos de rede.",
+  "hero.wiki":"Ler o wiki",
+  "hero.fine":"Livre e de código aberto, escrito em Rust. Sem telemetria.",
+  "feat.h2":"Do Raspberry Pi ao roteador de core",
+  "feat.p":"Servidores Linux, VMs na nuvem, home labs e equipamentos de rede, por SSH, Telnet ou cabo console. Escolha uma página para ver o que o PrzmTerm faz ali.",
   "auto.h2":"Tudo é um comando",
   "auto.p":"A janela, a linha de comando <code>przm</code>, os scripts e o servidor MCP passam pelo mesmo barramento de comandos. O que você clica, você também consegue automatizar.",
   "auto.w1t":"przm no shell","auto.w1":"Rode comandos numa sessão salva a partir de um terminal ou de um cron, e gerencie sessões sem abrir o app.",
-  "auto.w2t":"Scripts Rhai","auto.w2":"Digite, espere o prompt, leia a resposta e reaja. Coloque um script num botão, num atalho ou no logon de uma sessão.",
+  "auto.w2t":"Scripts Rhai","auto.w2":"Digite, espere o prompt, leia a resposta e reaja. O gerenciador de scripts confere o script enquanto você digita e o testa sem equipamento.",
   "auto.w3t":"Assistentes de IA via MCP","auto.w3":"O Claude Desktop ou o Claude Code podem abrir as sessões que você liberar, ler a tela e enviar comandos. Comandos destrutivos vêm bloqueados por padrão.",
-  "auto.copy":"Copiar",
   "dl.h2":"Baixe o PrzmTerm",
-  "dl.p":"Um binário por plataforma, gerado a partir deste repositório pelo GitHub Actions. Versão mais recente:",
+  "dl.p":"Um pacote por sistema, gerado a partir do repositório pelo GitHub Actions e conferido com checksums assinados.",
+  "dl.all":"Todas as versões",
   "dl.verify":"Confira o download",
-  "dl.verifyP":"O <code>SHA256SUMS.txt</code> traz o checksum de cada arquivo e é assinado com a <a href=\"https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc\">chave de release</a>. Impressão digital:",
+  "dl.verifyP":"O <code>SHA256SUMS.txt</code> traz o checksum de cada arquivo e é assinado com a <a href=\"https://github.com/rodrigoprazim/przmterm/blob/main/docs/release-key.asc\">chave de release</a>, válida até 2031-11-07. Impressão digital:",
   "dl.build":"Compile a partir do código",
   "dl.buildP":"Requer Rust 1.95 ou mais novo. O app desktop é o <code>przmterm</code> e a linha de comando é o <code>przm</code>.",
   "rel.h2":"Da 0.1 à 1.0, em aberto",
   "rel.p":"Cada versão tem um tema e sai quando está pronta, não numa data. A 1.0.0 está sendo preparada em release candidates, e o formato das configurações já tem compatibilidade garantida em toda a 1.x.",
-  "rel.rc":"Release candidate","rel.more":"Ver todas as notas","rel.gh":"Release no GitHub","rel.cl":"Changelog completo",
+  "rel.gh":"Release no GitHub","rel.cl":"Changelog completo",
   "end.h2":"Traga suas sessões do SecureCRT",
   "end.p":"O assistente de importação lê as suas sessões do SecureCRT, então você troca de cliente sem redigitar nenhum host.",
   "end.cta":"Baixar o PrzmTerm","end.guide":"Ler o guia de migração",
   "foot.p":"Um projeto clean-room de Rodrigo Prazim. Licenciado sob MIT ou Apache 2.0, à sua escolha. O PrzmTerm só se conecta aos hosts que você abre e consulta o GitHub sobre novas versões; nada mais sai do seu computador.",
-  "foot.docs":"Wiki","foot.start":"Primeiros passos","foot.guide":"Guia do usuário","foot.config":"Configuração","foot.script":"Scripts",
+  "foot.start":"Primeiros passos","foot.guide":"Guia do usuário","foot.config":"Configuração","foot.script":"Scripts",
   "foot.proj":"Projeto","foot.rel":"Versões","foot.road":"Roadmap","foot.issues":"Relatar um problema","foot.contrib":"Contribuir"
 };
 const S = {
-  en:{dlFor:"Download for ",dl:"Download",other:"Other platforms",      rel:"Release",rc:"Release candidate",stable:"Stable",showAll:"Show all notes",showLess:"Show less",copied:"Copied",copy:"Copy",
-      next:"Next", noteCli:"Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.",
-      noteRhai:"Help › Script Guide teaches scripting inside the app, with ready examples you can edit and save.",
-      noteMcp:"Each session's AI access is none (default), read or full. Lines on the Blocked list are refused even with full access."},
-  pt:{dlFor:"Baixar para ",dl:"Baixar",other:"Outras plataformas",      rel:"Versão",rc:"Release candidate",stable:"Estável",showAll:"Ver todas as notas",showLess:"Ver menos",copied:"Copiado",copy:"Copiar",
-      next:"Próxima", noteCli:"Código de saída 0 quando todos os comandos rodaram, 1 quando o login falhou, 2 quando um prompt não voltou.",
-      noteRhai:"Ajuda › Guia de Scripts ensina a programar dentro do app, com exemplos prontos para editar e salvar.",
-      noteMcp:"O acesso de IA de cada sessão é nenhum (padrão), leitura ou total. Linhas da lista de bloqueio são recusadas mesmo com acesso total."}
+  en:{dlFor:"Download for ",dl:"Download",rc:"Release candidate",stable:"Stable",showAll:"Show all notes",showLess:"Show less",copied:"Copied",copy:"Copy",
+      next:"Next",published:"Published ",pillRc:"Latest release candidate",pillNew:"Latest release",firstRun:"Install and first launch",
+      noteCli:"Exit code 0 when every command ran, 1 when login failed, 2 when a prompt did not come back.",
+      noteRhai:"Help › Script Guide teaches scripting inside the app, with examples that open in the script editor.",
+      noteMcp:"Each session's AI access is none (default), read or full. Lines on the Blocked list are refused even with full access.",
+      upd:"After this, Help › Check for Updates installs new releases in place, after checking them against the signed checksums.",
+      rcs:n=>n+" candidates"},
+  pt:{dlFor:"Baixar para ",dl:"Baixar",rc:"Release candidate",stable:"Estável",showAll:"Ver todas as notas",showLess:"Ver menos",copied:"Copiado",copy:"Copiar",
+      next:"Próxima",published:"Publicada em ",pillRc:"Release candidate mais recente",pillNew:"Versão mais recente",firstRun:"Instalação e primeira abertura",
+      noteCli:"Código de saída 0 quando todos os comandos rodaram, 1 quando o login falhou, 2 quando um prompt não voltou.",
+      noteRhai:"Help › Script Guide ensina a programar dentro do app, com exemplos que abrem no editor de scripts.",
+      noteMcp:"O acesso de IA de cada sessão é nenhum (padrão), leitura ou total. Linhas da lista de bloqueio são recusadas mesmo com acesso total.",
+      upd:"Depois disso, Help › Check for Updates instala as novas versões no lugar, depois de conferi-las com os checksums assinados.",
+      rcs:n=>n+" candidatas"}
 };
 
-/* ---------------- features (the settings window) ---------------- */
+/* ---------------- features ---------------- */
 const tg = on => ({t:"tg",on}), seg = (o,s) => ({t:"seg",o,s}), chip = (v,c) => ({t:"chip",v,c});
 const FEATURES = [
- {icon:"i-plug", en:["Connecting","Every console your network has","SSH, Telnet and serial in the same window. Old equipment gets the legacy SSH algorithms it needs, per session, without weakening every other connection."],
-  pt:["Conexões","Todo console que a sua rede tem","SSH, Telnet e serial na mesma janela. Equipamento antigo recebe os algoritmos SSH legados de que precisa, por sessão, sem enfraquecer as outras conexões."],
+ {icon:"l-plug", en:["Connecting","Every way in: SSH, Telnet and serial","SSH, Telnet and serial in the same window. Old equipment gets the legacy SSH algorithms it needs, per session, without weakening every other connection."],
+  pt:["Conexões","Todo jeito de entrar: SSH, Telnet e serial","SSH, Telnet e serial na mesma janela. Equipamento antigo recebe os algoritmos SSH legados de que precisa, por sessão, sem enfraquecer as outras conexões."],
   rows:[
    [["Protocol","Per session or from Quick connect"],["Protocolo","Por sessão ou pelo Quick connect"],seg(["SSH","Telnet","Serial"],0)],
    [["Legacy SSH algorithms","Only for the sessions that need them"],["Algoritmos SSH legados","Só nas sessões que precisam"],tg(true)],
    [["Serial port","With BREAK, for console cables"],["Porta serial","Com BREAK, para cabos console"],chip("/dev/ttyUSB0  115200 8N1")],
    [["Jump host and tunnels","Reach hosts behind a bastion; X11 forwarding too"],["Jump host e túneis","Alcance hosts atrás de um bastion; X11 também"],chip("-J bastion-01")],
    [["Keepalive and reconnect","Tabs show reconnecting while they wait"],["Keepalive e reconexão","A aba mostra reconectando enquanto espera"],tg(true)]
-  ], link:["Connecting in the guide","Conexões no guia","#connecting"]},
- {icon:"i-folder", en:["Sessions","Folders that pass their settings down","Set the user name, keyword set and logging once on a folder and every session inside inherits them. Each session is a plain TOML file you can keep in Git or sync between computers."],
+  ], link:["Connecting, in the guide","Conexões, no guia","#connecting"]},
+ {icon:"l-folder-tree", en:["Sessions","Folders that pass their settings down","Set the user name, keyword set and logging once on a folder and every session inside inherits them. Each session is a plain TOML file you can keep in Git or sync between computers."],
   pt:["Sessões","Pastas que passam as configurações adiante","Defina usuário, conjunto de palavras-chave e log uma vez na pasta, e toda sessão dentro dela herda. Cada sessão é um arquivo TOML simples que você pode versionar no Git ou sincronizar entre computadores."],
   rows:[
-   [["Inherit from","Anything not set here comes from the folder"],["Herdar de","O que não for definido aqui vem da pasta"],chip("Data Center/Network")],
+   [["Inherit from","Anything not set here comes from the folder"],["Herdar de","O que não for definido aqui vem da pasta"],chip("Datacenter/Network")],
    [["Settings file","Plain text, no passwords inside"],["Arquivo de configuração","Texto puro, sem senhas dentro"],chip("sessions/core-sw-01.toml")],
+   [["Colour","For the session's icon, as for folders and scripts"],["Cor","Para o ícone da sessão, como nas pastas e scripts"],chip("Sky","sky")],
    [["Import from SecureCRT","Bring your session tree along"],["Importar do SecureCRT","Traga sua árvore de sessões junto"],chip("Import wizard")],
-   [["Back up everything","Sessions, buttons, host keys and the vault, in one file"],["Backup de tudo","Sessões, botões, chaves de host e o cofre, num só arquivo"],chip("settings.przm")],
-   [["Quick connect history","Reopen what you typed recently"],["Histórico do Quick connect","Reabra o que você digitou recentemente"],chip("last 20")]
-  ], link:["Sessions and folders in the guide","Sessões e pastas no guia","#sessions-and-folders"]},
- {icon:"i-split", en:["Terminal","Tabs, splits and typing to every pane","Split a tab into a grid, side by side or stacked, and type to all panes at once when the same change goes to several devices. The grid is drawn on the GPU by its own wgpu renderer."],
+   [["Back up and restore","Pick the parts: sessions, buttons, scripts, vault…"],["Backup e restauração","Escolha as partes: sessões, botões, scripts, cofre…"],chip("settings.przm")]
+  ], link:["Sessions and folders, in the guide","Sessões e pastas, no guia","#sessions-and-folders"]},
+ {icon:"l-columns-2", en:["Terminal","Tabs, splits and typing to every pane","Split a tab into a grid, side by side or stacked, and type to all panes at once when the same change goes to several devices. The grid is drawn on the GPU by its own wgpu renderer."],
   pt:["Terminal","Abas, divisões e digitação em todos os painéis","Divida uma aba em grade, lado a lado ou empilhada, e digite em todos os painéis ao mesmo tempo quando a mesma mudança vai para vários equipamentos. A grade é desenhada na GPU pelo próprio renderizador wgpu."],
   rows:[
    [["Split tab","Ctrl+Shift+G / D / E"],["Dividir aba","Ctrl+Shift+G / D / E"],seg(["Grid","Side by side","Stacked"],1)],
    [["Type to every pane","Marked on the tab while it is on"],["Digitar em todos os painéis","Marcado na aba enquanto ligado"],tg(false)],
    [["Keyword highlighting","Colour words and lines as they arrive"],["Destaque de palavras-chave","Cores em palavras e linhas assim que chegam"],chip("err-disabled","bad")],
-   [["Buttons and shortcuts","One click types a command or runs a script"],["Botões e atalhos","Um clique digita um comando ou roda um script"],chip("show run")],
-   [["Triggers","Answer prompts such as --More-- for you"],["Gatilhos","Respondem prompts como --More-- por você"],chip("--More--")]
-  ], link:["Tabs, splits and windows in the guide","Abas, divisões e janelas no guia","#tabs-splits-and-windows"]},
- {icon:"i-file", en:["Files","Move files without leaving the session","An SFTP browser next to the terminal, SCP (also as root) and Xmodem, Ymodem and Zmodem for devices that only have a console."],
-  pt:["Arquivos","Transfira arquivos sem sair da sessão","Um navegador SFTP ao lado do terminal, SCP (inclusive como root) e Xmodem, Ymodem e Zmodem para equipamentos que só têm console."],
+   [["Button bar","One click types a command or runs a script"],["Barra de botões","Um clique digita um comando ou roda um script"],chip("show run")],
+   [["See-through window","macOS and Linux: the desktop shows through"],["Janela translúcida","macOS e Linux: a área de trabalho aparece por trás"],tg(true)]
+  ], link:["Tabs, splits and windows, in the guide","Abas, divisões e janelas, no guia","#tabs-splits-and-windows"]},
+ {icon:"l-file-up", en:["Files","Move files without leaving the session","A file browser next to the terminal for SFTP and SCP (also as root), and Xmodem, Ymodem and Zmodem for devices that only have a console."],
+  pt:["Arquivos","Transfira arquivos sem sair da sessão","Um navegador de arquivos ao lado do terminal, para SFTP e SCP (inclusive como root), e Xmodem, Ymodem e Zmodem para equipamentos que só têm console."],
   rows:[
-   [["SFTP","Browse, upload and download on the same login"],["SFTP","Navegue, envie e baixe no mesmo login"],tg(true)],
+   [["File browser","Browse, upload and download on the same login"],["Navegador de arquivos","Navegue, envie e baixe no mesmo login"],seg(["SFTP","SCP"],0)],
    [["SCP as root","For hosts where you sudo after logging in"],["SCP como root","Para hosts onde você usa sudo depois de logar"],tg(true)],
    [["Serial transfers","Over the console line"],["Transferências seriais","Pela linha de console"],seg(["Xmodem","Ymodem","Zmodem"],2)]
-  ], link:["Files in the guide","Arquivos no guia","#files-sftp-scp-zmodem"]},
- {icon:"i-log", en:["Logging","Every connection logged, every line stamped","Logging is on by default. Each line can start with the time it arrived, local or UTC, in the format you pick. Logs are written on their own thread, so a slow network disk never holds up the window."],
+  ], link:["Files, in the guide","Arquivos, no guia","#files-sftp-scp-zmodem"]},
+ {icon:"l-scroll-text", en:["Logging","Every connection logged, every line stamped","Logging is on by default. Each line can start with the time it arrived, local or UTC, in the format you pick. Logs are written on their own thread, so a slow network disk never holds up the window."],
   pt:["Logs","Toda conexão registrada, toda linha com horário","O log vem ligado por padrão. Cada linha pode começar com o horário em que chegou, local ou UTC, no formato que você escolher. Os logs são gravados numa thread própria, então um disco de rede lento nunca trava a janela."],
   rows:[
    [["Log to file","Per session, per folder or globally"],["Gravar em arquivo","Por sessão, por pasta ou global"],tg(true)],
-   [["Timestamp each line","Date and time, milliseconds, ISO 8601 or strftime"],["Horário em cada linha","Data e hora, milissegundos, ISO 8601 ou strftime"],chip("[2026-11-30 17:49:03]")],
+   [["Timestamp each line","Date and time, milliseconds, ISO 8601 or strftime"],["Horário em cada linha","Data e hora, milissegundos, ISO 8601 ou strftime"],chip("[2026-12-09 02:22:14]")],
    [["Time zone","For the stamps and the file name"],["Fuso horário","Para os carimbos e o nome do arquivo"],seg(["Local","UTC"],0)],
-   [["File name","From a list or your own pattern"],["Nome do arquivo","De uma lista ou um padrão seu"],chip("core-sw-01_2026-12-01_00-22.log","teal")]
-  ], link:["Logging in the guide","Logs no guia","#logging"]},
- {icon:"i-term", en:["Automation","Script it, schedule it, or hand it to an assistant","Rhai scripts drive a session, przm runs commands from a shell or cron, and an MCP server lets an AI assistant work only on the sessions you allow."],
+   [["File name","From a list or your own pattern"],["Nome do arquivo","De uma lista ou um padrão seu"],chip("srv-dns-01-20261209-022214.log","teal")]
+  ], link:["Logging, in the guide","Logs, no guia","#logging"]},
+ {icon:"l-code-xml", en:["Automation","Script it, schedule it, or hand it to an assistant","Rhai scripts drive a session, przm runs commands from a shell or cron, and an MCP server lets an AI assistant work only on the sessions you allow."],
   pt:["Automação","Automatize, agende ou passe para um assistente","Scripts Rhai conduzem uma sessão, o przm roda comandos a partir do shell ou do cron, e um servidor MCP deixa um assistente de IA trabalhar só nas sessões que você liberar."],
   rows:[
+   [["Script manager","Folders and colours; checks as you type"],["Gerenciador de scripts","Pastas e cores; confere enquanto você digita"],chip("Test without a device")],
    [["Logon script","Runs each time the session connects"],["Script de logon","Roda toda vez que a sessão conecta"],chip("logon-generic.rhai")],
    [["AI access","What an assistant may do with this session"],["Acesso de IA","O que um assistente pode fazer nesta sessão"],seg(["None","Read","Full"],1)],
    [["Blocked commands","Refused even with full access"],["Comandos bloqueados","Recusados mesmo com acesso total"],chip("reload, write erase, rm -r","bad")]
   ], link:["See the examples below","Veja os exemplos abaixo","@automation"]},
- {icon:"i-lock", en:["Security","Passwords stay out of your files","Passwords go to the system keychain or to an encrypted vault with a master password, never to the settings files. Buttons that type a password can require the exact prompt they answer."],
+ {icon:"l-lock-keyhole", en:["Security","Passwords stay out of your files","Passwords go to the system keychain or to an encrypted vault with a master password, never to the settings files. Buttons that type a password can require the exact prompt they answer."],
   pt:["Segurança","Senhas ficam fora dos seus arquivos","As senhas vão para o chaveiro do sistema ou para um cofre criptografado com senha mestra, nunca para os arquivos de configuração. Botões que digitam senha podem exigir o prompt exato que respondem."],
   rows:[
    [["Store passwords in","Per session or per vault entry"],["Guardar senhas em","Por sessão ou por entrada do cofre"],seg(["Keychain","Vault"],1)],
    [["New host keys","Shown for you to accept on first connect"],["Chaves de host novas","Mostradas para você aceitar na primeira conexão"],tg(true)],
-   [["Signed releases","Checksums signed with the release GPG key"],["Releases assinadas","Checksums assinados com a chave GPG de release"],tg(true)],
+   [["Signed updates","Checked against the release key before installing"],["Atualizações assinadas","Conferidas com a chave de release antes de instalar"],tg(true)],
    [["Telemetry","Nothing is sent unless you ask"],["Telemetria","Nada é enviado sem você pedir"],chip("none")]
-  ], link:["Passwords in the guide","Senhas no guia","#passwords-keychain-and-vault"]}
+  ], link:["Passwords, in the guide","Senhas, no guia","#passwords-keychain-and-vault"]}
 ];
-const SEG_PT = {"Grid":"Grade","Side by side":"Lado a lado","Stacked":"Empilhado","None":"Nenhum","Read":"Leitura","Full":"Total","Keychain":"Chaveiro","Vault":"Cofre","last 20":"últimos 20","Import wizard":"Assistente de importação","none":"nenhuma"};
+const SEG_PT = {"Grid":"Grade","Side by side":"Lado a lado","Stacked":"Empilhado","None":"Nenhum","Read":"Leitura","Full":"Total","Keychain":"Chaveiro","Vault":"Cofre","Import wizard":"Assistente de importação","none":"nenhuma","Test without a device":"Testar sem equipamento","Sky":"Céu"};
 
 /* ---------------- downloads ---------------- */
 const OSES = {
- mac:{icon:"i-apple",name:"macOS",arch:{en:"Universal: Apple Silicon and Intel",pt:"Universal: Apple Silicon e Intel"},
+ mac:{name:"macOS",arch:{en:"Universal: Apple Silicon and Intel, in one app.",pt:"Universal: Apple Silicon e Intel, num só app."},
    files:[{re:/macos-universal\.dmg$/,suf:"macos-universal.dmg",en:"Disk image (.dmg)",pt:"Imagem de disco (.dmg)"}],
-   note:{en:["The app is not notarised yet. The first time, open <b>System Settings › Privacy &amp; Security</b> and choose <b>Open Anyway</b>.","Allow access to the local network when asked, or hosts on your network can't be reached."],
-         pt:["O app ainda não é notarizado. Na primeira vez, abra <b>Ajustes do Sistema › Privacidade e Segurança</b> e escolha <b>Abrir Mesmo Assim</b>.","Permita o acesso à rede local quando for perguntado, ou os hosts da sua rede não serão alcançados."]}},
- win:{icon:"i-win",name:"Windows",arch:{en:"x86_64, installer or portable",pt:"x86_64, instalador ou portátil"},
-   files:[{re:/windows-x86_64(\.msi|-setup\.exe)$/,suf:"windows-x86_64.msi",en:"Installer, with or without admin",pt:"Instalador, com ou sem admin"},
-          {re:/windows-x86_64\.zip$/,suf:"windows-x86_64.zip",en:"Portable (.zip)",pt:"Portátil (.zip)"}],
-   note:{en:["The installer asks whether to install for everyone or only for you, which needs no administrator.","Files are not signed yet: on <i>Windows protected your PC</i>, choose <b>More info › Run anyway</b>."],
-         pt:["O instalador pergunta se é para todos os usuários ou só para você, que não precisa de administrador.","Os arquivos ainda não são assinados: em <i>O Windows protegeu o computador</i>, escolha <b>Mais informações › Executar assim mesmo</b>."]}},
- linux:{icon:"i-linux",name:"Linux",arch:{en:"x86_64, Ubuntu 22.04, Debian 12 or newer",pt:"x86_64, Ubuntu 22.04, Debian 12 ou mais novo"},
+   steps:{en:["Open the <b>.dmg</b> and drag PrzmTerm to Applications.","The app is not notarised yet, so macOS refuses it the first time: open <b>System Settings › Privacy &amp; Security</b> and choose <b>Open Anyway</b>, once.","When macOS asks whether PrzmTerm may find devices on your local network, allow it, or hosts on your network can't be reached.","To type <code>przm</code> in Terminal:<code class=cmd>sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm</code>"],
+          pt:["Abra o <b>.dmg</b> e arraste o PrzmTerm para Aplicativos.","O app ainda não é notarizado, então o macOS recusa na primeira vez: abra <b>Ajustes do Sistema › Privacidade e Segurança</b> e escolha <b>Abrir Mesmo Assim</b>, uma vez.","Quando o macOS perguntar se o PrzmTerm pode encontrar dispositivos na rede local, permita, ou os hosts da sua rede não serão alcançados.","Para usar o <code>przm</code> no Terminal:<code class=cmd>sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm</code>"]}},
+ win:{name:"Windows",arch:{en:"x86_64. A Windows Installer package, or a portable .zip.",pt:"x86_64. Um pacote do Windows Installer, ou um .zip portátil."},
+   files:[{re:/windows-x86_64\.msi$/,suf:"windows-x86_64.msi",en:"Windows Installer (.msi)",pt:"Windows Installer (.msi)"},
+          {re:/windows-x86_64\.zip$/,suf:"windows-x86_64.zip",en:"Portable (.zip)",pt:"Portátil (.zip)",what:{en:"Unpack anywhere and run PrzmTerm.exe",pt:"Descompacte onde quiser e rode o PrzmTerm.exe"}}],
+   steps:{en:["Open the <b>.msi</b> and choose to install only for you, which needs no administrator, or for everyone.","The files are not signed yet: on <b>Windows protected your PC</b>, choose <b>More info › Run anyway</b>.","The installer adds PrzmTerm to the Start menu and can put <code>przm</code> on the PATH. Remove it in <b>Settings › Apps</b>."],
+          pt:["Abra o <b>.msi</b> e escolha instalar só para você, que não precisa de administrador, ou para todos.","Os arquivos ainda não são assinados: em <b>O Windows protegeu o computador</b>, escolha <b>Mais informações › Executar assim mesmo</b>.","O instalador põe o PrzmTerm no menu Iniciar e pode colocar o <code>przm</code> no PATH. Para remover, use <b>Configurações › Aplicativos</b>."]}},
+ linux:{name:"Linux",arch:{en:"x86_64. Ubuntu 22.04, Debian 12 or newer, with OpenGL or Vulkan.",pt:"x86_64. Ubuntu 22.04, Debian 12 ou mais novo, com OpenGL ou Vulkan."},
    files:[{re:/linux-x86_64\.deb$/,suf:"linux-x86_64.deb",en:"Debian / Ubuntu package (.deb)",pt:"Pacote Debian / Ubuntu (.deb)"},
-          {re:/linux-x86_64\.tar\.gz$/,suf:"linux-x86_64.tar.gz",en:"Archive (.tar.gz)",pt:"Arquivo compactado (.tar.gz)"}],
-   note:{en:["Install with <code>sudo apt install ./przmterm-…-linux-x86_64.deb</code>.","For serial ports, join the <code>dialout</code> group and log in again."],
-         pt:["Instale com <code>sudo apt install ./przmterm-…-linux-x86_64.deb</code>.","Para portas seriais, entre no grupo <code>dialout</code> e faça login de novo."]}}
+          {re:/linux-x86_64\.tar\.gz$/,suf:"linux-x86_64.tar.gz",en:"Archive (.tar.gz)",pt:"Arquivo compactado (.tar.gz)",what:{en:"Other distributions: unpack and run przmterm",pt:"Outras distribuições: descompacte e rode o przmterm"}}],
+   steps:{en:["Install the package:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>It adds PrzmTerm to the applications menu and <code>przm</code> to the PATH.","For serial ports, join the dialout group, then log in again:<code class=cmd>sudo usermod -aG dialout $USER</code>"],
+          pt:["Instale o pacote:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>Ele põe o PrzmTerm no menu de aplicativos e o <code>przm</code> no PATH.","Para portas seriais, entre no grupo dialout e faça login de novo:<code class=cmd>sudo usermod -aG dialout $USER</code>"]}}
 };
 
 /* ---------------- releases ---------------- */
@@ -802,19 +798,15 @@ const TRACK = [
  ["0.7.0","Scripting","Scripts","2026-11-02"],["0.8.0","File transfer","Transferência de arquivos","2026-11-03"],["0.9.0","Automation and hardening","Automação e robustez","2026-11-08"],
  ["rc","Release candidates","Release candidates",""],["1.0.0","Stable","Estável",""]
 ];
-const FALLBACK_NOTES = {
- en:"### Changed\n- The session list's ‹ is now a pin. Unpinned, the list folds to a narrow strip and opens over the terminal while the pointer is on it.\n- Ctrl+Shift+W (⌘⇧W) closes the tab; *Close pane* has no shortcut by default.\n- A folder with no colour of its own has a yellow icon in the session list.\n### Fixed\n- The block cursor is drawn in its exact colour, with the character under it in black or white, whichever reads.\n\n### Also in 1.0.0-rc.12\n- Timestamps on every line of session logs, local time or UTC, in the format you pick.\n- Menus *File*, *Edit*, *View*, *Session*, *Tools* and *Help*, with shortcuts.\n- Quick connect remembers the last 20 targets.\n- Coloured buttons in the button bar.\n- One *Settings* window with pages, Save and Cancel.",
- pt:"### Alterado\n- O ‹ da lista de sessões agora é um alfinete. Solta, a lista vira uma faixa estreita e abre sobre o terminal enquanto o ponteiro está nela.\n- Ctrl+Shift+W (⌘⇧W) fecha a aba; *Fechar painel* não tem atalho por padrão.\n- Pasta sem cor própria ganha um ícone amarelo na lista de sessões.\n### Corrigido\n- O cursor de bloco é desenhado na cor exata, com o caractere de baixo em preto ou branco, o que for mais legível.\n\n### Também na 1.0.0-rc.12\n- Horário em cada linha dos logs de sessão, local ou UTC, no formato que você escolher.\n- Menus *Arquivo*, *Editar*, *Exibir*, *Sessão*, *Ferramentas* e *Ajuda*, com atalhos.\n- O Quick connect lembra os últimos 20 destinos.\n- Botões coloridos na barra de botões.\n- Uma só janela de *Configurações* com páginas, Salvar e Cancelar."
-};
 
 /* ---------------- state ---------------- */
+const $ = q => document.querySelector(q);
+const esc = v => String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 let lang = "en", release = null, featIdx = 0, codeKey = "cli";
-const fallbackRel = {tag:"v1.0.0-rc.13",ver:"1.0.0-rc.13",date:"2026-11-30",pre:true,url:GH+"/releases/tag/v1.0.0-rc.13",body:null,assets:{}};
-const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const s = k => S[lang][k];
+const baked = (() => { try { return JSON.parse($("#release-data").textContent); } catch(e){ return {}; } })();
+const fallbackRel = {tag:baked.tag, ver:baked.ver, date:baked.date, pre:baked.pre, url:GH+"/releases/tag/"+baked.tag, body:baked.notes || null, assets:[]};
 
-/* OS detection */
 function detectOS(){
   const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "") + " " + navigator.userAgent;
   if (/android|iphone|ipad|ipod/i.test(p)) return null;
@@ -824,6 +816,7 @@ function detectOS(){
   return null;
 }
 const myOS = detectOS();
+let shownOS = myOS || "mac";
 
 /* i18n */
 const originals = new Map();
@@ -834,21 +827,21 @@ function applyLang(l){
   originals.forEach((html, el) => { const k = el.dataset.i18n; el.innerHTML = (l === "pt" && PT[k]) ? PT[k] : html; });
   document.querySelectorAll(".lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === l)));
   try { localStorage.setItem("przm-lang", l); } catch(e){}
-  renderPages(); renderFeature(featIdx, false); renderDownloads(); renderRelease(); renderTrack(); setCodeNote(); heroButton();
+  renderPages(); renderFeature(featIdx); renderDownloads(); renderRelease(); renderTrack(); setCodeNote(); heroButton();
 }
 document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => applyLang(b.dataset.lang)));
 
 /* features */
 function renderPages(){
   const box = $("#pages");
-  box.innerHTML = FEATURES.map((f,i) => `<button role="tab" id="pg-${i}" aria-selected="${i===featIdx}" aria-controls="page" tabindex="${i===featIdx?0:-1}"><svg><use href="#${f.icon}"/></svg>${esc(f[lang][0])}</button>`).join("");
+  box.innerHTML = FEATURES.map((f,i) => `<button role="tab" id="pg-${i}" aria-selected="${i===featIdx}" aria-controls="page" tabindex="${i===featIdx?0:-1}"><svg class="i" aria-hidden="true"><use href="#${f.icon}"/></svg>${esc(f[lang][0])}</button>`).join("");
   box.querySelectorAll("button").forEach((b,i) => {
-    b.addEventListener("click", () => renderFeature(i, true));
+    b.addEventListener("click", () => renderFeature(i));
     b.addEventListener("keydown", e => {
-      const k = e.key; let n = null;
-      if (k === "ArrowDown" || k === "ArrowRight") n = (i+1) % FEATURES.length;
-      if (k === "ArrowUp" || k === "ArrowLeft") n = (i-1+FEATURES.length) % FEATURES.length;
-      if (n !== null){ e.preventDefault(); renderFeature(n, true); box.children[n].focus(); }
+      let n = null;
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") n = (i+1) % FEATURES.length;
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") n = (i-1+FEATURES.length) % FEATURES.length;
+      if (n !== null){ e.preventDefault(); renderFeature(n); box.children[n].focus(); }
     });
   });
 }
@@ -858,19 +851,20 @@ function ctrl(c){
   if (c.t === "seg") return `<span class="seg">${c.o.map((o,i)=>`<span class="${i===c.s?"on":""}">${esc(tr(o))}</span>`).join("")}</span>`;
   return `<span class="chip${c.c?" "+c.c:""}">${esc(tr(c.v))}</span>`;
 }
-function renderFeature(i, user){
+function renderFeature(i){
   featIdx = i;
   const f = FEATURES[i], t = f[lang], L = lang === "pt" ? 1 : 0;
   $("#pages").querySelectorAll("button").forEach((b,j)=>{ b.setAttribute("aria-selected", String(j===i)); b.tabIndex = j===i?0:-1; });
   $("#page").setAttribute("aria-labelledby","pg-"+i);
   const href = f.link[2].startsWith("@") ? "#"+f.link[2].slice(1) : "wiki/guide.html"+f.link[2];
+  const icon = f.link[2].startsWith("@") ? "l-chevron-down" : "l-book-open";
   $("#page").innerHTML = `<h3>${esc(t[1])}</h3><p>${esc(t[2])}</p>
     <div class="rows">${f.rows.map(r=>`<div class="row"><div class="l"><b>${esc(r[L][0])}</b><span>${esc(r[L][1])}</span></div>${ctrl(r[2])}</div>`).join("")}</div>
-    <div class="page-foot"><a href="${href}">${esc(f.link[L])}</a></div>`;
+    <div class="page-foot"><a href="${href}"><svg class="i" aria-hidden="true"><use href="#${icon}"/></svg>${esc(f.link[L])}</a></div>`;
 }
 
 /* code tabs */
-function setCodeNote(){ $("#codeNote").textContent = s({cli:"noteCli",rhai:"noteRhai",mcp:"noteMcp"}[codeKey]); $("#copyBtn").textContent = s("copy"); }
+function setCodeNote(){ $("#codeNote").textContent = s({cli:"noteCli",rhai:"noteRhai",mcp:"noteMcp"}[codeKey]); $("#copyTxt").textContent = s("copy"); }
 document.querySelectorAll("#codeTabs [data-code]").forEach(b => b.addEventListener("click", () => {
   codeKey = b.dataset.code;
   document.querySelectorAll("#codeTabs [data-code]").forEach(x => x.setAttribute("aria-selected", String(x === b)));
@@ -879,47 +873,52 @@ document.querySelectorAll("#codeTabs [data-code]").forEach(b => b.addEventListen
 }));
 $("#copyBtn").addEventListener("click", async () => {
   const txt = $("#code-"+codeKey).innerText.split("\n").map(l => l.replace(/^\$ /,"")).join("\n");
-  try { await navigator.clipboard.writeText(txt); $("#copyBtn").textContent = s("copied"); setTimeout(setCodeNote, 1600); } catch(e){}
+  try { await navigator.clipboard.writeText(txt); $("#copyTxt").textContent = s("copied"); setTimeout(setCodeNote, 1600); } catch(e){}
 });
 
 /* downloads */
-function assetFor(os, f){
+function assetFor(f){
   const rel = release || fallbackRel;
-  const a = Object.values(rel.assets).find(x => f.re.test(x.name));
+  const a = (rel.assets || []).find(x => f.re.test(x.name));
   if (a) return {url:a.browser_download_url, name:a.name, size:a.size};
   const name = `przmterm-${rel.ver}-${f.suf}`;
   return {url:`${GH}/releases/download/${rel.tag}/${name}`, name, size:null};
 }
 const mb = b => b ? (b/1048576).toFixed(b > 104857600 ? 0 : 1) + " MB" : "";
-function osCard(key, main){
-  const o = OSES[key];
-  const files = o.files.map((f,i) => {
-    const a = assetFor(key, f);
-    return `<a class="file${main && i===0?" primary":""}" href="${esc(a.url)}"><svg><use href="#i-dl"/></svg><span class="fn"><b>${esc(f[lang])}</b><span>${esc(a.name)}</span></span><span class="sz">${mb(a.size)}</span></a>`;
-  }).join("");
-  return `<div class="os${main?" main":""}"><div class="os-h"><svg aria-hidden="true"><use href="#${o.icon}"/></svg><h3>${o.name}<span class="arch">${esc(o.arch[lang])}</span></h3></div>
-    <div class="files">${files}</div><div class="note">${o.note[lang].map(n=>`<p>${n}</p>`).join("")}</div></div>`;
-}
 function renderDownloads(){
-  const first = myOS || "mac";
-  const order = [first, ...["mac","win","linux"].filter(k => k !== first)];
-  $("#dl").innerHTML = order.map((k,i) => osCard(k, i===0)).join("");
+  const o = OSES[shownOS], [main, ...alts] = o.files, a = assetFor(main);
+  document.querySelectorAll("#ossel button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.os === shownOS)));
+  $("#dlPanel").innerHTML = `
+    <div class="dl-get">
+      <h3>${o.name}</h3><p class="arch">${esc(o.arch[lang])}</p>
+      <a class="btn btn-primary dl-main" href="${esc(a.url)}"><span class="lbl"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg>${esc(main[lang])}</span><span class="sz">${mb(a.size)}</span></a>
+      <p class="dl-file">${esc(a.name)}</p>
+      ${alts.length ? `<div class="dl-alt">${alts.map(f => { const x = assetFor(f); return `<a href="${esc(x.url)}"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span>${esc(f[lang])}<span class="what">${esc(f.what ? f.what[lang] : x.name)}</span></span><span class="sz">${mb(x.size)}</span></a>`; }).join("")}</div>` : ""}
+    </div>
+    <div class="dl-steps"><h4>${esc(s("firstRun"))}</h4><ol>${o.steps[lang].map(t => `<li>${t}</li>`).join("")}</ol>
+      <p class="upd"><svg class="i" aria-hidden="true"><use href="#l-shield-check"/></svg><span>${esc(s("upd"))}</span></p></div>`;
   const rel = release || fallbackRel;
   document.querySelectorAll("[data-ver]").forEach(el => el.textContent = rel.tag);
   $("#dlVer").href = rel.url;
-  $("#pillTxt").textContent = rel.pre ? (lang==="pt" ? "Release candidate da 1.0 disponível" : "Release candidate for 1.0 is out") : (lang==="pt" ? "Nova versão disponível" : "New release is out");
-  $("#dlDate").textContent = rel.date ? (lang==="pt" ? ", publicada em " : ", published ") + rel.date : "";
+  $("#dlDate").textContent = rel.date ? s("published") + rel.date : "";
+  $("#pillTxt").textContent = rel.pre ? s("pillRc") : s("pillNew");
 }
+document.querySelectorAll("#ossel button").forEach(b => b.addEventListener("click", () => { shownOS = b.dataset.os; renderDownloads(); }));
+$("#ossel").addEventListener("keydown", e => {
+  const keys = ["mac","win","linux"], i = keys.indexOf(shownOS);
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  shownOS = keys[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3]; renderDownloads();
+  $(`#ossel [data-os="${shownOS}"]`).focus();
+});
 function heroButton(){
-  const t = $("#heroDlTxt");
-  if (!myOS){ t.textContent = s("dl"); return; }
-  const f = OSES[myOS].files[0], a = assetFor(myOS, f);
-  t.textContent = s("dlFor") + OSES[myOS].name;
+  if (!myOS){ $("#heroDlTxt").textContent = s("dl"); $("#heroDlSz").textContent = ""; return; }
+  const a = assetFor(OSES[myOS].files[0]);
+  $("#heroDlTxt").textContent = s("dlFor") + OSES[myOS].name;
+  $("#heroDlSz").textContent = mb(a.size);
   $("#heroDl").href = a.url;
-  $("#heroIcon").innerHTML = `<use href="#${OSES[myOS].icon}"/>`;
 }
 
-/* release notes: a small markdown reader for the release body */
+/* release notes: a small Markdown reader */
 function inline(t){
   return esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g,"$1<i>$2</i>")
@@ -941,46 +940,46 @@ function md(src){
 }
 function renderRelease(){
   const rel = release || fallbackRel;
-  $("#relName").textContent = rel.tag;
   const b = $("#relBadge"); b.textContent = rel.pre ? s("rc") : s("stable"); b.classList.toggle("stable", !rel.pre);
   $("#relWhen").textContent = rel.date || "";
   $("#relLink").href = rel.url;
-  $("#relBody").innerHTML = md(rel.body || FALLBACK_NOTES[lang]);
-  $("#relMore").textContent = $("#relBody").classList.contains("open") ? s("showLess") : s("showAll");
-  requestAnimationFrame(() => { $("#relMore").hidden = $("#relBody").scrollHeight <= 430 && !$("#relBody").classList.contains("open"); });
+  $("#relBody").innerHTML = md(rel.body || "");
+  const open = $("#relBody").classList.contains("open");
+  $("#relMore").textContent = open ? s("showLess") : s("showAll");
+  requestAnimationFrame(() => { $("#relMore").hidden = !open && $("#relBody").scrollHeight <= 440; });
 }
 $("#relMore").addEventListener("click", () => { $("#relBody").classList.toggle("open"); renderRelease(); });
 function renderTrack(){
   const rel = release || fallbackRel;
   const isStable = !rel.pre && /^1\./.test(rel.ver);
+  const rcNum = (rel.ver.match(/-rc\.(\d+)$/) || [])[1];
   $("#track").innerHTML = TRACK.map(([v,en,pt,d]) => {
     let cls = "done", label = v, date = d;
-    if (v === "rc"){ label = "1.0.0-rc"; cls = isStable ? "done" : "now"; date = rel.pre ? rel.ver.replace(/^1\.0\.0-/,"") : ""; }
+    if (v === "rc"){ label = "1.0.0-rc"; cls = isStable ? "done" : "now"; date = rcNum ? s("rcs")(rcNum) : ""; }
     if (v === "1.0.0"){ cls = isStable ? "now" : "next"; date = isStable ? rel.date : s("next"); }
     return `<li class="${cls}"><span class="v">${label}</span><span class="t">${esc(lang==="pt"?pt:en)}</span><span class="d">${esc(date)}</span></li>`;
   }).join("");
 }
 
-/* GitHub data */
+/* GitHub: the newest release (with its files and notes) and the star count */
 async function loadGitHub(){
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {headers:{Accept:"application/vnd.github+json"}});
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=5`, {headers:{Accept:"application/vnd.github+json"}});
     if (r.ok){
-      const list = (await r.json()).filter(x => !x.draft);
-      if (list.length){
-        const x = list[0];
-        release = {tag:x.tag_name, ver:x.tag_name.replace(/^v/,""), date:(x.published_at||"").slice(0,10), pre:x.prerelease, url:x.html_url, body:x.body || null, assets:x.assets || []};
+      const x = (await r.json()).find(v => !v.draft);
+      if (x){
+        release = {tag:x.tag_name, ver:x.tag_name.replace(/^v/,""), date:(x.published_at||"").slice(0,10), pre:x.prerelease, url:x.html_url, body:x.body || fallbackRel.body, assets:x.assets || []};
         renderDownloads(); heroButton(); renderRelease(); renderTrack();
       }
     }
   } catch(e){}
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}`);
-    if (r.ok){ const j = await r.json(); if (j.stargazers_count) $("#stars").textContent = "★ " + j.stargazers_count; }
+    if (r.ok){ const j = await r.json(); if (j.stargazers_count) $("#stars").innerHTML = `<svg class="i" aria-hidden="true"><use href="#l-star"/></svg>${j.stargazers_count}`; }
   } catch(e){}
 }
 
-/* the terminal in the window types one command on load; colours follow the app's keyword highlighting */
+/* the terminal types one command on load; colours follow the app's keyword highlighting */
 const OUT = [
  "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000",
  "    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00",
@@ -1032,11 +1031,9 @@ function runTerm(){
   setTimeout(type, 900);
 }
 
-/* nav border on scroll */
 const nav = $("#nav");
 addEventListener("scroll", () => nav.classList.toggle("scrolled", scrollY > 8), {passive:true});
 
-/* start */
 let saved = null; try { saved = localStorage.getItem("przm-lang"); } catch(e){}
 applyLang(saved || (/^pt/i.test(navigator.language || "") ? "pt" : "en"));
 runTerm();

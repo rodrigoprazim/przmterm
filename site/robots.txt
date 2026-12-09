@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://rodrigoprazim.github.io/przmterm/sitemap.xml

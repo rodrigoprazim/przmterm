@@ -10,6 +10,8 @@ on:
       - "site/**"
       - "docs/**"
       - "README.md"
+      - "Cargo.toml"
+      - "CHANGELOG.md"
       - "ROADMAP.md"
       - "scripts/build-site.py"
       - ".github/workflows/pages.yml"

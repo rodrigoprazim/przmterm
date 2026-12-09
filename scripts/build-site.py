@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Build the PrzmTerm wiki (site/wiki/) from the Markdown in this repository.
+"""Build the PrzmTerm website (GitHub Pages) from this repository.
 
-The landing page, site/index.html, is written by hand. This script turns
-README.md (the install part), docs/GUIDE.md, docs/CONFIG.md,
-docs/SCRIPTING.md, docs/VERSIONING.md and ROADMAP.md into HTML pages that
-share the site's look, with a page menu, a table of contents and a search
-index. Run it from the repository root:
+site/ holds the hand-written parts: the home page (index.html), the 404
+page, the fonts, icons and social image, and the wiki's page template.
+This script copies them to the output folder, writes the version, date and
+notes of the newest release (from Cargo.toml and CHANGELOG.md) into the
+home page so it is right without JavaScript, and turns README.md (the
+install part), docs/GUIDE.md, docs/CONFIG.md, docs/SCRIPTING.md,
+docs/VERSIONING.md and ROADMAP.md into wiki pages with a page menu, a table
+of contents and a search index. Run it from the repository root:
 
     pip install markdown-it-py pygments
-    python3 scripts/build-site.py            # writes site/wiki/
-    python3 scripts/build-site.py --out dist # or somewhere else
+    python3 scripts/build-site.py            # writes _site/
+    open _site/index.html                    # or serve _site/ to try it
 
 The Pages workflow (.github/workflows/pages.yml) runs it on every push to
-main, so the wiki always matches the docs.
+main, so the site always matches the code and the docs.
 """
 
 import argparse
+import datetime
 import html
 import json
 import posixpath
@@ -32,6 +36,7 @@ from pygments.util import ClassNotFound
 
 REPO = "rodrigoprazim/przmterm"
 GH = f"https://github.com/{REPO}"
+SITE = "https://rodrigoprazim.github.io/przmterm/"
 BLOB = f"{GH}/blob/main/"
 
 # (output file, source file, English title, Portuguese title, short description)
@@ -66,9 +71,12 @@ def load_source(root: Path, src: str) -> str:
 def readme_to_getting_started(text: str) -> str:
     """Keep the README's description, Install, Build and Using PrzmTerm."""
     intro = ""
-    m = re.search(r"\n\n(A native terminal client.*?)\n\n", text, re.S)
-    if m:
-        intro = m.group(1)
+    head = re.split(r"(?m)^## ", text, maxsplit=1)[0]
+    for para in re.split(r"\n\s*\n", head):
+        para = para.strip()
+        if para and not para.startswith(("#", "[![", ">")):
+            intro = para
+            break
     keep = []
     for section in re.split(r"(?m)^(?=## )", text):
         title = section.splitlines()[0][3:].strip() if section.startswith("## ") else ""
@@ -225,6 +233,43 @@ def render_page(md: MarkdownIt, text: str, src: str, out: str):
     return title or out, body, toc, index
 
 
+
+# --------------------------------------------------------------------------
+# The home page: the newest release, baked in
+# --------------------------------------------------------------------------
+
+def newest_release(root: Path) -> dict:
+    """The version in Cargo.toml, and its date and notes from CHANGELOG.md."""
+    cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', cargo)
+    ver = m.group(1) if m else "0.0.0"
+    date, notes = "", ""
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    m = re.search(r"(?ms)^## \[" + re.escape(ver) + r"\] - (\S+)\s*\n(.*?)(?=^## \[|\Z)", log)
+    if m:
+        date, notes = m.group(1), m.group(2).strip()
+    return {"tag": "v" + ver, "ver": ver, "date": date, "pre": "-" in ver or ver.startswith("0."), "notes": notes}
+
+
+def render_home(src: Path, dst: Path, rel: dict) -> None:
+    page = src.read_text(encoding="utf-8")
+    data = json.dumps(rel, ensure_ascii=False).replace("</", "<\\/")
+    page = re.sub(r'(<script type="application/json" id="release-data">).*?(</script>)',
+                  lambda m: m.group(1) + data + m.group(2), page, count=1, flags=re.S)
+    page = re.sub(r'("softwareVersion":")[^"]*(")', lambda m: m.group(1) + rel["ver"] + m.group(2), page, count=1)
+    page = re.sub(r'(data-ver[^>]*>)v[^<]*(<)', lambda m: m.group(1) + rel["tag"] + m.group(2), page)
+    dst.write_text(page, encoding="utf-8")
+
+
+def write_sitemap(out_dir: Path) -> None:
+    today = datetime.date.today().isoformat()
+    urls = [SITE] + [SITE + "wiki/" + (o if o != "index.html" else "") for o, *_ in PAGES]
+    body = "".join(f"  <url><loc>{html.escape(u)}</loc><lastmod>{today}</lastmod></url>\n" for u in urls)
+    (out_dir / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + body + "</urlset>\n",
+        encoding="utf-8")
+
 # --------------------------------------------------------------------------
 # Page template
 # --------------------------------------------------------------------------
@@ -288,17 +333,23 @@ def build(root: Path, out_dir: Path) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=".", help="repository root (default: .)")
-    ap.add_argument("--out", default="site", help="output folder (default: site)")
+    ap.add_argument("--out", default="_site", help="output folder (default: _site)")
     args = ap.parse_args()
     root = Path(args.root).resolve()
     out = Path(args.out)
     if not out.is_absolute():
         out = root / out
-    if out != root / "site":
-        out.mkdir(parents=True, exist_ok=True)
-        for f in ("index.html",):
-            shutil.copy2(root / "site" / f, out / f)
+    site = root / "site"
+    if out.resolve() == site.resolve() or root.resolve().is_relative_to(out.resolve()):
+        sys.exit("build-site: --out must be a folder of its own, not site/ or the repository")
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(site, out, ignore=shutil.ignore_patterns("wiki-template.html", "wiki", ".DS_Store"))
+    rel = newest_release(root)
+    render_home(site / "index.html", out / "index.html", rel)
     build(root, out)
+    write_sitemap(out)
+    print(f"home: {rel['tag']} ({rel['date'] or 'no date in CHANGELOG.md'}) -> {out}")
     return 0
 
 

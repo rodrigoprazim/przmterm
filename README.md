@@ -9,10 +9,10 @@
 [![Stars](https://img.shields.io/github/stars/rodrigoprazim/przmterm?style=flat)](https://github.com/rodrigoprazim/przmterm/stargazers)
 [![Visitors](https://hits.sh/github.com/rodrigoprazim/przmterm.svg?label=visitors)](https://hits.sh/github.com/rodrigoprazim/przmterm/)
 
-A native terminal client for network and systems engineers: SSH, Telnet and
-serial consoles, a session tree with inherited settings, logging and automation.
-Written in Rust, one binary per platform for macOS, Windows and Linux. No
-Electron, no web view.
+A native terminal client for SSH, Telnet and serial consoles, for anyone who
+works on servers, cloud VMs, home labs or network gear: a session tree with
+inherited settings, logging and automation. Written in Rust, one binary per
+platform for macOS, Windows and Linux. No Electron, no web view.
 
 > **Status:** 0.9.0 is out; 1.0.0 is being prepared through release
 > candidates. See the [roadmap](ROADMAP.md).
