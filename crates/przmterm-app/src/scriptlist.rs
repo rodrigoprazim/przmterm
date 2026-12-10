@@ -114,6 +114,10 @@ impl PrzmApp {
                 .hint_text(crate::icons::hint(ui, "Find a script"))
                 .desired_width(f32::INFINITY),
         );
+        // Opened by its shortcut: ready to type.
+        if std::mem::take(&mut self.side_search_focus) {
+            search.request_focus();
+        }
         let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if (search.has_focus() || search.lost_focus())
             && ui.input(|i| i.key_pressed(egui::Key::Escape))

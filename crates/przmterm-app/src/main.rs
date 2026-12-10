@@ -1246,6 +1246,9 @@ enum Action {
     ToggleSessions,
     /// The same for the scripts.
     ToggleScripts,
+    /// Opens the side panel on this page with its search ready: unpinned,
+    /// over the terminal until Escape or a session or script is opened.
+    OpenSide(SidePage),
     /// Pins or unpins the side panel, on the page it shows.
     TogglePin,
     /// The font of the active pane, by points (not saved).
@@ -1318,6 +1321,12 @@ struct PrzmApp {
     /// Unpinned, the list is open over the terminal; with when the pointer
     /// left it, while it is away.
     sessions_peek: Option<Option<f64>>,
+    /// The unpinned list was opened by its shortcut: it stays open, the
+    /// pointer away or not, until Escape, the shortcut again, or a session
+    /// or script is opened from it.
+    side_held: bool,
+    /// The side panel's search takes the keys at its next frame.
+    side_search_focus: bool,
     /// How wide the list is, pinned or opened over the terminal.
     sessions_width: f32,
     /// Counts the times the list was pinned: each time is a new panel,
@@ -1572,6 +1581,8 @@ impl PrzmApp {
             drag_unlocked: false,
             sessions_hidden: !prefs.session_list.pinned,
             sessions_peek: None,
+            side_held: false,
+            side_search_focus: false,
             sessions_width: (prefs.session_list.width as f32).max(SESSIONS_NARROWEST),
             sessions_pinnings: 0,
             session_filter: String::new(),
@@ -2731,6 +2742,32 @@ impl PrzmApp {
         self.save_prefs();
     }
 
+    /// The side panel on `page`, its search taking the keys. Unpinned, it
+    /// opens over the terminal and stays until Escape or a session or
+    /// script is opened; the shortcut again while it shows closes it.
+    fn open_side(&mut self, page: SidePage) {
+        let pinned = !self.sessions_hidden;
+        if !pinned && self.side_held && self.prefs.session_list.page == page {
+            self.close_side();
+            return;
+        }
+        if self.prefs.session_list.page != page {
+            self.prefs.session_list.page = page;
+            self.save_prefs();
+        }
+        if !pinned {
+            self.sessions_peek = Some(None);
+            self.side_held = true;
+        }
+        self.side_search_focus = true;
+    }
+
+    /// Closes the unpinned list opened by its shortcut.
+    fn close_side(&mut self) {
+        self.side_held = false;
+        self.sessions_peek = None;
+    }
+
     /// The side panel's pin: lit while pinned; unpinned, the panel hides to
     /// the rail and opens while the pointer is on it.
     fn pin_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
@@ -2843,6 +2880,10 @@ impl PrzmApp {
                 .hint_text(icons::hint(ui, "Name, host or IP"))
                 .desired_width(f32::INFINITY),
         );
+        // Opened by its shortcut: ready to type.
+        if std::mem::take(&mut self.side_search_focus) {
+            search.request_focus();
+        }
         // Enter connects to the first match; Esc clears the search.
         let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         // Esc takes the focus off the field before we see it.
@@ -3210,8 +3251,15 @@ impl PrzmApp {
         if self.sessions_peek.is_none() {
             return;
         }
+        // Opened by its shortcut: Escape closes it (its search takes the
+        // keys, and lets go of them on Escape before anyone looks).
+        if self.side_held && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.close_side();
+            return;
+        }
         let width = self.sessions_width.max(SESSIONS_MIN_PEEK);
         let mut resized = None;
+        let before = actions.len();
         let shown = egui::Area::new(egui::Id::unique("sessions-peek"))
             .order(egui::Order::Middle)
             .fixed_pos(strip.right_top())
@@ -3257,6 +3305,22 @@ impl PrzmApp {
             self.sessions_width = width;
         }
         self.keep_sessions_width(&ctx);
+        if self.side_held {
+            // Held open until a session or script is opened from it.
+            let opened = actions[before..].iter().any(|a| {
+                matches!(
+                    a,
+                    Action::Open(_) | Action::OpenHere(..) | Action::RunScriptFile(..)
+                )
+            });
+            if opened {
+                self.close_side();
+                ctx.request_repaint();
+            } else {
+                self.sessions_peek = Some(None);
+            }
+            return;
+        }
         // Kept open while the pointer is on the strip or the list, a menu
         // or a dialog of it is open, or something is being dragged; closed a
         // moment after the pointer leaves.
@@ -3633,6 +3697,11 @@ impl PrzmApp {
             }
             Action::ToggleSessions => self.toggle_side(Some(SidePage::Sessions)),
             Action::ToggleScripts => self.toggle_side(Some(SidePage::Scripts)),
+            Action::OpenSide(page) => {
+                // The keys go to its search, not back to the terminal.
+                self.open_side(page);
+                return;
+            }
             Action::TogglePin => self.toggle_side(None),
             Action::Zoom(points) => self.tab_mut().pane_mut().view.zoom(points),
             Action::ZoomReset => self.tab_mut().pane_mut().view.reset_zoom(),
@@ -4297,6 +4366,14 @@ impl PrzmApp {
             "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
             "toggle_sessions" => Action::ToggleSessions,
             "toggle_scripts" => Action::ToggleScripts,
+            // Only while the page is on the panel (View).
+            "open_sessions" if self.prefs.session_list.sessions_tab => {
+                Action::OpenSide(SidePage::Sessions)
+            }
+            "open_scripts" if self.prefs.session_list.scripts_tab => {
+                Action::OpenSide(SidePage::Scripts)
+            }
+            "open_sessions" | "open_scripts" => return None,
             "zoom_in" => Action::Zoom(1.0),
             "zoom_out" => Action::Zoom(-1.0),
             "zoom_reset" => Action::ZoomReset,

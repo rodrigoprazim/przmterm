@@ -7,6 +7,15 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard shortcuts to open the session list and the script list with
+  the keyboard in their search (`open_sessions`, `open_scripts`, no key
+  until given one in *Tools › Keyboard Shortcuts*). Unpinned, the list
+  opens over the terminal and stays until Escape, the shortcut again, or a
+  session opened or a script run from it. They do nothing for a list
+  taken off in *View*.
+
 ### Fixed
 
 - *Tools › Keyboard Shortcuts*: Send text, Run script and Press button

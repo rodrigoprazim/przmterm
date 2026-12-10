@@ -17,7 +17,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 32] = [
+pub const COMMANDS: [Command; 34] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -101,6 +101,16 @@ pub const COMMANDS: [Command; 32] = [
     Command {
         id: "toggle_scripts",
         label: "Hide / show the script list",
+        default: None,
+    },
+    Command {
+        id: "open_sessions",
+        label: "Open the session list, its search ready (unpinned: over the terminal)",
+        default: None,
+    },
+    Command {
+        id: "open_scripts",
+        label: "Open the script list, its search ready (unpinned: over the terminal)",
         default: None,
     },
     Command {
@@ -675,10 +685,7 @@ impl KeymapEditor {
             return;
         };
         let (kind, command) = match b.does() {
-            Ok(Does::Command(id)) => (
-                Kind::Command,
-                command(id).map_or(COMMANDS[0].id, |c| c.id),
-            ),
+            Ok(Does::Command(id)) => (Kind::Command, command(id).map_or(COMMANDS[0].id, |c| c.id)),
             Ok(Does::Send(_)) => (Kind::Send, COMMANDS[0].id),
             Ok(Does::Script(_)) => (Kind::Script, COMMANDS[0].id),
             Ok(Does::Button(_)) => (Kind::Button, COMMANDS[0].id),

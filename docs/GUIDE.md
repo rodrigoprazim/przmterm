@@ -36,7 +36,13 @@ folds to its edge, opens over the terminal while the pointer is on a tab,
 and folds again a moment after the pointer leaves (the terminal keeps its
 size); its pin pins it again. Drag its right edge, pinned or open over the
 terminal, to make it wider or narrower; PrzmTerm opens with it as it was
-left, pinned or not and as wide. **Quick connect** takes `user@host:port` (also
+left, pinned or not and as wide. Two keyboard shortcuts, with no key until
+you give them one in *Tools › Keyboard Shortcuts*, open the session list
+or the script list with the keyboard in its search: unpinned, the list
+opens over the terminal and stays, the pointer away or not, until Escape,
+the same shortcut again, or a session opened or a script run from it
+(Enter in the search opens the first session found). They do nothing for
+a list taken off in *View*. **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
 after a ⚡ (a click on it puts the keyboard in the field), takes the width
 the row leaves, and what is wrong with a target shows under
