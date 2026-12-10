@@ -9,6 +9,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- *About* shows the date the version was released (a test build: the day
+  it was built).
 - Keyboard shortcuts to open the session list and the script list with
   the keyboard in their search (`open_sessions`, `open_scripts`, no key
   until given one in *Tools › Keyboard Shortcuts*). Unpinned, the list

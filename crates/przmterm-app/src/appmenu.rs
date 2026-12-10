@@ -253,6 +253,16 @@ pub fn about(ui: &mut egui::Ui, icon: Option<&egui::TextureHandle>) {
         // A test build of the release workflow says which one it is.
         let version = option_env!("PRZMTERM_BUILD").unwrap_or(env!("CARGO_PKG_VERSION"));
         ui.label(format!("Version {version}"));
+        // When it was released, or for a test build when it was built.
+        let date = match (
+            option_env!("PRZMTERM_RELEASED"),
+            option_env!("PRZMTERM_BUILT"),
+        ) {
+            (Some(date), _) => format!("Released {date}"),
+            (None, Some(date)) => format!("Built {date}"),
+            (None, None) => String::new(),
+        };
+        ui.label(egui::RichText::new(date).small().weak());
         ui.add_space(6.0);
         ui.label("A fast, lightweight terminal for SSH, Telnet and serial, built in Rust.");
         ui.add_space(6.0);
