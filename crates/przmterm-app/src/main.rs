@@ -4074,10 +4074,11 @@ impl PrzmApp {
                 }
             }
             Action::Paste => {
+                let pause = self.paste_pause();
                 let pane = self.tab_mut().pane_mut();
                 let bytes = pane.view.paste_clipboard(&pane.term);
                 if !bytes.is_empty() && !pane.transport.is_closed() {
-                    pane.send(&bytes);
+                    pane.send_typed(&bytes, pause);
                 }
             }
             Action::SelectAll => {
@@ -4668,6 +4669,7 @@ impl PrzmApp {
     /// (to copy something into it from another session, say).
     fn paste_dialog(&mut self, ctx: &egui::Context) {
         let broadcast = self.broadcast;
+        let pause = self.paste_pause();
         let center = ctx.content_rect().center();
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
@@ -4767,7 +4769,7 @@ impl PrzmApp {
             let bytes = crate::input::encode_paste(&text, bracketed);
             for (i, p) in tab.panes.iter_mut().enumerate() {
                 if (i == target || broadcast) && !p.transport.is_closed() {
-                    p.send(&bytes);
+                    p.send_typed(&bytes, pause);
                 }
             }
         }
@@ -5831,8 +5833,15 @@ impl PrzmApp {
 
     /// The current window's active tab: its panes, typing, pasting, and
     /// "send to all".
+    /// How long each line of pasted text waits after its Enter
+    /// (*Settings* › *Mouse*).
+    fn paste_pause(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.prefs.mouse.paste_line_delay.into())
+    }
+
     fn terminal_area(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let ctx = ui.ctx().clone();
+        let paste_pause = self.paste_pause();
         if self.tab().lock.is_some() {
             egui::CentralPanel::default().show(ui, |ui| self.locked_ui(ui));
             return;
@@ -6007,7 +6016,7 @@ impl PrzmApp {
                             pane.cancel_retry();
                         }
                     } else {
-                        pane.send(&out.input);
+                        pane.send_typed(&out.input, paste_pause);
                         if active {
                             typed = Some(out.input.clone());
                         }

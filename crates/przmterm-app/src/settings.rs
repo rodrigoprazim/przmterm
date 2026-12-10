@@ -632,6 +632,18 @@ fn mouse_page(ui: &mut egui::Ui, mouse: &mut MouseOptions) {
             },
         );
         mouse.paste_check_breaks = if check { breaks.max(1) } else { 0 };
+        settings_row(
+            ui,
+            "Pause after each pasted line",
+            "A slow device (a switch, an OLT) can drop text that comes too fast: each line of pasted text waits this long after its Enter. 0 sends it all at once",
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut mouse.paste_line_delay).range(0..=1000));
+                    ui.label("ms");
+                })
+                .response
+            },
+        );
     });
     section(ui, "Pointer", "", |ui| {
         settings_row(

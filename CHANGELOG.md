@@ -16,6 +16,14 @@ All notable changes to PrzmTerm are recorded here. The format follows
   session opened or a script run from it. They do nothing for a list
   taken off in *View*.
 
+### Changed
+
+- Pasted text goes a line at a time, each waiting 5 ms after its Enter
+  (*Settings › Mouse › Pause after each pasted line*), as SecureCRT's line
+  send delay: a slow device (a switch, an OLT) could miss part of a paste
+  that came all at once. Keys typed meanwhile wait their turn. A shell
+  that asks for bracketed paste still gets the text at once.
+
 ### Fixed
 
 - The *Vault* menu of a button's or a keyboard shortcut's text puts the

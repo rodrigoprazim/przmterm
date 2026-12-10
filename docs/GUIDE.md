@@ -377,6 +377,9 @@ until chosen but the last:
   or the mouse, with at least that many line breaks is shown to check
   first. Off, everything is pasted at once, and each line runs as a
   command.
+- *Pause after each pasted line* (5 ms): pasted text goes a line at a
+  time, each waiting this long after its Enter, so that a slow device
+  takes every line; 0 sends it all at once.
 
 Dialogs can be used from the keyboard: Tab and Shift+Tab go from control to
 control (the one with the keyboard is ringed in blue) and Space presses or
