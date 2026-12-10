@@ -19,9 +19,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Changed
 
 - Pasted text goes a line at a time, each waiting 5 ms after its Enter
-  (*Settings › Mouse › Pause after each pasted line*), as SecureCRT's line
-  send delay: a slow device (a switch, an OLT) could miss part of a paste
-  that came all at once. Keys typed meanwhile wait their turn. A shell
+  (*Settings › Mouse › Pause after each pasted line*): a slow device could
+  miss part of a paste that came all at once. Keys typed meanwhile wait their turn. A shell
   that asks for bracketed paste still gets the text at once.
 
 ### Fixed

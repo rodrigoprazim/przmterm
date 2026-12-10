@@ -505,7 +505,7 @@ unless chosen:
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
 | `paste_check_breaks` | `0` to `99` | `1` | Pasted text (by the keys or the mouse) with at least this many line breaks is shown to check first, since each line runs as a command (*Settings* › *Mouse* › *Check pasted text*). `0` pastes everything at once. A CR LF counts as one. |
-| `paste_line_delay` | `0` to `1000` (ms) | `5` | Pasted text goes a line at a time, each waiting this long after its Enter, so a slow device (a switch, an OLT) takes every line (*Settings* › *Mouse* › *Pause after each pasted line*). Keys typed meanwhile wait their turn. `0` sends it all at once. Not with bracketed paste (a shell that asks for it gets the text at once, as it wants). |
+| `paste_line_delay` | `0` to `1000` (ms) | `5` | Pasted text goes a line at a time, each waiting this long after its Enter, so a slow device takes every line (*Settings* › *Mouse* › *Pause after each pasted line*). Keys typed meanwhile wait their turn. `0` sends it all at once. Not with bracketed paste (a shell that asks for it gets the text at once, as it wants). |
 
 `[tabs]`, how tabs are shown, opened, closed and switched (*Settings* ›
 *Tabs*):
