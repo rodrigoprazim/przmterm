@@ -7,6 +7,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Tabs in more than one row line up: every tab takes the same width and
+  each row fills the bar, long titles end in "…", + follows the last tab,
+  and the active tab on an upper row is a box outlined in the accent
+  colour instead of its outline running over the tabs below it. *One row* is unchanged.
+
 ## [1.0.0-rc.22] - 2026-12-09
 
 ### Changed
