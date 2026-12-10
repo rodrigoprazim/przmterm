@@ -982,6 +982,8 @@ impl KeymapEditor {
         vault: Option<&[String]>,
     ) {
         let unlock_request = &mut self.unlock_request;
+        // The Send text field, for the Vault menu to type where its cursor is.
+        let send_id = egui::Id::unique("keymap-edit-send");
         let Some(edit) = &mut self.edit else { return };
         // Recording: the next key pressed with its modifiers. The modifiers
         // arrive as keys of their own first: they are held, not recorded.
@@ -1117,6 +1119,7 @@ impl KeymapEditor {
                             ui.vertical(|ui| {
                                 ui.add(
                                     egui::TextEdit::multiline(&mut edit.send)
+                                        .id(send_id)
                                         .hint_text("show ip interface brief\\r")
                                         .font(egui::TextStyle::Monospace)
                                         .desired_rows(5)
@@ -1134,6 +1137,7 @@ impl KeymapEditor {
                                                 *unlock_request |= crate::buttonbar::vault_menu(
                                                     ui,
                                                     &mut edit.send,
+                                                    send_id,
                                                     vault,
                                                 );
                                             },

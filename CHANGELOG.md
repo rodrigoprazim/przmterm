@@ -18,6 +18,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- The *Vault* menu of a button's or a keyboard shortcut's text puts the
+  password or user name where the cursor is (in place of the selection),
+  and the cursor after it. It always went to the end.
 - *Tools › Keyboard Shortcuts*: Send text, Run script and Press button
   each keep their own text. The text typed for one, or the button chosen,
   showed in the others when switching between them.
