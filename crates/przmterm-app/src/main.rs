@@ -8025,13 +8025,12 @@ fn outline_active_tab(
         painter.hline(strip.x_range(), y, stroke);
         return;
     };
-    // Above the last row: a box of its own, its foot in the accent colour
-    // from corner to corner, that crosses no other tab.
+    // Above the last row: a box of its own, outlined in the accent colour,
+    // that crosses no other tab.
     if !joined {
         painter.hline(strip.x_range(), y, stroke);
-        painter.rect_stroke(tab, 6, stroke, egui::StrokeKind::Inside);
-        let foot = egui::Stroke::new(2.0, theme::p().primary);
-        painter.add(egui::Shape::line(rounded_foot(tab.shrink(1.0), 5.0), foot));
+        let accent = egui::Stroke::new(1.0, theme::p().primary);
+        painter.rect_stroke(tab, 6, accent, egui::StrokeKind::Inside);
         return;
     }
     painter.hline(strip.left()..=tab.left(), y, stroke);
@@ -8050,23 +8049,6 @@ fn outline_active_tab(
         y,
         egui::Stroke::new(1.0, fill),
     );
-}
-
-/// The bottom edge of `rect` with its corners rounded by `radius`: up each
-/// side to where the corner starts, around it, and along the foot.
-fn rounded_foot(rect: egui::Rect, radius: f32) -> Vec<egui::Pos2> {
-    const STEPS: usize = 8;
-    let arc = |center: egui::Pos2, from: f32, to: f32| {
-        (0..=STEPS).map(move |i| {
-            let angle = from + (to - from) * i as f32 / STEPS as f32;
-            center + radius * egui::vec2(angle.cos(), angle.sin())
-        })
-    };
-    use std::f32::consts::{FRAC_PI_2, PI};
-    let y = rect.bottom() - radius;
-    arc(egui::pos2(rect.left() + radius, y), PI, FRAC_PI_2)
-        .chain(arc(egui::pos2(rect.right() - radius, y), FRAC_PI_2, 0.0))
-        .collect()
 }
 
 /// Starts dragging `path` from `response`, with its name following the
@@ -9076,18 +9058,6 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_active_foot_follows_the_rounded_corners() {
-        let rect = egui::Rect::from_min_max(egui::pos2(10.0, 0.0), egui::pos2(110.0, 30.0));
-        let foot = rounded_foot(rect, 5.0);
-        let (first, last) = (foot[0], foot[foot.len() - 1]);
-        // From each side where its corner starts, along the bottom between.
-        assert!((first.x - 10.0).abs() < 0.01 && (first.y - 25.0).abs() < 0.01);
-        assert!((last.x - 110.0).abs() < 0.01 && (last.y - 25.0).abs() < 0.01);
-        assert!(foot.iter().any(|p| (p.y - 30.0).abs() < 0.01 && p.x < 20.0));
-        assert!(foot.iter().all(|p| rect.expand(0.01).contains(*p)));
-    }
 
     #[test]
     fn a_tab_icon_keeps_its_hue_and_shows() {
