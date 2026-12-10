@@ -12,7 +12,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Tabs in more than one row line up: every tab takes the same width and
   each row fills the bar, long titles end in "…", + follows the last tab,
   and the active tab on an upper row is a box outlined in the accent
-  colour instead of its outline running over the tabs below it. *One row* is unchanged.
+  colour instead of its outline running over the tabs below it. *One
+  row* is unchanged.
+- p521 0.14.1 and ecdsa 0.17.1 (RUSTSEC-2026-0662; the advisory concerns
+  signing prehashes of 66 bytes or more, while PrzmTerm signs with P-521
+  keys only through ordinary SHA-512 signing).
 
 ## [1.0.0-rc.22] - 2026-12-09
 
