@@ -7,6 +7,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- *Tools › Keyboard Shortcuts*: Send text, Run script and Press button
+  each keep their own text. The text typed for one, or the button chosen,
+  showed in the others when switching between them.
+
 ## [1.0.0-rc.22] - 2026-12-09
 
 ### Changed
