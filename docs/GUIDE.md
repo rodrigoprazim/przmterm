@@ -706,6 +706,12 @@ Folder*, *Upload Files*, *Upload Folder* and *Refresh*. It acts on the
 selection; right-clicking something not selected selects it first. The
 empty part of the list has the folder's menu, with *Copy Folder Path*.
 
+A click on the list gives it the keyboard (until you click the terminal):
+typing the start of a name selects the first file or folder with that
+start and scrolls to it (a pause of a second starts a new search), the
+up and down arrows move the selection, and Enter opens the folder or
+downloads the file.
+
 Click a column's header to sort by it (name, size, date or permissions),
 again to reverse; folders stay on top. Drag the line between two headers
 to resize the columns; double-click it for the first widths. The window

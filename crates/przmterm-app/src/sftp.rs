@@ -90,6 +90,10 @@ pub struct SftpBrowser {
     drag_from: Option<(egui::Pos2, BTreeSet<String>)>,
     /// The last row clicked, for Shift+click ranges.
     anchor: Option<String>,
+    /// What was typed to find a name (the list has the keys), and when the
+    /// last key came: a pause starts a new search.
+    typed: String,
+    typed_at: f64,
     /// The column the list is sorted by, and whether ascending.
     sort: (SortBy, bool),
     /// The widths of Name, Size and Modified, as parts of the list's
@@ -255,6 +259,8 @@ impl SftpBrowser {
             hidden: false,
             drag_from: None,
             anchor: None,
+            typed: String::new(),
+            typed_at: 0.0,
             sort: (SortBy::Name, true),
             columns: COLUMNS,
             footer_h: 40.0,
@@ -686,6 +692,75 @@ impl SftpBrowser {
                 }
             });
         }
+        // A click on the list gives it the keys (not the terminal behind):
+        // typing finds a name, the arrows move, Enter opens.
+        let keys = behind.id;
+        if behind.clicked() {
+            ui.memory_mut(|m| m.request_focus(keys));
+        }
+        let mut jump_to = None;
+        if ui.memory(|m| m.has_focus(keys)) {
+            let names: Vec<(String, bool)> = self
+                .entries
+                .iter()
+                .filter(|e| self.hidden || !e.name.starts_with('.'))
+                .map(|e| (e.name.clone(), e.is_dir))
+                .collect();
+            let (typed, step, enter, now) = ui.input_mut(|i| {
+                let mut typed = String::new();
+                i.events.retain(|e| match e {
+                    egui::Event::Text(t) if !i.modifiers.command => {
+                        typed.push_str(t);
+                        false
+                    }
+                    _ => true,
+                });
+                let step = if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                    1
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    -1
+                } else {
+                    0
+                };
+                let enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+                (typed, step, enter, i.time)
+            });
+            let current = names
+                .iter()
+                .position(|(n, _)| self.anchor.as_ref() == Some(n));
+            let target = if !typed.is_empty() {
+                if now - self.typed_at > TYPE_PAUSE {
+                    self.typed.clear();
+                }
+                self.typed.push_str(&typed);
+                self.typed_at = now;
+                find_typed(&names, &self.typed)
+            } else if step != 0 && !names.is_empty() {
+                Some(match current {
+                    Some(at) => (at as isize + step).clamp(0, names.len() as isize - 1) as usize,
+                    None => 0,
+                })
+            } else {
+                None
+            };
+            if let Some(at) = target {
+                let name = names[at].0.clone();
+                self.selected = BTreeSet::from([name.clone()]);
+                self.anchor = Some(name.clone());
+                jump_to = Some(name);
+            }
+            if enter
+                && live
+                && self.selected.len() == 1
+                && let Some((name, is_dir)) = names.iter().find(|(n, _)| self.selected.contains(n))
+            {
+                if *is_dir {
+                    open_dir = Some(join(&self.dir, name));
+                } else {
+                    download = Some(name.clone());
+                }
+            }
+        }
         let list = egui::ScrollArea::vertical()
             .id_salt(("sftp-list", self.id))
             .max_height(list_h)
@@ -756,6 +831,9 @@ impl SftpBrowser {
                         r
                     });
                     rows.push((e.name.clone(), line.response.rect));
+                    if jump_to.as_ref() == Some(&e.name) {
+                        line.response.scroll_to_me(None);
+                    }
                     let row = line.inner;
                     // Right-click on a row outside the selection selects it;
                     // its menu is for the selection.
@@ -778,6 +856,10 @@ impl SftpBrowser {
                                 chosen = Some(c);
                             }
                         });
+                    }
+                    if row.clicked() || row.secondary_clicked() {
+                        // The list has the keys from now on.
+                        ui.memory_mut(|m| m.request_focus(keys));
                     }
                     if row.clicked() {
                         if range && let Some(anchor) = &self.anchor {
@@ -1328,8 +1410,35 @@ fn resize_columns(columns: [f32; 3], edge: usize, dx: f32, usable: f32) -> [f32;
     [parts[0], parts[1], parts[2]]
 }
 
+/// A pause longer than this (seconds) between keys starts a new search of
+/// the names, as in a file manager.
+const TYPE_PAUSE: f64 = 1.0;
+
+/// The first of `names` (in the list's order) starting with `typed`,
+/// letter case aside.
+fn find_typed(names: &[(String, bool)], typed: &str) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    names
+        .iter()
+        .position(|(n, _)| n.to_lowercase().starts_with(&typed))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typing_finds_a_name_from_its_start() {
+        let names: Vec<(String, bool)> = ["Backups", "tl1.txt", "tmp", "TLS.log"]
+            .iter()
+            .map(|n| (n.to_string(), false))
+            .collect();
+        assert_eq!(find_typed(&names, "t"), Some(1));
+        assert_eq!(find_typed(&names, "tm"), Some(2));
+        // Letter case aside.
+        assert_eq!(find_typed(&names, "tls"), Some(3));
+        assert_eq!(find_typed(&names, "b"), Some(0));
+        assert_eq!(find_typed(&names, "zz"), None);
+    }
+
     #[test]
     fn the_columns_never_ask_for_more_than_there_is() {
         // Every share a drag can leave, at every width a window can have

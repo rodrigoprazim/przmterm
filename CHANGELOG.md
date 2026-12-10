@@ -25,6 +25,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- The SFTP/SCP file browser keeps the keyboard once its list is clicked:
+  typing the start of a name selects and shows it, the arrows move, Enter
+  opens a folder or downloads a file. Letters typed there went to the
+  terminal behind.
 - A remote side that sets 80 (or 132) columns, as some devices do when a
   session starts, now gets a clean screen with the text before it kept in
   the history, as on a new page. The window keeps its width. Its output
