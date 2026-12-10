@@ -17,7 +17,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 32] = [
+pub const COMMANDS: [Command; 34] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -101,6 +101,16 @@ pub const COMMANDS: [Command; 32] = [
     Command {
         id: "toggle_scripts",
         label: "Hide / show the script list",
+        default: None,
+    },
+    Command {
+        id: "open_sessions",
+        label: "Open the session list",
+        default: None,
+    },
+    Command {
+        id: "open_scripts",
+        label: "Open the script list",
         default: None,
     },
     Command {
@@ -527,7 +537,11 @@ struct Edit {
     recording: bool,
     kind: Kind,
     command: &'static str,
-    text: String,
+    /// Each choice keeps its own: switching between them shows each one's
+    /// as it was left, and only the chosen one is saved.
+    send: String,
+    script: String,
+    button: String,
     /// Only when, for Send text.
     only_when: String,
     error: Option<String>,
@@ -670,16 +684,12 @@ impl KeymapEditor {
         let Some((keys, b)) = self.rows.get(i) else {
             return;
         };
-        let (kind, command, text) = match b.does() {
-            Ok(Does::Command(id)) => (
-                Kind::Command,
-                command(id).map_or(COMMANDS[0].id, |c| c.id),
-                String::new(),
-            ),
-            Ok(Does::Send(t)) => (Kind::Send, COMMANDS[0].id, t.to_string()),
-            Ok(Does::Script(s)) => (Kind::Script, COMMANDS[0].id, s.to_string()),
-            Ok(Does::Button(s)) => (Kind::Button, COMMANDS[0].id, s.to_string()),
-            Err(_) => (Kind::Command, COMMANDS[0].id, String::new()),
+        let (kind, command) = match b.does() {
+            Ok(Does::Command(id)) => (Kind::Command, command(id).map_or(COMMANDS[0].id, |c| c.id)),
+            Ok(Does::Send(_)) => (Kind::Send, COMMANDS[0].id),
+            Ok(Does::Script(_)) => (Kind::Script, COMMANDS[0].id),
+            Ok(Does::Button(_)) => (Kind::Button, COMMANDS[0].id),
+            Err(_) => (Kind::Command, COMMANDS[0].id),
         };
         self.edit = Some(Edit {
             index: Some(i),
@@ -687,7 +697,9 @@ impl KeymapEditor {
             recording: false,
             kind,
             command,
-            text,
+            send: b.send.clone(),
+            script: b.script.clone(),
+            button: b.button.clone(),
             only_when: b.only_when.clone(),
             error: None,
             authorized,
@@ -863,7 +875,9 @@ impl KeymapEditor {
                         recording: false,
                         kind: Kind::Command,
                         command: c.id,
-                        text: String::new(),
+                        send: String::new(),
+                        script: String::new(),
+                        button: String::new(),
                         only_when: String::new(),
                         error: None,
                         authorized: false,
@@ -890,7 +904,9 @@ impl KeymapEditor {
                                 recording: true,
                                 kind: Kind::Send,
                                 command: COMMANDS[0].id,
-                                text: String::new(),
+                                send: String::new(),
+                                script: String::new(),
+                                button: String::new(),
                                 only_when: String::new(),
                                 error: None,
                                 authorized: false,
@@ -966,6 +982,8 @@ impl KeymapEditor {
         vault: Option<&[String]>,
     ) {
         let unlock_request = &mut self.unlock_request;
+        // The Send text field, for the Vault menu to type where its cursor is.
+        let send_id = egui::Id::unique("keymap-edit-send");
         let Some(edit) = &mut self.edit else { return };
         // Recording: the next key pressed with its modifiers. The modifiers
         // arrive as keys of their own first: they are held, not recorded.
@@ -1100,7 +1118,8 @@ impl KeymapEditor {
                         Kind::Send => {
                             ui.vertical(|ui| {
                                 ui.add(
-                                    egui::TextEdit::multiline(&mut edit.text)
+                                    egui::TextEdit::multiline(&mut edit.send)
+                                        .id(send_id)
                                         .hint_text("show ip interface brief\\r")
                                         .font(egui::TextStyle::Monospace)
                                         .desired_rows(5)
@@ -1117,7 +1136,8 @@ impl KeymapEditor {
                                             |ui| {
                                                 *unlock_request |= crate::buttonbar::vault_menu(
                                                     ui,
-                                                    &mut edit.text,
+                                                    &mut edit.send,
+                                                    send_id,
                                                     vault,
                                                 );
                                             },
@@ -1135,10 +1155,10 @@ impl KeymapEditor {
                                         && let Some(name) =
                                             crate::buttonbar::pick_script(Some(config_dir))
                                     {
-                                        edit.text = name;
+                                        edit.script = name;
                                     }
                                     ui.add(
-                                        egui::TextEdit::singleline(&mut edit.text)
+                                        egui::TextEdit::singleline(&mut edit.script)
                                             .hint_text("script name")
                                             .desired_width(ui.available_width()),
                                     );
@@ -1149,10 +1169,10 @@ impl KeymapEditor {
                             crate::theme::sunken_combos(ui);
                             crate::theme::combo("keymap-button")
                                 .width(field)
-                                .selected_text(if edit.text.is_empty() {
+                                .selected_text(if edit.button.is_empty() {
                                     "choose a button"
                                 } else {
-                                    edit.text.as_str()
+                                    edit.button.as_str()
                                 })
                                 .show_ui(ui, |ui| {
                                     crate::theme::compact_menu(ui);
@@ -1160,7 +1180,7 @@ impl KeymapEditor {
                                         ui.weak("No buttons yet");
                                     }
                                     for b in buttons {
-                                        ui.selectable_value(&mut edit.text, b.clone(), b);
+                                        ui.selectable_value(&mut edit.button, b.clone(), b);
                                     }
                                 });
                         }
@@ -1240,7 +1260,6 @@ cursor (the prompt): the text is sent only when it matches",
             }
             return;
         };
-        let text = edit.text.trim().to_string();
         let mut b = Binding {
             keys: keys.chord().text(),
             ..Default::default()
@@ -1248,11 +1267,11 @@ cursor (the prompt): the text is sent only when it matches",
         match edit.kind {
             Kind::Command => b.command = edit.command.into(),
             Kind::Send => {
-                b.send = edit.text.clone();
+                b.send = edit.send.clone();
                 b.only_when = edit.only_when.trim().to_string();
             }
-            Kind::Script => b.script = text,
-            Kind::Button => b.button = text,
+            Kind::Script => b.script = edit.script.trim().to_string(),
+            Kind::Button => b.button = edit.button.trim().to_string(),
         }
         if let Err(e) = b.does() {
             edit.error = Some(match edit.kind {

@@ -905,6 +905,18 @@ impl Pane {
         self.queue.extend(chunks.iter().cloned());
     }
 
+    /// Sends what was typed or pasted: lines of it (pasted text) one at a
+    /// time, each followed by `pause`, behind whatever is still queued, so
+    /// nothing overtakes it.
+    pub fn send_typed(&mut self, bytes: &[u8], pause: std::time::Duration) {
+        let chunks = typed_chunks(bytes, pause);
+        if self.queue.is_empty() && self.queue_at.is_none() && chunks.len() == 1 {
+            self.send(bytes);
+        } else {
+            self.queue.extend(chunks);
+        }
+    }
+
     /// Sends what is due from the macro queue. Returns when to come back for
     /// the rest, if a pause is pending.
     pub fn run_queue(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
@@ -1364,8 +1376,58 @@ impl Pane {
     }
 }
 
+/// Typed or pasted bytes in pieces: one per line (up to and with its CR),
+/// `pause` after each but the last. In one piece without a pause, or with
+/// at most one CR (a key, a line).
+fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
+    let lines = bytes.iter().filter(|&&b| b == b'\r').count();
+    if pause.is_zero() || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
+        return vec![Chunk::Bytes(bytes.to_vec())];
+    }
+    let mut chunks = Vec::new();
+    for piece in bytes.split_inclusive(|&b| b == b'\r') {
+        if !chunks.is_empty() {
+            chunks.push(Chunk::Pause(pause));
+        }
+        chunks.push(Chunk::Bytes(piece.to_vec()));
+    }
+    chunks
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pasted_lines_go_one_at_a_time() {
+        let pause = std::time::Duration::from_millis(5);
+        let bytes = |c: &Chunk| match c {
+            Chunk::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+            Chunk::Pause(_) => "|".into(),
+            Chunk::Vault { .. } => "?".into(),
+        };
+        let text = |input: &[u8], pause| {
+            typed_chunks(input, pause)
+                .iter()
+                .map(bytes)
+                .collect::<Vec<_>>()
+                .join("")
+        };
+        // A key, a line: as they are.
+        assert_eq!(typed_chunks(b"l", pause).len(), 1);
+        assert_eq!(typed_chunks(b"show ver\r", pause).len(), 1);
+        // Lines: a pause after each, but the last.
+        assert_eq!(
+            text(b"conf t\rint 1\rend\r", pause),
+            "conf t\r|int 1\r|end\r"
+        );
+        // A last line without Enter waits after the one before it.
+        assert_eq!(text(b"a\rb", pause), "a\r|b");
+        // No pause chosen: all at once.
+        assert_eq!(
+            typed_chunks(b"a\rb\rc\r", std::time::Duration::ZERO).len(),
+            1
+        );
+    }
+
     use super::*;
     use przmterm_core::Protocol;
 

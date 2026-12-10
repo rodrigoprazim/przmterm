@@ -36,7 +36,16 @@ folds to its edge, opens over the terminal while the pointer is on a tab,
 and folds again a moment after the pointer leaves (the terminal keeps its
 size); its pin pins it again. Drag its right edge, pinned or open over the
 terminal, to make it wider or narrower; PrzmTerm opens with it as it was
-left, pinned or not and as wide. **Quick connect** takes `user@host:port` (also
+left, pinned or not and as wide. Two keyboard shortcuts, with no key until
+you give them one in *Tools › Keyboard Shortcuts*, open the session list
+or the script list with the keyboard in its search: unpinned, the list
+opens over the terminal and stays, the pointer away or not, until Escape,
+the same shortcut again, or a session opened or a script run from it.
+They do nothing for a list taken off in *View*. While the search has the
+keyboard, the first session (or script) is marked, and the first match
+as you type; the up and down arrows move the mark through the list,
+right and left open and close the marked folder, and Enter connects the
+marked session (runs the marked script, or opens or closes the folder). **Quick connect** takes `user@host:port` (also
 `telnet://host` and `serial://PORT@BAUD`) and connects on Enter; its field,
 after a ⚡ (a click on it puts the keyboard in the field), takes the width
 the row leaves, and what is wrong with a target shows under
@@ -371,6 +380,9 @@ until chosen but the last:
   or the mouse, with at least that many line breaks is shown to check
   first. Off, everything is pasted at once, and each line runs as a
   command.
+- *Pause after each pasted line* (5 ms): pasted text goes a line at a
+  time, each waiting this long after its Enter, so that a slow device
+  takes every line; 0 sends it all at once.
 
 Dialogs can be used from the keyboard: Tab and Shift+Tab go from control to
 control (the one with the keyboard is ringed in blue) and Space presses or
@@ -698,6 +710,12 @@ Right-click a file or folder for its menu: *Open* (folders), *Download*,
 Folder*, *Upload Files*, *Upload Folder* and *Refresh*. It acts on the
 selection; right-clicking something not selected selects it first. The
 empty part of the list has the folder's menu, with *Copy Folder Path*.
+
+A click on the list gives it the keyboard (until you click the terminal):
+typing the start of a name selects the first file or folder with that
+start and scrolls to it (a pause of a second starts a new search), the
+up and down arrows move the selection, and Enter opens the folder or
+downloads the file.
 
 Click a column's header to sort by it (name, size, date or permissions),
 again to reverse; folders stay on top. Drag the line between two headers

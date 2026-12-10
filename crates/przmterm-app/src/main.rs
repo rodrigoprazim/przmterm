@@ -36,6 +36,7 @@ mod shell;
 mod theme;
 mod titlebar;
 mod transfer;
+mod treenav;
 mod update;
 mod vault;
 mod view;
@@ -1302,6 +1303,9 @@ enum Action {
     ToggleSessions,
     /// The same for the scripts.
     ToggleScripts,
+    /// Opens the side panel on this page with its search ready: unpinned,
+    /// over the terminal until Escape or a session or script is opened.
+    OpenSide(SidePage),
     /// Pins or unpins the side panel, on the page it shows.
     TogglePin,
     /// The font of the active pane, by points (not saved).
@@ -1374,6 +1378,15 @@ struct PrzmApp {
     /// Unpinned, the list is open over the terminal; with when the pointer
     /// left it, while it is away.
     sessions_peek: Option<Option<f64>>,
+    /// The unpinned list was opened by its shortcut: it stays open, the
+    /// pointer away or not, until Escape, the shortcut again, or a session
+    /// or script is opened from it.
+    side_held: bool,
+    /// The side panel's search takes the keys at its next frame.
+    side_search_focus: bool,
+    /// The arrows and Enter in the session list and in the script list.
+    session_nav: treenav::TreeNav,
+    script_nav: treenav::TreeNav,
     /// How wide the list is, pinned or opened over the terminal.
     sessions_width: f32,
     /// Counts the times the list was pinned: each time is a new panel,
@@ -1634,6 +1647,10 @@ impl PrzmApp {
             drag_unlocked: false,
             sessions_hidden: !prefs.session_list.pinned,
             sessions_peek: None,
+            side_held: false,
+            side_search_focus: false,
+            session_nav: treenav::TreeNav::default(),
+            script_nav: treenav::TreeNav::default(),
             sessions_width: (prefs.session_list.width as f32).max(SESSIONS_NARROWEST),
             sessions_pinnings: 0,
             session_filter: String::new(),
@@ -2795,6 +2812,32 @@ impl PrzmApp {
         self.save_prefs();
     }
 
+    /// The side panel on `page`, its search taking the keys. Unpinned, it
+    /// opens over the terminal and stays until Escape or a session or
+    /// script is opened; the shortcut again while it shows closes it.
+    fn open_side(&mut self, page: SidePage) {
+        let pinned = !self.sessions_hidden;
+        if !pinned && self.side_held && self.prefs.session_list.page == page {
+            self.close_side();
+            return;
+        }
+        if self.prefs.session_list.page != page {
+            self.prefs.session_list.page = page;
+            self.save_prefs();
+        }
+        if !pinned {
+            self.sessions_peek = Some(None);
+            self.side_held = true;
+        }
+        self.side_search_focus = true;
+    }
+
+    /// Closes the unpinned list opened by its shortcut.
+    fn close_side(&mut self) {
+        self.side_held = false;
+        self.sessions_peek = None;
+    }
+
     /// The side panel's pin: lit while pinned; unpinned, the panel hides to
     /// the rail and opens while the pointer is on it.
     fn pin_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>, pinned: bool) {
@@ -2902,14 +2945,24 @@ impl PrzmApp {
                 });
             }
         });
+        // While the search has the keys, the arrows move through the list
+        // and Enter opens what is marked (the first match, to begin with).
+        let search_id = egui::Id::unique("session-search");
+        let searching = ui.memory(|m| m.has_focus(search_id));
+        let filter_now = self.session_filter.trim().to_lowercase();
+        self.session_nav.keys(ui, searching, &filter_now);
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.session_filter)
+                .id(search_id)
                 .hint_text(icons::hint(ui, "Name, host or IP"))
                 .desired_width(f32::INFINITY),
         );
-        // Enter connects to the first match; Esc clears the search.
-        let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        // Esc takes the focus off the field before we see it.
+        // Opened by its shortcut: ready to type.
+        if std::mem::take(&mut self.side_search_focus) {
+            search.request_focus();
+        }
+        // Esc clears the search (it takes the focus off the field before
+        // we see it).
         if (search.has_focus() || search.lost_focus())
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
         {
@@ -2966,16 +3019,6 @@ impl PrzmApp {
                     {
                         ui.weak("No session matches.");
                     }
-                    if search_enter
-                        && let Some(first) = self
-                            .sessions
-                            .root
-                            .all_sessions()
-                            .into_iter()
-                            .find(|s| session_matches(s, &filter))
-                    {
-                        picked.push(TreeAction::Connect(first.clone()));
-                    }
                     let open: std::collections::HashSet<PathBuf> = self
                         .tabs
                         .iter()
@@ -2993,8 +3036,10 @@ impl PrzmApp {
                         &open,
                         self.tree_expand.take(),
                         &self.prefs.closed_folders,
+                        &mut self.session_nav,
                     );
                 }
+                self.session_nav.end();
                 if !self.sessions.errors.is_empty() {
                     ui.separator();
                     let n = self.sessions.errors.len();
@@ -3274,8 +3319,15 @@ impl PrzmApp {
         if self.sessions_peek.is_none() {
             return;
         }
+        // Opened by its shortcut: Escape closes it (its search takes the
+        // keys, and lets go of them on Escape before anyone looks).
+        if self.side_held && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.close_side();
+            return;
+        }
         let width = self.sessions_width.max(SESSIONS_MIN_PEEK);
         let mut resized = None;
+        let before = actions.len();
         let shown = egui::Area::new(egui::Id::unique("sessions-peek"))
             .order(egui::Order::Middle)
             .fixed_pos(strip.right_top())
@@ -3321,6 +3373,22 @@ impl PrzmApp {
             self.sessions_width = width;
         }
         self.keep_sessions_width(&ctx);
+        if self.side_held {
+            // Held open until a session or script is opened from it.
+            let opened = actions[before..].iter().any(|a| {
+                matches!(
+                    a,
+                    Action::Open(_) | Action::OpenHere(..) | Action::RunScriptFile(..)
+                )
+            });
+            if opened {
+                self.close_side();
+                ctx.request_repaint();
+            } else {
+                self.sessions_peek = Some(None);
+            }
+            return;
+        }
         // Kept open while the pointer is on the strip or the list, a menu
         // or a dialog of it is open, or something is being dragged; closed a
         // moment after the pointer leaves.
@@ -3697,6 +3765,11 @@ impl PrzmApp {
             }
             Action::ToggleSessions => self.toggle_side(Some(SidePage::Sessions)),
             Action::ToggleScripts => self.toggle_side(Some(SidePage::Scripts)),
+            Action::OpenSide(page) => {
+                // The keys go to its search, not back to the terminal.
+                self.open_side(page);
+                return;
+            }
             Action::TogglePin => self.toggle_side(None),
             Action::Zoom(points) => self.tab_mut().pane_mut().view.zoom(points),
             Action::ZoomReset => self.tab_mut().pane_mut().view.reset_zoom(),
@@ -4069,10 +4142,11 @@ impl PrzmApp {
                 }
             }
             Action::Paste => {
+                let pause = self.paste_pause();
                 let pane = self.tab_mut().pane_mut();
                 let bytes = pane.view.paste_clipboard(&pane.term);
                 if !bytes.is_empty() && !pane.transport.is_closed() {
-                    pane.send(&bytes);
+                    pane.send_typed(&bytes, pause);
                 }
             }
             Action::SelectAll => {
@@ -4361,6 +4435,14 @@ impl PrzmApp {
             "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
             "toggle_sessions" => Action::ToggleSessions,
             "toggle_scripts" => Action::ToggleScripts,
+            // Only while the page is on the panel (View).
+            "open_sessions" if self.prefs.session_list.sessions_tab => {
+                Action::OpenSide(SidePage::Sessions)
+            }
+            "open_scripts" if self.prefs.session_list.scripts_tab => {
+                Action::OpenSide(SidePage::Scripts)
+            }
+            "open_sessions" | "open_scripts" => return None,
             "zoom_in" => Action::Zoom(1.0),
             "zoom_out" => Action::Zoom(-1.0),
             "zoom_reset" => Action::ZoomReset,
@@ -4655,6 +4737,7 @@ impl PrzmApp {
     /// (to copy something into it from another session, say).
     fn paste_dialog(&mut self, ctx: &egui::Context) {
         let broadcast = self.broadcast;
+        let pause = self.paste_pause();
         let center = ctx.content_rect().center();
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
@@ -4754,7 +4837,7 @@ impl PrzmApp {
             let bytes = crate::input::encode_paste(&text, bracketed);
             for (i, p) in tab.panes.iter_mut().enumerate() {
                 if (i == target || broadcast) && !p.transport.is_closed() {
-                    p.send(&bytes);
+                    p.send_typed(&bytes, pause);
                 }
             }
         }
@@ -5887,8 +5970,15 @@ impl PrzmApp {
 
     /// The current window's active tab: its panes, typing, pasting, and
     /// "send to all".
+    /// How long each line of pasted text waits after its Enter
+    /// (*Settings* › *Mouse*).
+    fn paste_pause(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.prefs.mouse.paste_line_delay.into())
+    }
+
     fn terminal_area(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let ctx = ui.ctx().clone();
+        let paste_pause = self.paste_pause();
         if self.tab().lock.is_some() {
             egui::CentralPanel::default().show(ui, |ui| self.locked_ui(ui));
             return;
@@ -6063,7 +6153,7 @@ impl PrzmApp {
                             pane.cancel_retry();
                         }
                     } else {
-                        pane.send(&out.input);
+                        pane.send_typed(&out.input, paste_pause);
                         if active {
                             typed = Some(out.input.clone());
                         }
@@ -8115,6 +8205,7 @@ fn folder_ui(
     open: &std::collections::HashSet<PathBuf>,
     expand: Option<bool>,
     closed: &std::collections::BTreeSet<String>,
+    nav: &mut treenav::TreeNav,
 ) {
     for f in &folder.folders {
         if !filter.is_empty() && !f.all_sessions().iter().any(|s| session_matches(s, filter)) {
@@ -8128,11 +8219,15 @@ fn folder_ui(
             !closed.contains(&key),
         );
         let was_open = state.is_open();
+        let row = treenav::Row::Folder(f.dir.clone());
         if !filter.is_empty() {
             state.set_open(true); // show every match while searching
         } else if let Some(open) = expand {
             state.set_open(open); // Expand all, Collapse all
+        } else if let Some(open) = nav.fold_for(&row, was_open) {
+            state.set_open(open); // the arrows, Enter
         }
+        let at = nav.place(row);
         let header = crate::theme::tree_node(
             state,
             ui,
@@ -8141,10 +8236,11 @@ fn folder_ui(
                 tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
             },
             |ui| {
-                folder_ui(ui, f, picked, drag, filter, open, expand, closed);
+                folder_ui(ui, f, picked, drag, filter, open, expand, closed, nav);
             },
         );
         let r = header.inner;
+        nav.drawn(ui, at, &r);
         // A click on the name opens or closes it, like the arrow.
         if r.clicked()
             && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
@@ -8253,6 +8349,9 @@ fn folder_ui(
             color: theme::folder_color(s.color.as_deref()),
         };
         let response = tree_row(ui, drag, kind, s.name.clone().into());
+        if nav.row(ui, treenav::Row::Item(s.path.clone()), &response) {
+            picked.push(TreeAction::Connect(s.clone()));
+        }
         if drag {
             drag_item(ui, &response, &s.path, &s.name);
         }

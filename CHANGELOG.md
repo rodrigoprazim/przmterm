@@ -7,8 +7,42 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard shortcuts to open the session list and the script list with
+  the keyboard in their search (`open_sessions`, `open_scripts`, no key
+  until given one in *Tools › Keyboard Shortcuts*). Unpinned, the list
+  opens over the terminal and stays until Escape, the shortcut again, or a
+  session opened or a script run from it. They do nothing for a list
+  taken off in *View*.
+- The session list and the script list move with the keyboard while
+  their search has it: the first item (or the first match) is marked, the
+  up and down arrows move the mark, right and left open and close a
+  folder, and Enter connects the session or runs the script marked.
+
+### Changed
+
+- Pasted text goes a line at a time, each waiting 5 ms after its Enter
+  (*Settings › Mouse › Pause after each pasted line*): a slow device could
+  miss part of a paste that came all at once. Keys typed meanwhile wait their turn. A shell
+  that asks for bracketed paste still gets the text at once.
+
 ### Fixed
 
+- The SFTP/SCP file browser keeps the keyboard once its list is clicked:
+  typing the start of a name selects and shows it, the arrows move, Enter
+  opens a folder or downloads a file. Letters typed there went to the
+  terminal behind.
+- A remote side that sets 80 (or 132) columns, as some devices do when a
+  session starts, now gets a clean screen with the text before it kept in
+  the history, as on a new page. The window keeps its width. Its output
+  was written over, or among, what was already on the screen.
+- The *Vault* menu of a button's or a keyboard shortcut's text puts the
+  password or user name where the cursor is (in place of the selection),
+  and the cursor after it. It always went to the end.
+- *Tools › Keyboard Shortcuts*: Send text, Run script and Press button
+  each keep their own text. The text typed for one, or the button chosen,
+  showed in the others when switching between them.
 - Tabs in more than one row line up: every tab takes the same width and
   each row fills the bar, long titles end in "…", + follows the last tab,
   and the active tab on an upper row is a box outlined in the accent

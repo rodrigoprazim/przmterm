@@ -921,6 +921,32 @@ impl Screen {
         self.move_to(cursor.row, cursor.col);
     }
 
+    /// What a VT100 does when the 80/132 column mode is set (DECCOLM),
+    /// but the width, which stays the window's: the screen is cleared, the
+    /// scroll margins reset and the cursor goes home. On the main screen
+    /// its lines go into the history first, as on a new page. A device that
+    /// sets 80 columns as it starts writes on a clean screen, not over (or,
+    /// in insert mode, among) what was there.
+    fn column_mode(&mut self) {
+        if self.primary.is_none() {
+            let used = (0..self.rows)
+                .rev()
+                .find(|&r| self.lines[r].iter().any(|c| c.ch != ' '));
+            if let Some(last) = used {
+                for r in 0..=last {
+                    let line = self.lines[r].clone();
+                    self.push_scrollback(line);
+                }
+            }
+        }
+        for r in 0..self.rows {
+            self.erase_cells(r, 0, self.cols);
+        }
+        self.scroll_top = 0;
+        self.scroll_bottom = self.rows - 1;
+        self.move_to(0, 0);
+    }
+
     fn enter_alt_screen(&mut self) {
         if self.primary.is_some() {
             return;
@@ -985,6 +1011,8 @@ impl Screen {
                     }
                 }
                 (true, 2004) => self.bracketed_paste = on,
+                // 132 or 80 columns: the width stays the window's.
+                (true, 3) => self.column_mode(),
                 (false, 4) => self.insert_mode = on,
                 (private, mode) => unsupported(&format!(
                     "mode {}{mode} {}",
@@ -1639,6 +1667,26 @@ mod tests {
         let t = term(10, 2, "\x1b(0lqqk\x1b(B ok\r\n\x1b)0\x0ex\x0fx");
         assert_eq!(t.screen().line_text(0), "┌──┐ ok");
         assert_eq!(t.screen().line_text(1), "│x");
+    }
+
+    #[test]
+    fn the_column_mode_starts_a_new_page() {
+        // A banner, then a device's start-up: margins, origin, autowrap,
+        // new line mode off, insert mode on, 80 columns.
+        let mut t = Terminal::with_scrollback(20, 6, 100);
+        t.feed(b"banner one\r\nbanner two\r\n$ telnet olt\r\n");
+        t.feed(b"\x1b[;r\x1b[?6l\x1b[?7l\x1b[20l\x1b[4h\x1b[?3l\r\n< \r\n\n   ALARM\r\n");
+        let s = t.screen();
+        // On a clean screen, nothing written over or among the old text…
+        assert_eq!(s.line_text(0), "");
+        assert_eq!(s.line_text(1), "<");
+        assert_eq!(s.line_text(3), "   ALARM");
+        // …which is in the history, in order.
+        assert_eq!(s.cols(), 20);
+        let history: Vec<String> = (0..s.scrollback_len())
+            .map(|i| cells_text(s.scrollback_line(i).unwrap()))
+            .collect();
+        assert_eq!(history, ["banner one", "banner two", "$ telnet olt"]);
     }
 
     #[test]
