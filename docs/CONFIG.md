@@ -392,6 +392,8 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `reset_terminal` | Reset terminal: the active pane's terminal modes back to their defaults, text kept | — |
 | `toggle_sessions` | Hide / show the session list | `Cmd+Shift+S` |
 | `toggle_scripts` | Hide / show the script list | — |
+| `open_sessions` | Open the session list | — |
+| `open_scripts` | Open the script list | — |
 | `zoom_in` | Zoom in: the active pane's font a point bigger, not saved (`Equals` also takes `+`) | `Cmd+Equals` |
 | `zoom_out` | Zoom out: a point smaller | `Cmd+Minus` |
 | `zoom_reset` | Reset the zoom: back to the pane's own size | `Cmd+0` |
@@ -460,6 +462,7 @@ hide_pointer = false
 open_urls = true
 triple_click_newline = false
 paste_check_breaks = 1
+paste_line_delay = 5
 
 [tabs]
 double_click = "clone"
@@ -502,6 +505,7 @@ unless chosen:
 | `open_urls` | `true` or `false` | `false` | Ctrl+click (⌘+click on a Mac) on a web address opens it. |
 | `triple_click_newline` | `true` or `false` | `false` | A triple-click selects the line with its line break. |
 | `paste_check_breaks` | `0` to `99` | `1` | Pasted text (by the keys or the mouse) with at least this many line breaks is shown to check first, since each line runs as a command (*Settings* › *Mouse* › *Check pasted text*). `0` pastes everything at once. A CR LF counts as one. |
+| `paste_line_delay` | `0` to `1000` (ms) | `5` | Pasted text goes a line at a time, each waiting this long after its Enter, so a slow device takes every line (*Settings* › *Mouse* › *Pause after each pasted line*). Keys typed meanwhile wait their turn. `0` sends it all at once. Not with bracketed paste (a shell that asks for it gets the text at once, as it wants). |
 
 `[tabs]`, how tabs are shown, opened, closed and switched (*Settings* ›
 *Tabs*):

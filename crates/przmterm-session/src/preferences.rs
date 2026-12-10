@@ -86,6 +86,10 @@ pub struct MouseOptions {
     /// breaks is shown to check first, since each line runs as a command;
     /// 0 pastes everything at once.
     pub paste_check_breaks: u32,
+    /// Milliseconds to wait after each line of pasted text is sent (after
+    /// its Enter), so that a slow device takes every line; 0 sends it all
+    /// at once. Typed text waits its turn behind the lines.
+    pub paste_line_delay: u32,
 }
 
 impl Default for MouseOptions {
@@ -98,6 +102,7 @@ impl Default for MouseOptions {
             open_urls: false,
             triple_click_newline: false,
             paste_check_breaks: 1,
+            paste_line_delay: 5,
         }
     }
 }

@@ -473,6 +473,8 @@ impl ButtonBarUi {
         let center = ctx.content_rect().center();
 
         let mut commit = false;
+        // The Send field, for the Vault menu to type where its cursor is.
+        let send_id = egui::Id::unique("button-edit-send");
         if let Some(edit) = &mut self.button_edit {
             let mut done = None; // Some(true) save, Some(false) cancel
             egui::Window::new(if edit.index.is_some() {
@@ -503,6 +505,7 @@ impl ButtonBarUi {
                         ui.label("Send");
                         ui.add(
                             egui::TextEdit::multiline(&mut edit.button.send)
+                                .id(send_id)
                                 .hint_text("show ip interface brief\\r")
                                 .font(egui::TextStyle::Monospace)
                                 .desired_rows(3)
@@ -517,7 +520,7 @@ impl ButtonBarUi {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     self.unlock_request |=
-                                        vault_menu(ui, &mut edit.button.send, vault);
+                                        vault_menu(ui, &mut edit.button.send, send_id, vault);
                                 },
                             );
                         });
@@ -788,7 +791,14 @@ pub fn guard_allows(pattern: &str, line: &str) -> Result<bool, String> {
     re.is_match(line).map_err(|e| e.to_string())
 }
 
-pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>) -> bool {
+/// The Vault menu beside a text field (`text_id`: its id): what is chosen
+/// goes in where its cursor was, in place of what was selected.
+pub fn vault_menu(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    text_id: egui::Id,
+    names: Option<&[String]>,
+) -> bool {
     use przmterm_session::buttons::{VaultField, vault_reference};
     let mut unlock = false;
     crate::theme::menu_button(
@@ -817,7 +827,12 @@ pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>
                                 ("Key passphrase", VaultField::Passphrase),
                             ] {
                                 if ui.button(label).clicked() {
-                                    text.push_str(&vault_reference(name, field));
+                                    insert_in_field(
+                                        ui.ctx(),
+                                        text_id,
+                                        text,
+                                        &vault_reference(name, field),
+                                    );
                                     ui.close();
                                 }
                             }
@@ -833,6 +848,38 @@ pub fn vault_menu(ui: &mut egui::Ui, text: &mut String, names: Option<&[String]>
          kept here; the secret stays in the encrypted vault.",
     );
     unlock
+}
+
+/// Puts `insert` into a text field's `text` where its cursor is (in place
+/// of the selection), or at the end if it never had one, and leaves the
+/// cursor after it, the keys back in the field.
+pub fn insert_in_field(ctx: &egui::Context, id: egui::Id, text: &mut String, insert: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let range = state.cursor.char_range().map(|r| {
+        let [a, b] = r.sorted_cursors();
+        (a.index.0, b.index.0)
+    });
+    let at = insert_at(text, range, insert);
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(at),
+        )));
+    state.store(ctx, id);
+    ctx.memory_mut(|m| m.request_focus(id));
+}
+
+/// `insert` in place of the characters `range` (start, end) of `text`, or
+/// at its end without one; where the cursor goes after it, in characters.
+fn insert_at(text: &mut String, range: Option<(usize, usize)>, insert: &str) -> usize {
+    let chars = text.chars().count();
+    let (from, to) = range.map_or((chars, chars), |(a, b)| {
+        (a.min(b).min(chars), a.max(b).min(chars))
+    });
+    let byte = |c: usize| text.char_indices().nth(c).map_or(text.len(), |(i, _)| i);
+    let (start, end) = (byte(from), byte(to));
+    text.replace_range(start..end, insert);
+    from + insert.chars().count()
 }
 
 pub fn pick_script(config_dir: Option<&Path>) -> Option<String> {
@@ -899,6 +946,24 @@ fn buttons_that_fit(ui: &egui::Ui, buttons: &[MacroButton]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_vault_goes_where_the_cursor_is() {
+        let reference = "${vault:core/password}";
+        // The cursor in the middle, in characters (é is one).
+        let mut text = String::from("ssh é\\r");
+        let at = insert_at(&mut text, Some((5, 5)), reference);
+        assert_eq!(text, format!("ssh é{reference}\\r"));
+        assert_eq!(at, 5 + reference.chars().count());
+        // A selection is replaced.
+        let mut text = String::from("enable\\rOLD\\r");
+        insert_at(&mut text, Some((11, 8)), reference);
+        assert_eq!(text, format!("enable\\r{reference}\\r"));
+        // Never focused: at the end.
+        let mut text = String::from("login ");
+        insert_at(&mut text, None, reference);
+        assert_eq!(text, format!("login {reference}"));
+    }
+
     use super::*;
 
     #[test]
