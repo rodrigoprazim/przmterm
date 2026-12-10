@@ -25,6 +25,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- A remote side that sets 80 (or 132) columns, as some devices do when a
+  session starts, now gets a clean screen with the text before it kept in
+  the history, as on a new page. The window keeps its width. Its output
+  was written over, or among, what was already on the screen.
 - The *Vault* menu of a button's or a keyboard shortcut's text puts the
   password or user name where the cursor is (in place of the selection),
   and the cursor after it. It always went to the end.
