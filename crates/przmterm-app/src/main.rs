@@ -36,6 +36,7 @@ mod shell;
 mod theme;
 mod titlebar;
 mod transfer;
+mod treenav;
 mod update;
 mod vault;
 mod view;
@@ -1327,6 +1328,9 @@ struct PrzmApp {
     side_held: bool,
     /// The side panel's search takes the keys at its next frame.
     side_search_focus: bool,
+    /// The arrows and Enter in the session list and in the script list.
+    session_nav: treenav::TreeNav,
+    script_nav: treenav::TreeNav,
     /// How wide the list is, pinned or opened over the terminal.
     sessions_width: f32,
     /// Counts the times the list was pinned: each time is a new panel,
@@ -1583,6 +1587,8 @@ impl PrzmApp {
             sessions_peek: None,
             side_held: false,
             side_search_focus: false,
+            session_nav: treenav::TreeNav::default(),
+            script_nav: treenav::TreeNav::default(),
             sessions_width: (prefs.session_list.width as f32).max(SESSIONS_NARROWEST),
             sessions_pinnings: 0,
             session_filter: String::new(),
@@ -2875,8 +2881,15 @@ impl PrzmApp {
                 });
             }
         });
+        // While the search has the keys, the arrows move through the list
+        // and Enter opens what is marked (the first match, to begin with).
+        let search_id = egui::Id::unique("session-search");
+        let searching = ui.memory(|m| m.has_focus(search_id));
+        let filter_now = self.session_filter.trim().to_lowercase();
+        self.session_nav.keys(ui, searching, &filter_now);
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.session_filter)
+                .id(search_id)
                 .hint_text(icons::hint(ui, "Name, host or IP"))
                 .desired_width(f32::INFINITY),
         );
@@ -2884,9 +2897,8 @@ impl PrzmApp {
         if std::mem::take(&mut self.side_search_focus) {
             search.request_focus();
         }
-        // Enter connects to the first match; Esc clears the search.
-        let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        // Esc takes the focus off the field before we see it.
+        // Esc clears the search (it takes the focus off the field before
+        // we see it).
         if (search.has_focus() || search.lost_focus())
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
         {
@@ -2943,16 +2955,6 @@ impl PrzmApp {
                     {
                         ui.weak("No session matches.");
                     }
-                    if search_enter
-                        && let Some(first) = self
-                            .sessions
-                            .root
-                            .all_sessions()
-                            .into_iter()
-                            .find(|s| session_matches(s, &filter))
-                    {
-                        picked.push(TreeAction::Connect(first.clone()));
-                    }
                     let open: std::collections::HashSet<PathBuf> = self
                         .tabs
                         .iter()
@@ -2970,8 +2972,10 @@ impl PrzmApp {
                         &open,
                         self.tree_expand.take(),
                         &self.prefs.closed_folders,
+                        &mut self.session_nav,
                     );
                 }
+                self.session_nav.end();
                 if !self.sessions.errors.is_empty() {
                     ui.separator();
                     let n = self.sessions.errors.len();
@@ -8060,6 +8064,7 @@ fn folder_ui(
     open: &std::collections::HashSet<PathBuf>,
     expand: Option<bool>,
     closed: &std::collections::BTreeSet<String>,
+    nav: &mut treenav::TreeNav,
 ) {
     for f in &folder.folders {
         if !filter.is_empty() && !f.all_sessions().iter().any(|s| session_matches(s, filter)) {
@@ -8073,11 +8078,15 @@ fn folder_ui(
             !closed.contains(&key),
         );
         let was_open = state.is_open();
+        let row = treenav::Row::Folder(f.dir.clone());
         if !filter.is_empty() {
             state.set_open(true); // show every match while searching
         } else if let Some(open) = expand {
             state.set_open(open); // Expand all, Collapse all
+        } else if let Some(open) = nav.fold_for(&row, was_open) {
+            state.set_open(open); // the arrows, Enter
         }
+        let at = nav.place(row);
         let header = crate::theme::tree_node(
             state,
             ui,
@@ -8086,10 +8095,11 @@ fn folder_ui(
                 tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
             },
             |ui| {
-                folder_ui(ui, f, picked, drag, filter, open, expand, closed);
+                folder_ui(ui, f, picked, drag, filter, open, expand, closed, nav);
             },
         );
         let r = header.inner;
+        nav.drawn(ui, at, &r);
         // A click on the name opens or closes it, like the arrow.
         if r.clicked()
             && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
@@ -8198,6 +8208,9 @@ fn folder_ui(
             color: theme::folder_color(s.color.as_deref()),
         };
         let response = tree_row(ui, drag, kind, s.name.clone().into());
+        if nav.row(ui, treenav::Row::Item(s.path.clone()), &response) {
+            picked.push(TreeAction::Connect(s.clone()));
+        }
         if drag {
             drag_item(ui, &response, &s.path, &s.name);
         }

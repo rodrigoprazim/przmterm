@@ -105,12 +105,12 @@ pub const COMMANDS: [Command; 34] = [
     },
     Command {
         id: "open_sessions",
-        label: "Open the session list, its search ready (unpinned: over the terminal)",
+        label: "Open the session list",
         default: None,
     },
     Command {
         id: "open_scripts",
-        label: "Open the script list, its search ready (unpinned: over the terminal)",
+        label: "Open the script list",
         default: None,
     },
     Command {

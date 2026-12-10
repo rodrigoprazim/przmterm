@@ -109,8 +109,15 @@ impl PrzmApp {
                 });
             }
         });
+        // While the search has the keys, the arrows move through the list
+        // and Enter runs what is marked (the first match, to begin with).
+        let search_id = egui::Id::unique("script-search");
+        let searching = ui.memory(|m| m.has_focus(search_id));
+        let filter_now = self.script_filter.trim().to_lowercase();
+        self.script_nav.keys(ui, searching, &filter_now);
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.script_filter)
+                .id(search_id)
                 .hint_text(crate::icons::hint(ui, "Find a script"))
                 .desired_width(f32::INFINITY),
         );
@@ -118,7 +125,6 @@ impl PrzmApp {
         if std::mem::take(&mut self.side_search_focus) {
             search.request_focus();
         }
-        let search_enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if (search.has_focus() || search.lost_focus())
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
         {
@@ -167,15 +173,6 @@ impl PrzmApp {
                     {
                         ui.weak("No script matches.");
                     }
-                    if search_enter
-                        && let Some(first) = self
-                            .scripts
-                            .all_scripts()
-                            .into_iter()
-                            .find(|s| matches(s, &filter))
-                    {
-                        picked.push(ScriptAction::Run(first.path.clone()));
-                    }
                     script_folder_ui(
                         ui,
                         &self.scripts,
@@ -184,8 +181,10 @@ impl PrzmApp {
                         &filter,
                         self.script_tree_expand.take(),
                         &self.prefs.closed_script_folders,
+                        &mut self.script_nav,
                     );
                 }
+                self.script_nav.end();
                 if self.config_dir.is_some() {
                     let room = ui.available_size().max(egui::vec2(0.0, 40.0));
                     let (_, rest) = ui.allocate_exact_size(room, egui::Sense::click());
@@ -564,6 +563,7 @@ impl PrzmApp {
 }
 
 /// The folders and scripts of `folder`, as the session list draws its own.
+#[allow(clippy::too_many_arguments)] // as folder_ui in main.rs
 fn script_folder_ui(
     ui: &mut egui::Ui,
     folder: &ScriptFolder,
@@ -572,6 +572,7 @@ fn script_folder_ui(
     filter: &str,
     expand: Option<bool>,
     closed: &std::collections::BTreeSet<String>,
+    nav: &mut crate::treenav::TreeNav,
 ) {
     for f in &folder.folders {
         if !filter.is_empty() && !f.all_scripts().iter().any(|s| matches(s, filter)) {
@@ -585,11 +586,15 @@ fn script_folder_ui(
             !closed.contains(&key),
         );
         let was_open = state.is_open();
+        let row = crate::treenav::Row::Folder(f.dir.clone());
         if !filter.is_empty() {
             state.set_open(true);
         } else if let Some(open) = expand {
             state.set_open(open);
+        } else if let Some(open) = nav.fold_for(&row, was_open) {
+            state.set_open(open); // the arrows, Enter
         }
+        let at = nav.place(row);
         let header = crate::theme::tree_node(
             state,
             ui,
@@ -598,10 +603,11 @@ fn script_folder_ui(
                 tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
             },
             |ui| {
-                script_folder_ui(ui, f, picked, drag, filter, expand, closed);
+                script_folder_ui(ui, f, picked, drag, filter, expand, closed, nav);
             },
         );
         let r = header.inner;
+        nav.drawn(ui, at, &r);
         if r.clicked()
             && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
         {
@@ -681,6 +687,9 @@ fn script_folder_ui(
         }
         let color = crate::theme::folder_color(s.color.as_deref());
         let response = tree_row(ui, drag, RowKind::Script(color), s.name.clone().into());
+        if nav.row(ui, crate::treenav::Row::Item(s.path.clone()), &response) {
+            picked.push(ScriptAction::Run(s.path.clone()));
+        }
         if drag {
             drag_item(ui, &response, &s.path, &s.name);
         }

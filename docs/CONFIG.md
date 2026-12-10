@@ -392,8 +392,8 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `reset_terminal` | Reset terminal: the active pane's terminal modes back to their defaults, text kept | — |
 | `toggle_sessions` | Hide / show the session list | `Cmd+Shift+S` |
 | `toggle_scripts` | Hide / show the script list | — |
-| `open_sessions` | Open the session list, its search ready; unpinned, over the terminal until Escape or a session is opened (not while it is off in *View*) | — |
-| `open_scripts` | Open the script list, its search ready; unpinned, over the terminal until Escape or a script is run (not while it is off in *View*) | — |
+| `open_sessions` | Open the session list | — |
+| `open_scripts` | Open the script list | — |
 | `zoom_in` | Zoom in: the active pane's font a point bigger, not saved (`Equals` also takes `+`) | `Cmd+Equals` |
 | `zoom_out` | Zoom out: a point smaller | `Cmd+Minus` |
 | `zoom_reset` | Reset the zoom: back to the pane's own size | `Cmd+0` |

@@ -15,6 +15,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   opens over the terminal and stays until Escape, the shortcut again, or a
   session opened or a script run from it. They do nothing for a list
   taken off in *View*.
+- The session list and the script list move with the keyboard while
+  their search has it: the first item (or the first match) is marked, the
+  up and down arrows move the mark, right and left open and close a
+  folder, and Enter connects the session or runs the script marked.
 
 ### Changed
 
