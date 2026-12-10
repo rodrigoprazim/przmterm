@@ -433,7 +433,9 @@ right-click the caption to move it left or right.
 *Settings* › *Tabs* decides:
 
 - what the bar does with **tabs that do not fit**: *More rows* (the
-  default) gives it another row; *One row* keeps it to a row that scrolls,
+  default) gives it more rows, where every tab takes the same width so
+  the rows line up, long titles end in **…**, and the active tab on an
+  upper row is boxed and underlined; *One row* keeps it to a row that scrolls,
   with the mouse wheel or the **‹ ›** arrows at its end, and a **⌄** list of
   every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
 - the **active tab's colour**: *Default* is its terminal's background, so

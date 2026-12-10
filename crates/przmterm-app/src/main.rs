@@ -414,6 +414,46 @@ fn drop_slot(placed: &[(usize, egui::Rect)], at: egui::Pos2) -> Option<(usize, f
     Some((i + 1, r.right() + 1.0, r.y_range()))
 }
 
+/// What a tab shows: its whole title, whether it is (locked, logged, on
+/// weak algorithms), and its connection's status.
+fn tab_face(tab: &Tab) -> (String, (bool, bool, bool), Option<Status>) {
+    let status = Status::of_tab(tab);
+    let weak = status.is_some_and(|s| s != Status::Disconnected)
+        && !tab.pane().transport.weak_algorithms().is_empty();
+    let logged = tab
+        .panes
+        .iter()
+        .any(|p| p.log.is_some() && p.log_path.is_some());
+    (tab.title(), (tab.lock.is_some(), logged, weak), status)
+}
+
+/// A title cut to fit a tab as wide as its title.
+fn short_title(title: String) -> String {
+    if title.chars().count() > 28 {
+        title.chars().take(27).collect::<String>() + "…"
+    } else {
+        title
+    }
+}
+
+/// How wide a tab is besides its title: margins, icons and ×.
+fn tab_base_width((locked, recording, weak): (bool, bool, bool), status: Option<Status>) -> f32 {
+    let (pad, close_w) = (12.0, 22.0);
+    let lock_w = if locked { 18.0 } else { 0.0 };
+    let weak_w = if weak { 18.0 } else { 0.0 };
+    let dot_w = if status.is_some() { 18.0 } else { 0.0 };
+    let rec_w = if recording { 20.0 } else { 0.0 };
+    pad + lock_w + weak_w + dot_w + rec_w + 6.0 + close_w + 6.0
+}
+
+/// A tab in rows of equal tabs (`grid`: their width, and where the last row
+/// ended) above the last row: drawn as a box of its own, as it does not
+/// touch the terminal.
+fn tab_boxed(rect: egui::Rect, grid: Option<(f32, f32)>) -> bool {
+    matches!(grid, Some((_, bottom)) if rect.bottom() < bottom - 0.5)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn tab_widget(
     ui: &mut egui::Ui,
     title: &str,
@@ -423,6 +463,7 @@ fn tab_widget(
     group: Option<egui::Color32>,
     // The terminal's colours, and the tab's own if one was chosen.
     (ink, own): (view::Ink, Option<egui::Color32>),
+    grid: Option<(f32, f32)>,
 ) -> (egui::Response, bool) {
     let font = egui::TextStyle::Button.resolve(ui.style());
     // The active tab wears the terminal's colours, or the one chosen for it
@@ -433,18 +474,28 @@ fn tab_widget(
         (true, None) => view::rgb(ink.fg),
         (true, Some(c)) => readable_on(c),
     };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(title.to_string(), font, text_color);
+    let base = tab_base_width((locked, recording, weak), status);
+    // In rows of equal tabs the title ends with … where it does not fit.
+    let galley = match grid {
+        Some((width, _)) => {
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(title.to_string(), font, text_color);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((width - base).max(12.0));
+            ui.painter().layout_job(job)
+        }
+        None => ui
+            .painter()
+            .layout_no_wrap(title.to_string(), font, text_color),
+    };
     let (pad, close_w, height) = (12.0, 22.0, 32.0);
-    let lock_w = if locked { 18.0 } else { 0.0 };
-    // Weak algorithms: Lucide's warning before the title.
-    let weak_w = if weak { 18.0 } else { 0.0 };
-    let dot_w = if status.is_some() { 18.0 } else { 0.0 };
-    // The log button's icon after the title while the tab's session is
-    // logged, in its colour.
-    let rec_w = if recording { 20.0 } else { 0.0 };
-    let width = pad + lock_w + weak_w + dot_w + galley.size().x + rec_w + 6.0 + close_w + 6.0;
+    // Weak algorithms: Lucide's warning before the title; the log
+    // button's icon after it while the tab's session is logged.
+    let (lock_w, weak_w, dot_w) = (
+        if locked { 18.0 } else { 0.0 },
+        if weak { 18.0 } else { 0.0 },
+        if status.is_some() { 18.0 } else { 0.0 },
+    );
+    let width = grid.map_or(base + galley.size().x, |(width, _)| width);
     // Dragged, a tab moves to another place in the bar.
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
@@ -457,11 +508,16 @@ fn tab_widget(
     let hovered = response.hovered() || close.hovered();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let top = egui::CornerRadius {
-            nw: 6,
-            ne: 6,
-            sw: 0,
-            se: 0,
+        // Shaped as a tab, or as a box above the last row.
+        let top = if tab_boxed(rect, grid) {
+            egui::CornerRadius::same(6)
+        } else {
+            egui::CornerRadius {
+                nw: 6,
+                ne: 6,
+                sw: 0,
+                se: 0,
+            }
         };
         // The active tab in the terminal's colour, the one under the pointer
         // a shade lighter than the strip: both shaped as a tab.
@@ -1331,9 +1387,15 @@ struct PrzmApp {
     tab_scroll: Option<f32>,
     /// The tab last scrolled into view in the tab bar.
     tab_revealed: Option<usize>,
-    /// Where the active tab was drawn (what of it showed) and its colour,
-    /// for the outline that joins it to the terminal.
-    active_tab_place: Option<(egui::Rect, egui::Color32)>,
+    /// Where the active tab was drawn (what of it showed), its colour, and
+    /// whether it is on the bar's last row, for the outline that joins it to
+    /// the terminal.
+    active_tab_place: Option<(egui::Rect, egui::Color32, bool)>,
+    /// With more rows of tabs than one: the width every tab takes, so the
+    /// rows line up.
+    tab_grid: Option<f32>,
+    /// Where the tab bar's last row ended, as last drawn.
+    tab_rows_bottom: f32,
     /// A message for the status bar, set anywhere during a frame.
     notice: Option<String>,
     /// The message the status bar shows, and since when.
@@ -1579,6 +1641,8 @@ impl PrzmApp {
             window_watch: diagnostics::WindowWatch::default(),
             tab_revealed: None,
             active_tab_place: None,
+            tab_grid: None,
+            tab_rows_bottom: 0.0,
             notice: None,
             status: None,
             import_result: None,
@@ -5468,12 +5532,18 @@ impl PrzmApp {
                 // starts at the active one.
                 self.tab_revealed = None;
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
+                    let gap = 2.0;
+                    // Each row keeps room for + at its end.
+                    let room = ui.available_width() - icons::BUTTON.x - gap;
+                    self.tab_grid = self.grid_width(ui, room, gap);
+                    let between_rows = if self.tab_grid.is_some() { 3.0 } else { 0.0 };
+                    ui.spacing_mut().item_spacing = egui::vec2(gap, between_rows);
                     self.tab_items(ui, actions);
                     self.new_tab_button(ui, actions);
                 });
             }
             TabOverflow::Scroll => {
+                self.tab_grid = None;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
                     self.scrolled_tabs(ui, actions);
@@ -5481,6 +5551,39 @@ impl PrzmApp {
                 });
             }
         }
+    }
+
+    /// Once the tabs no longer fit in one row (`room` wide): the width each
+    /// takes, the same for all, so every row holds as many and fills it.
+    /// `None` while they fit, each as wide as its title.
+    fn grid_width(&self, ui: &egui::Ui, room: f32, gap: f32) -> Option<f32> {
+        const LEAST: f32 = 240.0;
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let measure = |text: String| {
+            ui.painter()
+                .layout_no_wrap(text, font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        };
+        let mut wide = 0.0;
+        let mut last_group = None;
+        for tab in self.tabs.iter().filter(|t| t.window == self.cur_window) {
+            if tab.group != last_group
+                && let Some(group) = tab
+                    .group
+                    .and_then(|g| self.groups.iter().find(|x| x.id == g))
+            {
+                wide += measure(group.name.clone()) + 2.0 * ui.spacing().button_padding.x + gap;
+            }
+            last_group = tab.group;
+            let (title, flags, status) = tab_face(tab);
+            wide += tab_base_width(flags, status) + measure(short_title(title)) + gap;
+        }
+        if wide - gap <= room {
+            return None;
+        }
+        let n = ((room + gap) / (LEAST + gap)).floor().max(1.0);
+        Some(((room - (n - 1.0) * gap) / n - 0.5).floor())
     }
 
     /// The tabs in one row that scrolls: the arrows and the list of every
@@ -5604,6 +5707,8 @@ impl PrzmApp {
         let mut placed: Vec<(usize, egui::Rect)> = Vec::new();
         let mut dragged = None;
         let mut dropped = None;
+        let mut hovered = None;
+        let grid = self.tab_grid.map(|w| (w, self.tab_rows_bottom));
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.window != self.cur_window {
                 continue;
@@ -5617,15 +5722,15 @@ impl PrzmApp {
                 group_label(ui, group, actions);
             }
             last_group = tab.group;
-            let mut title = tab.title();
-            if title.chars().count() > 28 {
-                title = title.chars().take(27).collect::<String>() + "…";
-            }
             // A connection's tab: green while connected (busy, done),
             // red once ended.
-            let status = Status::of_tab(tab);
-            let weak = status.is_some_and(|s| s != Status::Disconnected)
-                && !tab.pane().transport.weak_algorithms().is_empty();
+            let (title, (_, _, weak), status) = tab_face(tab);
+            // In rows of equal tabs the title is cut where its tab ends.
+            let title = if grid.is_some() {
+                title
+            } else {
+                short_title(title)
+            };
             if status == Some(Status::Busy) {
                 // To turn into Done when the output stops.
                 ui.ctx().request_repaint_after(BUSY_FOR / 3);
@@ -5676,12 +5781,17 @@ impl PrzmApp {
                 status,
                 color,
                 (tab.pane().view.ink(), own),
+                grid,
             );
             placed.push((i, tab_button.rect));
+            if tab_button.hovered() {
+                hovered = Some(i);
+            }
             if i == self.active_tab {
                 let shown = tab_button.rect.intersect(ui.clip_rect());
                 let fill = own.unwrap_or_else(|| view::rgb(tab.pane().view.ink().bg));
-                self.active_tab_place = Some((shown, fill));
+                let joined = !tab_boxed(tab_button.rect, grid);
+                self.active_tab_place = Some((shown, fill, joined));
             }
             if reveal && i == self.active_tab {
                 tab_button.scroll_to_me(None);
@@ -5727,6 +5837,29 @@ impl PrzmApp {
                     actions,
                 );
             });
+        }
+        // In rows of equal tabs, a thin line between two quiet tabs side by
+        // side.
+        if grid.is_some() {
+            let line = egui::Stroke::new(1.0, theme::p().border_subtle);
+            let quiet = |i: usize| i != self.active_tab && Some(i) != hovered;
+            for pair in placed.windows(2) {
+                let ((a, left), (b, right)) = (pair[0], pair[1]);
+                let side_by_side =
+                    (left.top() - right.top()).abs() < 1.0 && right.left() - left.right() < 4.0;
+                if side_by_side && quiet(a) && quiet(b) {
+                    let x = (left.right() + right.left()) / 2.0;
+                    ui.painter()
+                        .vline(x, (left.top() + 9.0)..=(left.bottom() - 9.0), line);
+                }
+            }
+        }
+        // Where the last row ends, to tell the tabs above it next frame.
+        if let Some(bottom) = placed.iter().map(|(_, r)| r.bottom()).reduce(f32::max)
+            && (bottom - self.tab_rows_bottom).abs() > 0.5
+        {
+            self.tab_rows_bottom = bottom;
+            ui.ctx().request_repaint();
         }
         // A tab being dragged: a line where it would go; let go, it
         // moves there.
@@ -7884,14 +8017,26 @@ fn legible_on(color: egui::Color32, fill: egui::Color32) -> egui::Color32 {
 fn outline_active_tab(
     painter: &egui::Painter,
     strip: egui::Rect,
-    tab: Option<(egui::Rect, egui::Color32)>,
+    tab: Option<(egui::Rect, egui::Color32, bool)>,
 ) {
     let stroke = egui::Stroke::new(1.0, theme::p().border_strong);
     let y = strip.bottom() - 0.5;
-    let Some((tab, fill)) = tab.filter(|(t, _)| t.width() > 1.0) else {
+    let Some((tab, fill, joined)) = tab.filter(|(t, _, _)| t.width() > 1.0) else {
         painter.hline(strip.x_range(), y, stroke);
         return;
     };
+    // Above the last row: a box of its own, marked along its foot, that
+    // crosses no other tab.
+    if !joined {
+        painter.hline(strip.x_range(), y, stroke);
+        painter.rect_stroke(tab, 6, stroke, egui::StrokeKind::Inside);
+        let foot = egui::Rect::from_min_max(
+            egui::pos2(tab.left() + 8.0, tab.bottom() - 3.0),
+            egui::pos2(tab.right() - 8.0, tab.bottom() - 1.0),
+        );
+        painter.rect_filled(foot, 1, theme::p().primary);
+        return;
+    }
     painter.hline(strip.left()..=tab.left(), y, stroke);
     painter.hline(tab.right()..=strip.right(), y, stroke);
     let sheet = egui::Rect::from_min_max(tab.min, egui::pos2(tab.right(), y + 0.5));
