@@ -9,7 +9,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
-- Script editor: **Save and Close**, beside *Save*.
+- Script editor: **Save and Close**; *Save*, which keeps the editor open,
+  is now **Apply**.
 
 ### Changed
 

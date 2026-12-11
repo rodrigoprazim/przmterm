@@ -783,7 +783,7 @@ reads in italics (taken as seen at once in a test, and read as nothing) and
 its `log` lines. In a test, `session.name`, `session.host` and
 `session.username` are `test`, `192.0.2.1` and `user`.
 A script that never ends (one that watches until stopped) stops by itself
-in a test. ⌘S or Ctrl+S (or **Save**) saves and keeps the editor open;
+in a test. **Apply** (or ⌘S, Ctrl+S) saves and keeps the editor open;
 **Save and Close** saves and closes it. Selecting with the mouse past an
 edge of the script scrolls that way, so the selection stays in sight.
 

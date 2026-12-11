@@ -335,8 +335,8 @@ impl ScriptEditor {
         result
     }
 
-    /// Delete and Script Guide on the left; Cancel, Save, and Save and Close
-    /// on the right.
+    /// Delete and Script Guide on the left; Cancel, Apply (saves and stays
+    /// open), and Save and Close on the right.
     fn footer(
         &mut self,
         ui: &mut egui::Ui,
@@ -373,7 +373,7 @@ impl ScriptEditor {
                 "Ctrl+S"
             };
             let save_close = crate::widgets::primary_button(ui, "Save and Close").clicked();
-            let save = crate::widgets::secondary_button(ui, "Save")
+            let save = crate::widgets::secondary_button(ui, "Apply")
                 .on_hover_text(keys)
                 .clicked()
                 || save_keys;
