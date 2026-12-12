@@ -657,15 +657,14 @@ impl ScriptEditor {
         }
         ui.add_space(SPACE_4);
         ui.horizontal(|ui| {
+            // Just the title: a note beside it ran under Copy on a narrow
+            // side; it shows when the pointer rests on the title.
             ui.label(
                 egui::RichText::new("Result")
                     .font(crate::theme::section_font())
                     .color(p().text_primary),
-            );
-            ui.label(
-                egui::RichText::new("what the script types at the prompt")
-                    .color(p().text_secondary),
-            );
+            )
+            .on_hover_text("What the script types at the prompt");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(egui::Button::new("Copy").frame(false))
