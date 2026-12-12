@@ -27,6 +27,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- Settings › Keywords: *Add rule* scrolls the rules to the new one, its
+  text ready to type, and keeps *Add rule* in sight; a filter in *Find a
+  rule* is cleared so it shows.
 - Script editor: selecting with the mouse past an edge of the script
   scrolls that way, so what is being selected stays in sight.
 - Script editor: pressing on an edge or a corner of the window (without

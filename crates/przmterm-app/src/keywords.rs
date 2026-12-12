@@ -51,6 +51,12 @@ pub struct KeywordEditor {
     sample: String,
     /// Shows only rules containing this text.
     filter: String,
+    /// A rule was just added: the list scrolls to it and its text takes
+    /// the keyboard.
+    show_new: bool,
+    /// Then, the next frame, the page shows the box's foot too, so Add
+    /// rule stays at hand.
+    show_foot: bool,
     /// Compiled for the preview, with the set it was built from.
     compiled: Option<(KeywordSet, Highlighter, Vec<String>)>,
     /// The "delete this set?" popup is open.
@@ -78,6 +84,8 @@ impl KeywordEditor {
             users: Vec::new(),
             sample: SAMPLE.to_string(),
             filter: String::new(),
+            show_new: false,
+            show_foot: false,
             compiled: None,
             confirm_delete: false,
             renaming: None,
@@ -559,6 +567,7 @@ impl KeywordEditor {
         let mut add = false;
         let dirty = self.dirty() && self.pending.is_none();
         let mut discard = false;
+        let show_foot = std::mem::take(&mut self.show_foot) && !self.show_new;
         egui::Frame::new()
             .stroke(egui::Stroke::new(1.0, pal.border_subtle))
             .corner_radius(6)
@@ -641,7 +650,22 @@ impl KeywordEditor {
                                     first = false;
                                     // Moving rules while filtered would be confusing.
                                     let movable = filter.is_empty();
-                                    rule_row(ui, i, count, movable, rule, &mut remove, &mut swap);
+                                    let field = rule_row(
+                                        ui,
+                                        i,
+                                        count,
+                                        movable,
+                                        rule,
+                                        &mut remove,
+                                        &mut swap,
+                                    );
+                                    // The rule just added: in sight, ready to type.
+                                    if self.show_new && i + 1 == count {
+                                        field.request_focus();
+                                        field.scroll_to_me(Some(egui::Align::Center));
+                                        self.show_new = false;
+                                        self.show_foot = true;
+                                    }
                                 }
                                 if self.set.rules.is_empty() {
                                     ui.weak("No rules yet.");
@@ -653,8 +677,12 @@ impl KeywordEditor {
                 // Add rule, and beside it whether there is something to save.
                 band(ui, false, |ui| {
                     let text = ui.visuals().text_color();
-                    add = icons::icon_text_button(ui, Icon::Plus, text, "Add rule", None, None)
-                        .clicked();
+                    let add_button =
+                        icons::icon_text_button(ui, Icon::Plus, text, "Add rule", None, None);
+                    add = add_button.clicked();
+                    if show_foot {
+                        add_button.scroll_to_me(Some(egui::Align::Max));
+                    }
                     if dirty {
                         ui.add_space(8.0);
                         ui.colored_label(
@@ -676,6 +704,9 @@ impl KeywordEditor {
                 color: Some("#ffff00".into()),
                 ..Keyword::default()
             });
+            // Shown next frame: no filter hides it.
+            self.filter.clear();
+            self.show_new = true;
         }
         if discard {
             self.discard();
@@ -886,7 +917,7 @@ fn rule_header(ui: &mut egui::Ui) {
 }
 
 /// One rule: move buttons, word/regex, the text (as wide as there is room),
-/// colours, bold, remove.
+/// colours, bold, remove. Its text field.
 fn rule_row(
     ui: &mut egui::Ui,
     i: usize,
@@ -895,7 +926,7 @@ fn rule_row(
     rule: &mut Keyword,
     remove: &mut Option<usize>,
     swap: &mut Option<(usize, usize)>,
-) {
+) -> egui::Response {
     let text = text_width(ui);
     ui.horizontal(|ui| {
         cell(ui, MOVE_W, |ui| {
@@ -949,7 +980,7 @@ fn rule_row(
         } else {
             &mut rule.text
         };
-        ui.add_sized(
+        let field = ui.add_sized(
             [text, ui.spacing().interact_size.y],
             egui::TextEdit::singleline(field).font(egui::TextStyle::Monospace),
         );
@@ -970,7 +1001,9 @@ fn rule_row(
                 *remove = Some(i);
             }
         });
-    });
+        field
+    })
+    .inner
 }
 
 /// A colour that can be set or not: a checkbox and a picker.
