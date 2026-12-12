@@ -780,10 +780,12 @@ in red). **Test**, beside it, runs the script without a device: it asks the
 script's questions (the answers stay listed above), and **Result** shows
 what it would type at the prompt, each Enter marked with an arrow (↵), with what it waits for or
 reads in italics (taken as seen at once in a test, and read as nothing) and
-its `log` lines. *As session* lends it the name, host and user name of a session open in a
-tab.
+its `log` lines. In a test, `session.name`, `session.host` and
+`session.username` are `test`, `192.0.2.1` and `user`.
 A script that never ends (one that watches until stopped) stops by itself
-in a test. ⌘S or Ctrl+S saves.
+in a test. **Apply** (or ⌘S, Ctrl+S) saves and keeps the editor open;
+**Save and Close** saves and closes it. Selecting with the mouse past an
+edge of the script scrolls that way, so the selection stays in sight.
 
 ```rhai
 session.send("terminal length 0\r");

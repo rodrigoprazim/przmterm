@@ -21,17 +21,16 @@ pub enum EditorResult {
     Closed,
     /// Saved: `old` is where the script was before (renamed or moved when it
     /// differs from `new`).
-    Saved { old: Option<PathBuf>, new: PathBuf },
+    /// `close`: the editor closes too (*Save and Close*).
+    Saved {
+        old: Option<PathBuf>,
+        new: PathBuf,
+        close: bool,
+    },
     /// Delete the script (the app asks first).
     Delete(PathBuf),
     /// Show the Script Guide.
     Guide,
-}
-
-/// A session the test can take the name, host and user of.
-pub struct TestSession {
-    pub name: String,
-    pub info: SessionInfo,
 }
 
 /// A line of the test's result.
@@ -77,20 +76,13 @@ pub struct ScriptEditor {
     problem_of: String,
     error: Option<String>,
     test: Option<TestRun>,
-    /// Which session the test plays (its name in the list given), or none.
-    test_as: Option<String>,
     confirm_discard: bool,
     /// Another script chosen in the list over unsaved changes (none: a new
     /// one): opened once the changes are discarded.
     switch_to: Option<Option<PathBuf>>,
 }
 
-/// The session of the test, from its name.
-fn chosen<'a>(name: &Option<String>, sessions: &'a [TestSession]) -> Option<&'a TestSession> {
-    sessions.iter().find(|s| Some(&s.name) == name.as_ref())
-}
-
-/// Values a test plays with no session chosen.
+/// The name, host and user name a test plays.
 fn test_info() -> SessionInfo {
     SessionInfo {
         name: "test".into(),
@@ -140,14 +132,13 @@ impl ScriptEditor {
             problem_of: String::new(),
             error: None,
             test: None,
-            test_as: None,
             confirm_discard: false,
             switch_to: None,
         }
     }
 
     /// Opens another script (none: a new one in `root`) in this window,
-    /// which keeps its place and the session its test plays.
+    /// which keeps its place.
     fn switch(&mut self, to: Option<PathBuf>, root: &Path) {
         let next = match &to {
             Some(path) => Self::edit(path),
@@ -156,7 +147,6 @@ impl ScriptEditor {
         match next {
             Ok(mut next) => {
                 next.id = self.id;
-                next.test_as = self.test_as.take();
                 *self = next;
             }
             Err(e) => self.error = Some(format!("Cannot open the script: {e}")),
@@ -189,7 +179,11 @@ impl ScriptEditor {
                 self.name = self.name.trim().trim_end_matches(".rhai").to_string();
                 self.saved = (self.name.clone(), self.folder.clone(), self.source.clone());
                 self.error = None;
-                Some(EditorResult::Saved { old, new })
+                Some(EditorResult::Saved {
+                    old,
+                    new,
+                    close: false,
+                })
             }
             Err(e) => {
                 self.error = Some(e.to_string());
@@ -198,8 +192,8 @@ impl ScriptEditor {
         }
     }
 
-    fn start_test(&mut self, ctx: &egui::Context, sessions: &[TestSession]) {
-        let info = chosen(&self.test_as, sessions).map_or_else(test_info, |s| s.info.clone());
+    fn start_test(&mut self, ctx: &egui::Context) {
+        let info = test_info();
         let ctx = ctx.clone();
         let script = Script::rehearse(
             self.name.clone(),
@@ -250,14 +244,8 @@ impl ScriptEditor {
         }
     }
 
-    /// Draws the editor. `folders`: the scripts' folders, to pick from;
-    /// `sessions`: what the test can play.
-    pub fn show(
-        &mut self,
-        ctx: &egui::Context,
-        folders: &ScriptFolder,
-        sessions: &[TestSession],
-    ) -> EditorResult {
+    /// Draws the editor. `folders`: the scripts' folders, to pick from.
+    pub fn show(&mut self, ctx: &egui::Context, folders: &ScriptFolder) -> EditorResult {
         self.follow_test(ctx);
         if self.problem_of != self.source {
             self.problem = przmterm_script::problem(&self.source);
@@ -317,7 +305,7 @@ impl ScriptEditor {
                     .resizable(true)
                     .default_size(start)
                     .size_range(least..=(width - 280.0).max(least))
-                    .show(ui, |ui| self.test_side(ui, sessions));
+                    .show(ui, |ui| self.test_side(ui));
                 egui::CentralPanel::no_frame().show(ui, |ui| {
                     ui.add_space(0.0);
                     egui::Frame::NONE
@@ -355,7 +343,8 @@ impl ScriptEditor {
         result
     }
 
-    /// Delete and Script Guide on the left, Cancel and Save on the right.
+    /// Delete and Script Guide on the left; Cancel, Apply (saves and stays
+    /// open), and Save and Close on the right.
     fn footer(
         &mut self,
         ui: &mut egui::Ui,
@@ -391,11 +380,17 @@ impl ScriptEditor {
             } else {
                 "Ctrl+S"
             };
-            let save = crate::widgets::primary_button(ui, "Save")
+            let save_close = crate::widgets::primary_button(ui, "Save and Close").clicked();
+            let save = crate::widgets::secondary_button(ui, "Apply")
                 .on_hover_text(keys)
                 .clicked()
                 || save_keys;
-            if save && let Some(saved) = self.save() {
+            if (save || save_close)
+                && let Some(mut saved) = self.save()
+            {
+                if let EditorResult::Saved { close, .. } = &mut saved {
+                    *close = save_close;
+                }
                 *result = saved;
             }
             if crate::widgets::secondary_button(ui, "Cancel").clicked() {
@@ -539,11 +534,10 @@ impl ScriptEditor {
         });
     }
 
-    /// The test: which session it plays, its questions and its result.
-    fn test_side(&mut self, ui: &mut egui::Ui, sessions: &[TestSession]) {
-        // Rows wrap only when the side is narrow (a wrapping row takes the
-        // whole width, which would widen the side); the test button then
-        // goes under the session list.
+    /// The test: its questions and its result.
+    fn test_side(&mut self, ui: &mut egui::Ui) {
+        // The title wraps only when the side is narrow (a wrapping row takes
+        // the whole width, which would widen the side).
         let narrow = ui.available_width() < 280.0;
         let row = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(narrow);
         let line = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
@@ -557,43 +551,8 @@ impl ScriptEditor {
         });
         ui.add_space(SPACE_4);
         let running = self.test.as_ref().is_some_and(|t| !t.done);
-        ui.allocate_ui_with_layout(line, row, |ui| {
-            ui.label(egui::RichText::new("As session").color(p().text_secondary));
-            // A session whose tab was closed is not offered any more.
-            if chosen(&self.test_as, sessions).is_none() {
-                self.test_as = None;
-            }
-            let shown = chosen(&self.test_as, sessions)
-                .map_or("None (test values)", |s| s.name.as_str())
-                .to_string();
-            let room = ui.available_width() - 90.0;
-            crate::theme::combo(self.id.with("as"))
-                .selected_text(shown)
-                .width(if narrow {
-                    room.max(120.0).min(ui.available_width())
-                } else {
-                    room.max(120.0)
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.test_as, None, "None (test values)")
-                        .on_hover_text("name test, host 192.0.2.1, user name user");
-                    for s in sessions {
-                        ui.selectable_value(&mut self.test_as, Some(s.name.clone()), &s.name)
-                            .on_hover_text(format!("{} · {}", s.info.host, s.info.username));
-                    }
-                    if sessions.is_empty() {
-                        ui.weak("Sessions open in tabs are listed here.");
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "A session open in a tab, whose name, host and user name the script reads",
-                );
+        ui.horizontal(|ui| {
             let label = if running { "Stop" } else { "Test" };
-            if narrow {
-                ui.end_row();
-            }
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let clicked = if running {
                 crate::widgets::secondary_button(ui, label).clicked()
             } else {
@@ -611,7 +570,7 @@ impl ScriptEditor {
                     }
                 } else {
                     let ctx = ui.ctx().clone();
-                    self.start_test(&ctx, sessions);
+                    self.start_test(&ctx);
                 }
             }
         });
@@ -948,8 +907,54 @@ fn code_editor(
                                 .layouter(&mut layouter),
                         );
                     });
+                    follow_selection(ui, id);
                 });
         });
+}
+
+/// While text is selected with the mouse past an edge of the view, the
+/// view moves that way (the further past, the faster), so what is being
+/// selected stays in sight; the selection follows the pointer as it does.
+fn follow_selection(ui: &egui::Ui, id: egui::Id) {
+    if !ui.ctx().is_being_dragged(id) {
+        return;
+    }
+    let Some(pointer) = ui.input(|i| i.pointer.latest_pos()) else {
+        return;
+    };
+    let step = edge_scroll(pointer, ui.clip_rect(), ui.input(|i| i.stable_dt));
+    if step != egui::Vec2::ZERO {
+        ui.scroll_with_delta_animation(-step, egui::style::ScrollAnimation::none());
+        ui.ctx().request_repaint();
+    }
+}
+
+/// How far the view moves this frame (`dt` seconds) with the pointer at
+/// `pointer` and the view at `view`: nothing inside it, more the further
+/// past an edge.
+fn edge_scroll(pointer: egui::Pos2, view: egui::Rect, dt: f32) -> egui::Vec2 {
+    let past = |at: f32, low: f32, high: f32| {
+        if at < low {
+            at - low
+        } else if at > high {
+            at - high
+        } else {
+            0.0
+        }
+    };
+    let by = egui::vec2(
+        past(pointer.x, view.left(), view.right()),
+        past(pointer.y, view.top(), view.bottom()),
+    );
+    // 10 points a second for each point past, at least 120 a second.
+    let speed = |d: f32| {
+        if d == 0.0 {
+            0.0
+        } else {
+            d.signum() * (d.abs() * 10.0).max(120.0)
+        }
+    };
+    egui::vec2(speed(by.x), speed(by.y)) * dt.min(0.1)
 }
 
 const KEYWORDS: [&str; 22] = [
@@ -1040,6 +1045,19 @@ fn highlight(text: &str, font: &egui::FontId, dark: bool) -> egui::text::LayoutJ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selecting_past_an_edge_moves_the_view_that_way() {
+        let view = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 300.0));
+        let at = |x, y| edge_scroll(egui::pos2(x, y), view, 0.1);
+        assert_eq!(at(200.0, 150.0), egui::Vec2::ZERO);
+        // Past the right edge: right only, at least 12 points this frame.
+        let right = at(405.0, 150.0);
+        assert!(right.x >= 12.0 && right.y == 0.0, "{right:?}");
+        // Further past is faster; left and up go back.
+        assert!(at(500.0, 150.0).x > right.x);
+        assert!(at(-50.0, -20.0).x < 0.0 && at(-50.0, -20.0).y < 0.0);
+    }
 
     fn shown(lines: &[Line]) -> Vec<String> {
         lines

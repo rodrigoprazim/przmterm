@@ -7,8 +7,19 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Script editor: **Save and Close**; *Save*, which keeps the editor open,
+  is now **Apply**.
+
+### Changed
+
+- Script editor: the test always uses test values; *As session* is gone.
+
 ### Fixed
 
+- Script editor: selecting with the mouse past an edge of the script
+  scrolls that way, so what is being selected stays in sight.
 - Windows stay inside PrzmTerm's window when it is made small: Settings
   and a session's or folder's settings no longer draw their title bar
   narrower than their content (with a second edge behind it), and they,

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui;
 use przmterm_session::scripts::{self, ScriptFile, ScriptFolder};
 
-use crate::scripteditor::{EditorResult, ScriptEditor, TestSession};
+use crate::scripteditor::{EditorResult, ScriptEditor};
 use crate::{Action, DragItem, NameDialog, PrzmApp, RowKind, drag_item, icons, tree_row};
 
 /// What a row of the list asked for.
@@ -331,32 +331,13 @@ impl PrzmApp {
     /// The script editor and the delete question, each frame.
     pub(crate) fn script_windows(&mut self, ctx: &egui::Context) {
         if let Some(mut editor) = self.script_editor.take() {
-            // The sessions open in tabs, each once, in the tabs' order.
-            let credentials = self.vault.credentials();
-            let mut sessions: Vec<TestSession> = Vec::new();
-            for tab in &self.tabs {
-                for pane in &tab.panes {
-                    let Some(origin) = &pane.origin else {
-                        continue;
-                    };
-                    let mut shown = origin.folder.clone();
-                    shown.push(origin.name.clone());
-                    let name = shown.join(" › ");
-                    if sessions.iter().any(|s| s.name == name) {
-                        continue;
-                    }
-                    sessions.push(TestSession {
-                        name,
-                        info: pane.script_info(credentials.as_deref().map(Vec::as_slice)),
-                    });
-                }
-            }
-            let result = editor.show(ctx, &self.scripts, &sessions);
+            let result = editor.show(ctx, &self.scripts);
             let mut keep = true;
             match result {
                 EditorResult::Open => {}
                 EditorResult::Closed => keep = false,
-                EditorResult::Saved { old, new } => {
+                EditorResult::Saved { old, new, close } => {
+                    keep = !close;
                     self.notice = Some(format!(
                         "Saved the script {}.",
                         new.file_stem().unwrap_or_default().to_string_lossy()
