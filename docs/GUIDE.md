@@ -597,9 +597,12 @@ both: *Keyword set* at the top is the one this session uses (`keywords =
 "CORES"`; a set that is gone shows as *not found*), and *Keyword sets* below
 edits the sets, with a live preview. *Editing* picks the set to edit (which
 does not choose it for the session) and says which sessions use it; *New
-set* makes one; changes are saved with the settings. *Delete…* asks first;
-deleting a set takes it out of the sessions and folders that chose it, and
-renaming one renames it there.
+set* makes one; *Rename…* gives it a new name; changes are saved with the
+settings. *Delete…* asks first; deleting a set takes it out of the sessions
+and folders that chose it, and renaming one renames it there. The rules
+are in one box: *Match case* and *Find a rule* at its top (the help mark
+beside *Rules* says how overlaps and whole words work), *Add rule* at its
+foot.
 
 To read the output plain for a while, *View › Keyword Colors* (ticked while
 they show; it can have a key in *Keyboard Shortcuts*) takes the keyword

@@ -18,6 +18,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Settings: tunnels and triggers are added with **Add tunnel** and
   **Add trigger** under the list, which move down a line with each new
   row, instead of a + beside the last row's ×.
+- Settings › Keywords: the rules are one box, with its title, the number
+  of rules, a help mark (for the note on overlaps and whole words), *Match
+  case* and *Find a rule* in a band at its top, slimmer column titles
+  centred in their row, a faint line between rules and *Add rule* in a
+  band at its foot; it shows up to eight rules before scrolling. A set is
+  renamed with **Rename…** beside *New set* (the *Name* field is gone).
 
 ### Fixed
 

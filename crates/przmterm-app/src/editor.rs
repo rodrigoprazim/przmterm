@@ -1426,15 +1426,16 @@ impl Editor {
             dirty: self.dirty(),
             errors: errors.len(),
             can_restore: self.can_restore(&cx),
-            enter_saves: !self.in_description
-                && !self.keyword_ed.as_ref().is_some_and(|k| k.modal_open()),
+            enter_saves: !self.in_description && !self.keyword_popup(),
         };
         let current = self.page;
         let mut picked = None;
         let mut shell = self.shell.take().unwrap_or_else(|| {
             crate::shell::Shell::new(egui::Id::unique(&self.title), &self.title)
         });
-        let in_front = in_front && self.confirm.is_none();
+        // A keyword set's popup (rename, delete) has the keyboard: its Esc
+        // is not this window's.
+        let in_front = in_front && self.confirm.is_none() && !self.keyword_popup();
         let asked = shell.show(
             ctx,
             footer,
@@ -2893,7 +2894,12 @@ impl Editor {
 
     /// Enter saves: no multi-line field or keyword pop-up has it.
     pub fn enter_saves(&self) -> bool {
-        !self.in_description && !self.keyword_ed.as_ref().is_some_and(|k| k.modal_open())
+        !self.in_description && !self.keyword_popup()
+    }
+
+    /// A keyword set's popup (rename, delete) is open over the window.
+    pub fn keyword_popup(&self) -> bool {
+        self.keyword_ed.as_ref().is_some_and(|k| k.modal_open())
     }
 }
 
