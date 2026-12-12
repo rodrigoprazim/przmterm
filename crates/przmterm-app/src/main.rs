@@ -1497,6 +1497,9 @@ struct PrzmApp {
     look_shown: przmterm_session::preferences::Look,
     /// PrzmTerm's window's size last frame, to tell when it changes.
     app_size: egui::Vec2,
+    /// When it last changed size, while dialogs wait for the resize to end
+    /// before they come back to the middle.
+    resized_at: Option<f64>,
     /// Windows: the title bar in the interface's colours.
     title_bar: titlebar::TitleBar,
     /// Questions from scripts, asked one at a time.
@@ -1710,6 +1713,7 @@ impl PrzmApp {
             logged_ppp: 0.0,
             look_shown: przmterm_session::preferences::Look::Dark,
             app_size: egui::Vec2::ZERO,
+            resized_at: None,
             title_bar: titlebar::TitleBar::default(),
             transfer_dialog: None,
             fonts,
@@ -8487,14 +8491,26 @@ impl eframe::App for PrzmApp {
         // A glyph atlas that filled up last frame starts over.
         grid::atlas().begin_frame();
         let ctx = ui.ctx().clone();
-        // Made smaller, dialogs were pushed aside and shrunk to fit; at any
-        // change of size they come back to the middle at their usual size.
+        // Made smaller, dialogs were pushed aside and shrunk to fit; once a
+        // change of size ends they come back to the middle at their usual
+        // size. Not during it: a dialog placed afresh is drawn only from its
+        // second frame, so it would blink at every step.
+        const SETTLE: f64 = 0.25;
         let app_size = ctx.content_rect().size();
+        let now = ctx.input(|i| i.time);
         if app_size != self.app_size {
             if self.app_size != egui::Vec2::ZERO {
-                theme::relayout(&ctx);
+                self.resized_at = Some(now);
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE));
             }
             self.app_size = app_size;
+        } else if let Some(at) = self.resized_at {
+            if now - at >= SETTLE {
+                self.resized_at = None;
+                theme::relayout(&ctx);
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE - (now - at)));
+            }
         }
         if self.prefs.look != self.look_shown {
             self.look_shown = self.prefs.look;

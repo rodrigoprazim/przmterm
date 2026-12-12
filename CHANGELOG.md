@@ -16,9 +16,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   guide shrink with it; every other dialog is at most as large as the
   window, its text wraps to fit and what is too tall scrolls, so the title
   bar and the buttons stay in reach.
-- Dialogs come back to the middle at their usual size when PrzmTerm's
-  window changes size, instead of staying where a smaller window pushed
-  them, even when closed and opened again.
+- Dialogs come back to the middle at their usual size once PrzmTerm's
+  window is done changing size, instead of staying where a smaller window
+  pushed them, even when closed and opened again.
 
 ## [1.0.0-rc.23] - 2026-12-10
 
