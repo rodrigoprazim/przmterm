@@ -7,6 +7,20 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Script editor: **Save and Close**; *Save*, which keeps the editor open,
+  is now **Apply**.
+
+### Changed
+
+- Script editor: the test always uses test values; *As session* is gone.
+
+### Fixed
+
+- Script editor: selecting with the mouse past an edge of the script
+  scrolls that way, so what is being selected stays in sight.
+
 ## [1.0.0-rc.23] - 2026-12-10
 
 ### Added
