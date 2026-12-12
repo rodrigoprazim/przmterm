@@ -904,6 +904,70 @@ pub fn color_swatches(
     picked
 }
 
+/// Where the layout's count is kept.
+fn layout_id() -> egui::Id {
+    egui::Id::unique("przm-layout-epoch")
+}
+
+/// Counts the times PrzmTerm's window changed size. A resizable dialog's
+/// id carries it, so after a change it opens (or stays) at its usual size
+/// in the middle, not as small and as far aside as the change left it.
+pub fn layout_epoch(ctx: &egui::Context) -> u64 {
+    ctx.data(|d| d.get_temp::<u64>(layout_id()).unwrap_or(0))
+}
+
+/// PrzmTerm's window changed size: windows forget where they were (and the
+/// resizable ones their size) and come back to the middle.
+pub fn relayout(ctx: &egui::Context) {
+    ctx.memory_mut(|m| m.reset_areas());
+    ctx.data_mut(|d| *d.get_temp_mut_or_default::<u64>(layout_id()) += 1);
+}
+
+/// `want` points, or less when PrzmTerm's window is too narrow for it: the
+/// width a dialog's content sets itself to.
+pub fn dialog_width(ui: &egui::Ui, want: f32) -> f32 {
+    want.min(ui.ctx().content_rect().width() - 48.0).max(120.0)
+}
+
+/// Keeps a dialog inside PrzmTerm's window however small it gets: never
+/// larger than it (less a margin); text wraps to its width, and what is too
+/// tall scrolls, so the title bar and the buttons stay in reach.
+pub trait FitScreen {
+    /// `show`, inside PrzmTerm's window.
+    fn show_fit<R>(
+        self,
+        ctx: &egui::Context,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>>;
+}
+
+impl FitScreen for egui::Window<'_> {
+    fn show_fit<R>(
+        self,
+        ctx: &egui::Context,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>> {
+        let room = ctx.content_rect().size() - egui::vec2(16.0, 16.0);
+        // The title bar and the window's margins take this much.
+        const CHROME: f32 = 56.0;
+        self.max_width(room.x).max_height(room.y).show(ctx, |ui| {
+            // As tall as what it holds (egui's own window scrolling
+            // never shrinks back), up to what PrzmTerm's window leaves.
+            // When what it holds is taller than the window offers (a window
+            // shrunk with PrzmTerm's, then made larger), it asks for that
+            // room, so the window grows back.
+            let tallest = (room.y - CHROME).max(60.0);
+            egui::ScrollArea::vertical()
+                .id_salt(("fit-screen", layout_epoch(ctx)))
+                .max_height(tallest)
+                .min_scrolled_height(tallest)
+                .auto_shrink([true, true])
+                .show(ui, add)
+                .inner
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

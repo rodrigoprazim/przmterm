@@ -10,11 +10,27 @@ use crate::theme::{
     p, title_font,
 };
 
-/// The side menu's width.
+/// The side menu's width; narrower in a narrow window.
 pub const NAV_WIDTH: f32 = 200.0;
+const NAV_WIDTH_NARROW: f32 = 150.0;
+/// Under this width the side menu is the narrow one.
+const NARROW: f32 = 640.0;
 /// The window's size when it opens, and the smallest it gets.
 const DEFAULT_SIZE: [f32; 2] = [880.0, 600.0];
 const MIN_SIZE: [f32; 2] = [760.0, 520.0];
+
+/// The size limits of a resizable window: at least `min`, but never more
+/// than fits in the app's window less `margin`. A smallest size larger than
+/// the largest would draw the title bar at one width and the content at
+/// another; this keeps them the same however small the app's window gets.
+pub fn fitting(
+    ctx: &egui::Context,
+    min: egui::Vec2,
+    margin: egui::Vec2,
+) -> (egui::Vec2, egui::Vec2) {
+    let max = (ctx.content_rect().size() - margin).max(vec2(200.0, 150.0));
+    (min.min(max), max)
+}
 
 /// What the footer shows.
 pub struct Footer {
@@ -88,14 +104,15 @@ impl Shell {
         let screen = ctx.content_rect();
         backdrop(ctx, self.id, screen);
         let mut open = true;
+        let (min, max) = fitting(ctx, MIN_SIZE.into(), vec2(SPACE_24, SPACE_24));
         let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))
-            .id(self.id)
+            .id(self.id.with(crate::theme::layout_epoch(ctx)))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_size(DEFAULT_SIZE)
-            .min_size(MIN_SIZE)
-            .max_size(screen.size() - vec2(SPACE_24, SPACE_24))
+            .min_size(min)
+            .max_size(max)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(screen.center())
             // While a window it opened is in front, a click here does not
@@ -104,7 +121,13 @@ impl Shell {
             .show(ctx, |ui| {
                 let footer_height = CONTROL_HEIGHT + 2.0 * SPACE_12;
                 let whole = ui.available_size();
-                let body = (whole.y - footer_height).max(200.0);
+                // What the footer leaves; the menu and the page scroll in it.
+                let body = (whole.y - footer_height).max(60.0);
+                let nav_width = if whole.x < NARROW {
+                    NAV_WIDTH_NARROW
+                } else {
+                    NAV_WIDTH
+                };
                 ui.allocate_ui_with_layout(
                     vec2(whole.x, body),
                     egui::Layout::left_to_right(egui::Align::Min),
@@ -112,7 +135,7 @@ impl Shell {
                         ui.set_min_size(vec2(whole.x, body));
                         // The side menu, on its own background.
                         let (nav_rect, _) =
-                            ui.allocate_exact_size(vec2(NAV_WIDTH, body), Sense::hover());
+                            ui.allocate_exact_size(vec2(nav_width, body), Sense::hover());
                         ui.painter()
                             .rect_filled(nav_rect, RADIUS_CONTROL, p().bg_sidebar);
                         let mut nav_ui = ui.new_child(
@@ -134,7 +157,9 @@ impl Shell {
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.style_mut().spacing.scroll = scroll_style();
-                                egui::ScrollArea::vertical()
+                                // Sideways too, for fields wider than a
+                                // narrow window.
+                                egui::ScrollArea::both()
                                     .id_salt(self.id.with("page"))
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {

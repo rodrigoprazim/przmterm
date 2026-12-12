@@ -1,6 +1,7 @@
 //! The "File transfer" dialog: Zmodem, Ymodem and Xmodem through the
 //! terminal, and SCP on a channel of its own (SSH).
 
+use crate::theme::FitScreen as _;
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -315,7 +316,7 @@ impl TransferDialog {
             .resizable(false)
             .min_width(WIDTH)
             .max_width(WIDTH)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 // Send and Receive as tabs, half the row each.
                 ui.horizontal(|ui| {
                     let gap = ui.spacing().item_spacing.x;

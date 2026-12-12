@@ -1,6 +1,7 @@
 //! The Highlights window: the text one session marks, each in its colour,
 //! for as long as it is open. Changes show at once.
 
+use crate::theme::FitScreen as _;
 use eframe::egui;
 
 use crate::icons::{self, Icon};
@@ -61,8 +62,8 @@ impl HighlightsDialog {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_width(600.0);
+            .show_fit(ctx, |ui| {
+                ui.set_width(crate::theme::dialog_width(ui, 600.0));
                 ui.label(format!("Text marked in {session} while it is open."));
                 ui.weak(
                     "Shown over the program's own colours. Text is found anywhere in a line; \
