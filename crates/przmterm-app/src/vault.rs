@@ -2,6 +2,7 @@
 //! or delete its entries. Also the short "unlock the vault" prompt shown
 //! when a session that uses the vault is opened.
 
+use crate::theme::FitScreen as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -246,7 +247,7 @@ impl VaultUi {
                 .default_pos(center)
                 .collapsible(false)
                 .auto_sized()
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.set_width(crate::theme::DIALOG_WIDTH);
                     ui.label(&why);
                     let field = self.master_field(ui, "Master password", f32::INFINITY);
@@ -312,7 +313,7 @@ impl VaultUi {
             // As narrow as its field, not egui's default width.
             window.auto_sized()
         };
-        let shown = window.show(ctx, |ui| {
+        let shown = window.show_fit(ctx, |ui| {
             if self.vault.is_some() {
                 self.entries_ui(ui, config_dir);
             } else if exists {
@@ -636,7 +637,7 @@ impl VaultUi {
         .default_pos(ctx.content_rect().center())
         .collapsible(false)
         .resizable(false)
-        .show(ctx, |ui| {
+        .show_fit(ctx, |ui| {
             let width = 440.0;
             ui.set_width(width);
             labelled(ui, "Name", "", |ui| {
@@ -742,7 +743,7 @@ impl VaultUi {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.label(format!("Delete the vault entry {name}?"));
                 if users > 0 {
                     ui.colored_label(
@@ -793,7 +794,7 @@ impl VaultUi {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.set_width(crate::theme::DIALOG_WIDTH + 40.0);
                 egui::Grid::new("vault-master")
                     .num_columns(2)

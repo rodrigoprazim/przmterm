@@ -42,6 +42,7 @@ mod vault;
 mod view;
 mod widgets;
 
+use crate::theme::FitScreen as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -2261,7 +2262,7 @@ impl PrzmApp {
             } else {
                 "New group"
             };
-            window(title).show(ctx, |ui| {
+            window(title).show_fit(ctx, |ui| {
                 ui.set_width(theme::DIALOG_WIDTH);
                 ui.add(egui::TextEdit::singleline(&mut naming.name).desired_width(f32::INFINITY))
                     .request_focus();
@@ -2311,7 +2312,7 @@ impl PrzmApp {
                 })
                 .collect();
             let mut answer = None;
-            window("Send to group").show(ctx, |ui| {
+            window("Send to group").show_fit(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.label(format!(
                     "To {} connected session{} of {name}:",
@@ -2357,7 +2358,7 @@ impl PrzmApp {
         if let Some((id, first, again)) = &mut self.lock_dialog {
             let mut answer = None;
             let can = !first.is_empty() && first == again;
-            window("Lock tab").show(ctx, |ui| {
+            window("Lock tab").show_fit(ctx, |ui| {
                 ui.set_max_width(300.0);
                 ui.label(
                     "The tab hides its screen, and nothing is typed in it nor closes it \
@@ -4776,6 +4777,8 @@ impl PrzmApp {
         // Wide by default; the corner drags it to any size.
         let rows = lines.clamp(3, 14) as f32;
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
+        let (min, max) =
+            crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
         egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
@@ -4783,7 +4786,8 @@ impl PrzmApp {
             .collapsible(false)
             .resizable(true)
             .default_size([840.0, rows * row_h + 110.0])
-            .min_size([420.0, 200.0])
+            .min_size(min)
+            .max_size(max)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 ui.label(format!(
@@ -5041,8 +5045,8 @@ impl PrzmApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_max_width(520.0);
+            .show_fit(ctx, |ui| {
+                ui.set_max_width(crate::theme::dialog_width(ui, 520.0));
                 ui.weak(
                     "Copy these details, and the log, when something goes wrong. \
                      The log has no passwords.",
@@ -5141,8 +5145,8 @@ impl PrzmApp {
             .resizable(false)
             .auto_sized()
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.set_max_width(480.0);
+            .show_fit(ctx, |ui| {
+                ui.set_max_width(crate::theme::dialog_width(ui, 480.0));
                 match &outcome {
                     None => {
                         ui.horizontal(|ui| {
@@ -5161,7 +5165,7 @@ impl PrzmApp {
                         ui.weak(e);
                     }
                     Some(update::Outcome::Newer(found)) => {
-                        ui.set_width(480.0);
+                        ui.set_width(crate::theme::dialog_width(ui, 480.0));
                         ui.label(
                             egui::RichText::new(format!("PrzmTerm {} is available", found.version))
                                 .size(16.0)
@@ -5420,7 +5424,7 @@ impl PrzmApp {
             .resizable(false)
             .auto_sized()
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| appmenu::about(ui, Some(icon)));
+            .show_fit(ctx, |ui| appmenu::about(ui, Some(icon)));
         crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.about = None;
@@ -5484,8 +5488,8 @@ impl PrzmApp {
             .default_pos(center)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_width(460.0);
+            .show_fit(ctx, |ui| {
+                ui.set_width(crate::theme::dialog_width(ui, 460.0));
                 ui.label(
                     "Where PrzmTerm keeps sessions, defaults, buttons, keywords, scripts \
                      and the password vault. A synced folder (iCloud Drive, Dropbox, \
@@ -6304,7 +6308,7 @@ impl PrzmApp {
             .default_pos(center)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.label("Choose what goes in the backup:");
                 ui.add_space(4.0);
                 // Two columns, the window as wide as they are.
@@ -6610,7 +6614,7 @@ impl PrzmApp {
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label(text);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -6647,7 +6651,7 @@ impl PrzmApp {
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.set_width(theme::DIALOG_WIDTH);
                     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
                         .request_focus();
@@ -6685,7 +6689,7 @@ impl PrzmApp {
             .default_pos(center)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.label(format!(
                     "Made {} with PrzmTerm {}: {} session(s){}.",
@@ -6795,7 +6799,7 @@ impl PrzmApp {
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label("Show next to this session:");
                     ui.add_space(4.0);
                     crate::theme::checkbox(ui, &mut dialog.shell, "A new PrzmTerm shell")
@@ -6926,7 +6930,7 @@ impl PrzmApp {
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.set_width(theme::DIALOG_WIDTH);
                     ui.label(&prompt.question);
                     let field = ui.add(
@@ -6994,7 +6998,7 @@ impl PrzmApp {
                     .default_pos(center)
                     .collapsible(false)
                     .resizable(false)
-                    .show(ctx, |ui| {
+                    .show_fit(ctx, |ui| {
                         crate::widgets::section_header(ui, "Font", |_| {});
                         egui::Grid::new("font-dialog-font")
                             .num_columns(2)
@@ -7163,7 +7167,7 @@ impl PrzmApp {
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label(format!(
                         "{n} session(s) are still connected. Quitting disconnects them."
                     ));
@@ -7199,7 +7203,7 @@ impl PrzmApp {
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label(format!(
                         "Everything you type will go to all {n} sessions in this tab, \
                          until you turn it off."
@@ -7277,7 +7281,7 @@ impl PrzmApp {
                 .collapsible(false)
                 .resizable(false)
                 .default_width(460.0)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(320.0)
                         .show(ui, |ui| {
@@ -7333,7 +7337,7 @@ impl PrzmApp {
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.set_width(360.0);
                     let edit =
                         editor::name_field(ui, &mut dialog.value, "Folder name", f32::INFINITY);
@@ -7461,7 +7465,7 @@ impl PrzmApp {
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label(question);
                     if let Some(Deletion::Folder { sessions, keep, .. }) = &mut self.confirm_delete
                         && *sessions > 0

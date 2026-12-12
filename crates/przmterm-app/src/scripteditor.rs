@@ -279,14 +279,16 @@ impl ScriptEditor {
             (screen.x - 64.0).clamp(560.0, 900.0),
             (screen.y - 120.0).clamp(340.0, 560.0),
         );
+        let (min, max) =
+            crate::shell::fitting(ctx, egui::vec2(560.0, 340.0), egui::vec2(16.0, 40.0));
         let shown = egui::Window::new(crate::theme::window_title(ctx, title))
             .id(self.id)
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .default_size(size)
-            .min_size([560.0, 340.0])
-            .max_size(screen - egui::vec2(16.0, 40.0))
+            .min_size(min)
+            .max_size(max)
             .collapsible(false)
             .show(ctx, |ui| {
                 // Panels share the window exactly: nothing in them can make
@@ -301,14 +303,20 @@ impl ScriptEditor {
                         ui.horizontal(|ui| self.footer(ui, &mut result, &mut close, save_keys));
                     });
                 let width = ui.available_width();
+                // In a narrow window the test side gives the script more room.
+                let (least, start) = if width < 640.0 {
+                    (160.0, width * 0.4)
+                } else {
+                    (240.0, width * 0.45)
+                };
                 egui::Panel::right(("script-editor-test", self.id))
                     .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                         left: 12,
                         ..Default::default()
                     }))
                     .resizable(true)
-                    .default_size(width * 0.45)
-                    .size_range(240.0..=(width - 280.0).max(240.0))
+                    .default_size(start)
+                    .size_range(least..=(width - 280.0).max(least))
                     .show(ui, |ui| self.test_side(ui, sessions));
                 egui::CentralPanel::no_frame().show(ui, |ui| {
                     ui.add_space(0.0);
@@ -470,21 +478,29 @@ impl ScriptEditor {
             }
         });
         ui.add_space(SPACE_4);
-        ui.horizontal(|ui| {
+        // Name and folder side by side, or one over the other when narrow.
+        let stacked = ui.available_width() < 400.0;
+        let layout = if stacked {
+            egui::Layout::top_down(egui::Align::Min)
+        } else {
+            egui::Layout::left_to_right(egui::Align::Min)
+        };
+        ui.with_layout(layout, |ui| {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("Name").color(p().text_secondary));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.name)
                         .hint_text("e.g. ont-status")
-                        .desired_width(220.0),
+                        .desired_width(if stacked { ui.available_width() } else { 220.0 }),
                 );
             });
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("Folder").color(p().text_secondary));
                 let shown = folder_label(folders, &self.folder);
+                let wide = ui.available_width();
                 crate::theme::combo(self.id.with("folder"))
                     .selected_text(shown)
-                    .width(ui.available_width().max(160.0))
+                    .width(if stacked { wide } else { wide.max(160.0) })
                     .show_ui(ui, |ui| {
                         folder_choices(ui, folders, &mut self.folder, 0);
                     });
@@ -525,7 +541,10 @@ impl ScriptEditor {
 
     /// The test: which session it plays, its questions and its result.
     fn test_side(&mut self, ui: &mut egui::Ui, sessions: &[TestSession]) {
-        ui.horizontal(|ui| {
+        // Rows wrap when the side is narrow; the test button goes under the
+        // session list.
+        let narrow = ui.available_width() < 280.0;
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new("Test")
                     .font(crate::theme::section_font())
@@ -535,7 +554,7 @@ impl ScriptEditor {
         });
         ui.add_space(SPACE_4);
         let running = self.test.as_ref().is_some_and(|t| !t.done);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new("As session").color(p().text_secondary));
             // A session whose tab was closed is not offered any more.
             if chosen(&self.test_as, sessions).is_none() {
@@ -547,7 +566,7 @@ impl ScriptEditor {
             let room = ui.available_width() - 90.0;
             crate::theme::combo(self.id.with("as"))
                 .selected_text(shown)
-                .width(room.max(120.0))
+                .width(room.max(120.0).min(ui.available_width()))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.test_as, None, "None (test values)")
                         .on_hover_text("name test, host 192.0.2.1, user name user");
@@ -564,6 +583,10 @@ impl ScriptEditor {
                     "A session open in a tab, whose name, host and user name the script reads",
                 );
             let label = if running { "Stop" } else { "Test" };
+            if narrow {
+                ui.end_row();
+            }
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let clicked = if running {
                 crate::widgets::secondary_button(ui, label).clicked()
             } else {

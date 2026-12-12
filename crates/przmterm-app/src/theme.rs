@@ -904,6 +904,46 @@ pub fn color_swatches(
     picked
 }
 
+/// `want` points, or less when PrzmTerm's window is too narrow for it: the
+/// width a dialog's content sets itself to.
+pub fn dialog_width(ui: &egui::Ui, want: f32) -> f32 {
+    want.min(ui.ctx().content_rect().width() - 48.0).max(120.0)
+}
+
+/// Keeps a dialog inside PrzmTerm's window however small it gets: never
+/// larger than it (less a margin); text wraps to its width, and what is too
+/// tall scrolls, so the title bar and the buttons stay in reach.
+pub trait FitScreen {
+    /// `show`, inside PrzmTerm's window.
+    fn show_fit<R>(
+        self,
+        ctx: &egui::Context,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>>;
+}
+
+impl FitScreen for egui::Window<'_> {
+    fn show_fit<R>(
+        self,
+        ctx: &egui::Context,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> Option<egui::InnerResponse<Option<R>>> {
+        let room = ctx.content_rect().size() - egui::vec2(16.0, 16.0);
+        // The title bar and the window's margins take this much.
+        const CHROME: f32 = 56.0;
+        self.max_width(room.x).max_height(room.y).show(ctx, |ui| {
+            // As tall as what it holds (egui's own window scrolling
+            // never shrinks back), up to what PrzmTerm's window leaves.
+            egui::ScrollArea::vertical()
+                .id_salt("fit-screen")
+                .max_height((room.y - CHROME).max(60.0))
+                .auto_shrink([true, true])
+                .show(ui, add)
+                .inner
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -7,6 +7,16 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows stay inside PrzmTerm's window when it is made small: Settings
+  and a session's or folder's settings no longer draw their title bar
+  narrower than their content (with a second edge behind it), and they,
+  the script editor, the file browser, the paste window and the script
+  guide shrink with it; every other dialog is at most as large as the
+  window, its text wraps to fit and what is too tall scrolls, so the title
+  bar and the buttons stay in reach.
+
 ## [1.0.0-rc.23] - 2026-12-10
 
 ### Added

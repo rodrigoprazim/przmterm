@@ -1,6 +1,7 @@
 //! The SecureCRT import wizard: what was found, what to import, and what
 //! to do with what is already there, before anything is written.
 
+use crate::theme::FitScreen as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -105,8 +106,8 @@ impl ImportWizard {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_width(520.0);
+            .show_fit(ctx, |ui| {
+                ui.set_width(crate::theme::dialog_width(ui, 520.0));
                 // Only sessions go into a folder: keyword sets and buttons
                 // are for every session.
                 if !self.report.sessions.is_empty() {

@@ -2,6 +2,7 @@
 //! folders, upload (also by dropping files on it) and download files or
 //! folders, create folders, rename and delete.
 
+use crate::theme::FitScreen as _;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -393,6 +394,7 @@ impl SftpBrowser {
             self.handle(event);
         }
         let mut open = true;
+        let fit = crate::shell::fitting(ctx, egui::vec2(480.0, 320.0), egui::vec2(16.0, 16.0));
         let response = egui::Window::new(crate::theme::window_title(
             ctx,
             format!("{}: {}", self.protocol, self.name),
@@ -403,9 +405,9 @@ impl SftpBrowser {
         // Opens in the middle, placed by its top left corner: resizing then
         // moves the edge dragged and nothing else.
         .default_pos(ctx.content_rect().center() - SIZE / 2.0)
-        .min_size([480.0, 320.0])
         // Never past the screen: its corner stays in reach for resizing.
-        .max_size(ctx.content_rect().size())
+        .min_size(fit.0)
+        .max_size(fit.1)
         .resizable(true)
         .collapsible(true)
         .show(ctx, |ui| self.body(ui));
@@ -1271,7 +1273,7 @@ impl SftpBrowser {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.set_width(crate::theme::DIALOG_WIDTH);
                 match ask {
                     Ask::Password { why, text } => {

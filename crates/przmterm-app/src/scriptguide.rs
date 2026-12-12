@@ -153,9 +153,13 @@ impl ScriptGuide {
     pub fn show(&mut self, ctx: &egui::Context) -> GuideAnswer {
         let mut open = true;
         let mut edit = None;
+        let (min, max) =
+            crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
         let shown = egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
             .open(&mut open)
             .default_size([820.0, 560.0])
+            .min_size(min)
+            .max_size(max)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
@@ -164,25 +168,32 @@ impl ScriptGuide {
                     let mut pick = None;
                     ui.vertical(|ui| {
                         ui.set_width(190.0);
-                        ui.strong("How to");
-                        for (i, t) in TOPICS.iter().enumerate() {
-                            let on = matches!(self.selected, Selected::Topic(n) if n == i);
-                            if ui.selectable_label(on, t.title).clicked() {
-                                pick = Some(Selected::Topic(i));
-                            }
-                        }
-                        ui.add_space(8.0);
-                        ui.strong("Examples");
-                        for (i, e) in EXAMPLES.iter().enumerate() {
-                            let on = matches!(self.selected, Selected::Example(n) if n == i);
-                            if ui
-                                .selectable_label(on, e.name)
-                                .on_hover_text(e.about)
-                                .clicked()
-                            {
-                                pick = Some(Selected::Example(i));
-                            }
-                        }
+                        // The list scrolls in a short window.
+                        egui::ScrollArea::vertical()
+                            .id_salt("guide-list")
+                            .max_height(ui.available_height())
+                            .show(ui, |ui| {
+                                ui.strong("How to");
+                                for (i, t) in TOPICS.iter().enumerate() {
+                                    let on = matches!(self.selected, Selected::Topic(n) if n == i);
+                                    if ui.selectable_label(on, t.title).clicked() {
+                                        pick = Some(Selected::Topic(i));
+                                    }
+                                }
+                                ui.add_space(8.0);
+                                ui.strong("Examples");
+                                for (i, e) in EXAMPLES.iter().enumerate() {
+                                    let on =
+                                        matches!(self.selected, Selected::Example(n) if n == i);
+                                    if ui
+                                        .selectable_label(on, e.name)
+                                        .on_hover_text(e.about)
+                                        .clicked()
+                                    {
+                                        pick = Some(Selected::Example(i));
+                                    }
+                                }
+                            });
                     });
                     if let Some(p) = pick {
                         self.selected = p;
@@ -194,14 +205,16 @@ impl ScriptGuide {
                             Selected::Example(i) => (EXAMPLES[i].name, EXAMPLES[i].about),
                         };
                         ui.heading(title);
+                        // The text and the code share what the window leaves.
+                        let text_height = (ui.available_height() * 0.3).clamp(60.0, 170.0);
                         egui::ScrollArea::vertical()
                             .id_salt("guide-text")
-                            .max_height(170.0)
+                            .max_height(text_height)
                             .show(ui, |ui| {
                                 ui.label(text);
                             });
                         ui.add_space(6.0);
-                        let room = (ui.available_height() - 40.0).max(160.0);
+                        let room = (ui.available_height() - 40.0).max(60.0);
                         let mut code = self.code();
                         egui::ScrollArea::vertical()
                             .id_salt("guide-code")

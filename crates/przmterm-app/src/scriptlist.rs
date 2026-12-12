@@ -3,6 +3,7 @@
 //! more), and what it opens: the script editor, and the questions before
 //! deleting.
 
+use crate::theme::FitScreen as _;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
@@ -412,7 +413,7 @@ impl PrzmApp {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.label(question);
                 if let Some(w) = warning {
                     ui.add_space(4.0);
