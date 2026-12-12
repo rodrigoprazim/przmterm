@@ -461,70 +461,120 @@ impl KeywordEditor {
             crate::editor::name_field(ui, &mut self.name, "Set name", 200.0);
             crate::theme::checkbox(ui, &mut self.set.match_case, "Match case");
         });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.strong("Rules");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text(crate::icons::hint(ui, "Find a rule"))
-                        .desired_width(150.0),
-                );
-            });
-        });
-        ui.weak(
-            "Where matches overlap, the longest wins. Words match whole: “up” colours \
-             “link-up”, not “backup”.",
-        );
-        ui.add_space(4.0);
-
+        ui.add_space(8.0);
+        // One box: a title band (Rules, how many, help, Find), the column
+        // titles and the rules, and a foot band (Add rule).
+        let pal = crate::theme::p();
+        let gap = ui.spacing().item_spacing.y;
+        let count = self.set.rules.len();
         let mut remove = None;
         let mut swap = None;
-        let count = self.set.rules.len();
+        let mut add = false;
+        let dirty = self.dirty() && self.pending.is_none();
+        let mut discard = false;
         egui::Frame::new()
-            .fill(crate::theme::p().bg_input)
-            .stroke(egui::Stroke::new(1.0, crate::theme::p().border_subtle))
-            .corner_radius(4)
-            .inner_margin(egui::Margin::same(6))
+            .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+            .corner_radius(6)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                // A scroll bar that shows, beside the rows (not over them).
-                ui.style_mut().spacing.scroll = egui::style::ScrollStyle {
-                    // The handle in the text's colour: the usual one is the
-                    // box's own and would not show.
-                    foreground_color: true,
-                    ..egui::style::ScrollStyle::solid()
-                };
-                rule_header(ui);
-                ui.add(egui::Separator::default().spacing(2.0));
-                // As tall as the rules, up to six of them.
-                let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
-                let height = (row * count.max(1) as f32).min(row * 6.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("keyword-rules")
-                    .min_scrolled_height(height)
-                    .max_height(height)
-                    .scroll_bar_visibility(
-                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-                    )
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        let filter = self.filter.trim().to_lowercase();
-                        for (i, rule) in self.set.rules.iter_mut().enumerate() {
-                            if !filter.is_empty()
-                                && !rule.text.to_lowercase().contains(&filter)
-                                && !rule.regex.to_lowercase().contains(&filter)
-                            {
-                                continue;
-                            }
-                            // Moving rules while filtered would be confusing.
-                            let movable = filter.is_empty();
-                            rule_row(ui, i, count, movable, rule, &mut remove, &mut swap);
-                        }
-                        if self.set.rules.is_empty() {
-                            ui.weak("No rules yet.");
-                        }
+                ui.spacing_mut().item_spacing.y = 0.0;
+                band(ui, true, |ui| {
+                    ui.label(
+                        RichText::new("Rules")
+                            .font(crate::theme::section_font())
+                            .color(pal.text_primary),
+                    );
+                    ui.label(RichText::new(count.to_string()).color(pal.text_secondary));
+                    crate::widgets::help_icon(
+                        ui,
+                        "Where matches overlap, the longest wins. Words match whole: \
+                         “up” colours “link-up”, not “backup”.",
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Wide enough to read what is typed: most of what the
+                        // title leaves.
+                        let width = (ui.available_width() * 0.7).clamp(180.0, 420.0);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.filter)
+                                .hint_text(crate::icons::hint(ui, "Find a rule"))
+                                .desired_width(width),
+                        );
                     });
+                });
+                band_line(ui, pal.border_subtle);
+                egui::Frame::new()
+                    .fill(pal.bg_input)
+                    .inner_margin(egui::Margin::symmetric(8, 0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        // A scroll bar that shows, beside the rows (not over them).
+                        ui.style_mut().spacing.scroll = egui::style::ScrollStyle {
+                            // The handle in the text's colour: the usual one is
+                            // the box's own and would not show.
+                            foreground_color: true,
+                            ..egui::style::ScrollStyle::solid()
+                        };
+                        rule_header(ui);
+                        band_line(ui, inner_line());
+                        ui.spacing_mut().item_spacing.y = gap;
+                        ui.add_space(gap);
+                        // As tall as the rules, up to six of them.
+                        let row = ui.spacing().interact_size.y + gap;
+                        let height = (row * count.max(1) as f32).min(row * 6.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("keyword-rules")
+                            .min_scrolled_height(height)
+                            .max_height(height)
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                            )
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                let filter = self.filter.trim().to_lowercase();
+                                let mut first = true;
+                                for (i, rule) in self.set.rules.iter_mut().enumerate() {
+                                    if !filter.is_empty()
+                                        && !rule.text.to_lowercase().contains(&filter)
+                                        && !rule.regex.to_lowercase().contains(&filter)
+                                    {
+                                        continue;
+                                    }
+                                    // A faint line between rules, to follow one
+                                    // across to its ×.
+                                    if !first {
+                                        let at = ui.cursor().top() - gap / 2.0;
+                                        ui.painter().hline(
+                                            ui.max_rect().x_range(),
+                                            at,
+                                            egui::Stroke::new(1.0, inner_line()),
+                                        );
+                                    }
+                                    first = false;
+                                    // Moving rules while filtered would be confusing.
+                                    let movable = filter.is_empty();
+                                    rule_row(ui, i, count, movable, rule, &mut remove, &mut swap);
+                                }
+                                if self.set.rules.is_empty() {
+                                    ui.weak("No rules yet.");
+                                }
+                            });
+                        ui.add_space(gap);
+                    });
+                band_line(ui, pal.border_subtle);
+                // Add rule, and beside it whether there is something to save.
+                band(ui, false, |ui| {
+                    let text = ui.visuals().text_color();
+                    add = icons::icon_text_button(ui, Icon::Plus, text, "Add rule", None, None)
+                        .clicked();
+                    if dirty {
+                        ui.add_space(8.0);
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            "Unsaved changes: saved with the settings.",
+                        );
+                        discard = ui.small_button("Discard").clicked();
+                    }
+                });
             });
         if let Some(i) = remove {
             self.set.rules.remove(i);
@@ -532,28 +582,15 @@ impl KeywordEditor {
         if let Some((a, b)) = swap {
             self.set.rules.swap(a, b);
         }
-        ui.add_space(4.0);
-        // Add rule, and beside it whether there is something to save.
-        let dirty = self.dirty() && self.pending.is_none();
-        ui.horizontal(|ui| {
-            let text = ui.visuals().text_color();
-            if icons::icon_text_button(ui, Icon::Plus, text, "Add rule", None, None).clicked() {
-                self.set.rules.push(Keyword {
-                    color: Some("#ffff00".into()),
-                    ..Keyword::default()
-                });
-            }
-            if dirty {
-                ui.add_space(8.0);
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    "Unsaved changes: saved with the settings.",
-                );
-                if ui.small_button("Discard").clicked() {
-                    self.discard();
-                }
-            }
-        });
+        if add {
+            self.set.rules.push(Keyword {
+                color: Some("#ffff00".into()),
+                ..Keyword::default()
+            });
+        }
+        if discard {
+            self.discard();
+        }
 
         ui.add_space(8.0);
         ui.strong("Preview");
@@ -674,17 +711,61 @@ fn cell_of<R>(
     .inner
 }
 
+/// A band across the rules box, its content in a row: the title band
+/// (`top`, with the box's top corners) or the foot band.
+fn band(ui: &mut egui::Ui, top: bool, add: impl FnOnce(&mut egui::Ui)) {
+    let corners = if top {
+        egui::CornerRadius {
+            nw: 6,
+            ne: 6,
+            sw: 0,
+            se: 0,
+        }
+    } else {
+        egui::CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 6,
+            se: 6,
+        }
+    };
+    egui::Frame::new()
+        .fill(crate::theme::p().bg_sidebar)
+        .corner_radius(corners)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                add(ui);
+            });
+        });
+}
+
+/// A line across the rules box, between its parts.
+fn band_line(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, color);
+}
+
+/// The lines inside the rules (under the column titles, between rules):
+/// the faint border would not show on the rules' background.
+fn inner_line() -> Color32 {
+    crate::theme::p().border_strong.gamma_multiply(0.6)
+}
+
 /// The column titles, lined up with [`rule_row`].
 fn rule_header(ui: &mut egui::Ui) {
     // The rows below leave room for their scroll bar.
     let text = text_width(ui) - ui.spacing().scroll.allocated_width();
-    // Only as tall as the words, in small type: a title row, not a row
-    // of fields.
-    let font = crate::theme::caption_font();
-    let h = ui.fonts_mut(|f| f.row_height(&font));
+    // A thin row in small capitals, its words in the middle of its height:
+    // titles of columns, not a row of fields nor the box's title.
+    let font = egui::FontId::proportional(crate::theme::caption_font().size - 1.0);
+    let h = 24.0;
     let title = |ui: &mut egui::Ui, text: &str| {
         ui.label(
-            egui::RichText::new(text)
+            egui::RichText::new(text.to_uppercase())
                 .font(font.clone())
                 .color(crate::theme::p().text_secondary),
         )
