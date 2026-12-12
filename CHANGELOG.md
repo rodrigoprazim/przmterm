@@ -15,6 +15,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Changed
 
 - Script editor: the test always uses test values; *As session* is gone.
+- Settings: tunnels and triggers are added with **Add tunnel** and
+  **Add trigger** under the list, which move down a line with each new
+  row, instead of a + beside the last row's ×.
 
 ### Fixed
 
