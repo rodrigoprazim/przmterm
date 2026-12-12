@@ -20,6 +20,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - Script editor: selecting with the mouse past an edge of the script
   scrolls that way, so what is being selected stays in sight.
+- owned_ttf_parser 0.25.3 and ab_glyph 0.2.33: owned_ttf_parser 0.25.1,
+  which the window toolkit uses on Linux, was yanked.
 
 ## [1.0.0-rc.23] - 2026-12-10
 
