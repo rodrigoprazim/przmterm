@@ -191,7 +191,7 @@ impl SettingsWindow {
         let mut picked_app = None;
         let mut picked_page = None;
         let mut to_terminal = false;
-        let in_front = in_front && !self.editor.asking_scope();
+        let in_front = in_front && !self.editor.asking_scope() && !self.editor.keyword_popup();
         let asked = self.shell.show(
             ctx,
             footer,
