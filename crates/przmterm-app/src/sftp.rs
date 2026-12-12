@@ -399,7 +399,7 @@ impl SftpBrowser {
             ctx,
             format!("{}: {}", self.protocol, self.name),
         ))
-        .id(egui::Id::unique(("sftp", self.id)))
+        .id(egui::Id::unique(("sftp", self.id)).with(crate::theme::layout_epoch(ctx)))
         .open(&mut open)
         .default_size(SIZE)
         // Opens in the middle, placed by its top left corner: resizing then

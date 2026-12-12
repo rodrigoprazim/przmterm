@@ -282,7 +282,7 @@ impl ScriptEditor {
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(560.0, 340.0), egui::vec2(16.0, 40.0));
         let shown = egui::Window::new(crate::theme::window_title(ctx, title))
-            .id(self.id)
+            .id(self.id.with(crate::theme::layout_epoch(ctx)))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -541,10 +541,13 @@ impl ScriptEditor {
 
     /// The test: which session it plays, its questions and its result.
     fn test_side(&mut self, ui: &mut egui::Ui, sessions: &[TestSession]) {
-        // Rows wrap when the side is narrow; the test button goes under the
-        // session list.
+        // Rows wrap only when the side is narrow (a wrapping row takes the
+        // whole width, which would widen the side); the test button then
+        // goes under the session list.
         let narrow = ui.available_width() < 280.0;
-        ui.horizontal_wrapped(|ui| {
+        let row = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(narrow);
+        let line = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(line, row, |ui| {
             ui.label(
                 egui::RichText::new("Test")
                     .font(crate::theme::section_font())
@@ -554,7 +557,7 @@ impl ScriptEditor {
         });
         ui.add_space(SPACE_4);
         let running = self.test.as_ref().is_some_and(|t| !t.done);
-        ui.horizontal_wrapped(|ui| {
+        ui.allocate_ui_with_layout(line, row, |ui| {
             ui.label(egui::RichText::new("As session").color(p().text_secondary));
             // A session whose tab was closed is not offered any more.
             if chosen(&self.test_as, sessions).is_none() {
@@ -566,7 +569,11 @@ impl ScriptEditor {
             let room = ui.available_width() - 90.0;
             crate::theme::combo(self.id.with("as"))
                 .selected_text(shown)
-                .width(room.max(120.0).min(ui.available_width()))
+                .width(if narrow {
+                    room.max(120.0).min(ui.available_width())
+                } else {
+                    room.max(120.0)
+                })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.test_as, None, "None (test values)")
                         .on_hover_text("name test, host 192.0.2.1, user name user");

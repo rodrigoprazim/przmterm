@@ -1495,6 +1495,8 @@ struct PrzmApp {
     logged_ppp: f32,
     /// The interface look last set, to follow `prefs.look`.
     look_shown: przmterm_session::preferences::Look,
+    /// PrzmTerm's window's size last frame, to tell when it changes.
+    app_size: egui::Vec2,
     /// Windows: the title bar in the interface's colours.
     title_bar: titlebar::TitleBar,
     /// Questions from scripts, asked one at a time.
@@ -1707,6 +1709,7 @@ impl PrzmApp {
             diagnostics_window: false,
             logged_ppp: 0.0,
             look_shown: przmterm_session::preferences::Look::Dark,
+            app_size: egui::Vec2::ZERO,
             title_bar: titlebar::TitleBar::default(),
             transfer_dialog: None,
             fonts,
@@ -4762,7 +4765,7 @@ impl PrzmApp {
             return;
         };
         let text_id = egui::Id::unique(("paste-text", tab.id));
-        let window_id = egui::Id::unique(("paste", tab.id));
+        let window_id = egui::Id::unique(("paste", tab.id)).with(theme::layout_epoch(ctx));
         // Escape and ⌘Enter are its own while the keyboard is in it (its
         // text or its buttons), as the last frame ended (egui lets go of the
         // keyboard on Escape before anyone looks); in a terminal they are the
@@ -8484,6 +8487,15 @@ impl eframe::App for PrzmApp {
         // A glyph atlas that filled up last frame starts over.
         grid::atlas().begin_frame();
         let ctx = ui.ctx().clone();
+        // Made smaller, dialogs were pushed aside and shrunk to fit; at any
+        // change of size they come back to the middle at their usual size.
+        let app_size = ctx.content_rect().size();
+        if app_size != self.app_size {
+            if self.app_size != egui::Vec2::ZERO {
+                theme::relayout(&ctx);
+            }
+            self.app_size = app_size;
+        }
         if self.prefs.look != self.look_shown {
             self.look_shown = self.prefs.look;
             theme::set_look(&ctx, self.look_shown);

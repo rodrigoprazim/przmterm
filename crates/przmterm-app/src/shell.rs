@@ -106,7 +106,7 @@ impl Shell {
         let mut open = true;
         let (min, max) = fitting(ctx, MIN_SIZE.into(), vec2(SPACE_24, SPACE_24));
         let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))
-            .id(self.id)
+            .id(self.id.with(crate::theme::layout_epoch(ctx)))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
