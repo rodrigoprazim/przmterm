@@ -279,6 +279,16 @@ impl ScriptEditor {
             .max_size(max)
             .collapsible(false)
             .show(ctx, |ui| {
+                // When a resize starts (even a click on an edge with no
+                // drag), egui lays the window out once at its smallest, in
+                // a frame it never shows, to learn how small it can go. The
+                // panels would keep the widths of that frame (the test side
+                // squeezed): they are left out of it, and the smallest is
+                // the window's own.
+                if ui.is_sizing_pass() {
+                    ui.allocate_space(egui::vec2(min.x, 0.0));
+                    return;
+                }
                 // Panels share the window exactly: nothing in them can make
                 // it bigger than the user leaves it.
                 egui::Panel::bottom(("script-editor-foot", self.id))
@@ -647,15 +657,14 @@ impl ScriptEditor {
         }
         ui.add_space(SPACE_4);
         ui.horizontal(|ui| {
+            // Just the title: a note beside it ran under Copy on a narrow
+            // side; it shows when the pointer rests on the title.
             ui.label(
                 egui::RichText::new("Result")
                     .font(crate::theme::section_font())
                     .color(p().text_primary),
-            );
-            ui.label(
-                egui::RichText::new("what the script types at the prompt")
-                    .color(p().text_secondary),
-            );
+            )
+            .on_hover_text("What the script types at the prompt");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(egui::Button::new("Copy").frame(false))

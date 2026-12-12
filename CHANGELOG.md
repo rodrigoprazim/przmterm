@@ -29,6 +29,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - Script editor: selecting with the mouse past an edge of the script
   scrolls that way, so what is being selected stays in sight.
+- Script editor: pressing on an edge or a corner of the window (without
+  dragging) no longer moves the line between the script and the test side.
+- Script editor: the test's *Result* title no longer has a note beside it
+  that ran under *Copy* on a narrow side; the note shows when the pointer
+  rests on the title.
 - Windows stay inside PrzmTerm's window when it is made small: Settings
   and a session's or folder's settings no longer draw their title bar
   narrower than their content (with a second edge behind it), and they,
