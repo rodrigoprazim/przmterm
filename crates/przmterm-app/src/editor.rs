@@ -1870,24 +1870,17 @@ impl Editor {
                 // Not set here: the ones from above, if any; + copies them
                 // in to change.
                 let inherited = cx.inherited.triggers.clone().unwrap_or_default();
-                ui.horizontal(|ui| {
-                    if !inherited.is_empty() {
-                        ui.weak(format!("From above: {}", cx.hint("trigger")));
-                    }
-                    if crate::icons::button(ui, crate::icons::Icon::Plus, false)
-                        .on_hover_text("Add a trigger")
-                        .clicked()
-                    {
-                        let mut list = inherited;
-                        list.push(Trigger::default());
-                        self.triggers = Some(list);
-                    }
-                });
+                if !inherited.is_empty() {
+                    ui.weak(format!("From above: {}", cx.hint("trigger")));
+                }
+                if add_below(ui, "Add trigger") {
+                    let mut list = inherited;
+                    list.push(Trigger::default());
+                    self.triggers = Some(list);
+                }
                 return;
             };
             let mut remove = None;
-            let mut add = false;
-            let last = list.len().saturating_sub(1);
             for (i, t) in list.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add(
@@ -1914,15 +1907,10 @@ impl Editor {
                     {
                         remove = Some(i);
                     }
-                    if i == last
-                        && crate::icons::button(ui, crate::icons::Icon::Plus, false)
-                            .on_hover_text("Add a trigger")
-                            .clicked()
-                    {
-                        add = true;
-                    }
                 });
             }
+            // Under the last trigger: a new one goes there.
+            let add = add_below(ui, "Add trigger");
             if let Some(i) = remove {
                 list.remove(i);
             }
@@ -1942,26 +1930,19 @@ impl Editor {
                 // Not set here: the ones from above, if any; + copies them
                 // in to change.
                 let inherited = cx.inherited.forwards.clone().unwrap_or_default();
-                ui.horizontal(|ui| {
-                    if !inherited.is_empty() {
-                        ui.weak(format!("From above: {}", cx.hint("forward")));
-                    }
-                    if crate::icons::button(ui, crate::icons::Icon::Plus, false)
-                        .on_hover_text("Add a tunnel")
-                        .clicked()
-                    {
-                        let mut list = inherited;
-                        list.push(Forward::default());
-                        self.forwards = Some(list);
-                    }
-                });
+                if !inherited.is_empty() {
+                    ui.weak(format!("From above: {}", cx.hint("forward")));
+                }
+                if add_below(ui, "Add tunnel") {
+                    let mut list = inherited;
+                    list.push(Forward::default());
+                    self.forwards = Some(list);
+                }
                 return;
             };
             let mut remove = None;
-            let mut add = false;
-            let last = list.len().saturating_sub(1);
-            // Room kept at the end of each row for × and +.
-            let buttons = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x);
+            // Room kept at the end of each row for ×.
+            let buttons = ui.spacing().interact_size.y + ui.spacing().item_spacing.x;
             for (i, f) in list.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     crate::theme::combo(("tunnel-kind", i))
@@ -2008,16 +1989,10 @@ impl Editor {
                     {
                         remove = Some(i);
                     }
-                    // + after the last tunnel: a new one goes below it.
-                    if i == last
-                        && crate::icons::button(ui, crate::icons::Icon::Plus, false)
-                            .on_hover_text("Add a tunnel")
-                            .clicked()
-                    {
-                        add = true;
-                    }
                 });
             }
+            // Under the last tunnel: a new one goes there.
+            let add = add_below(ui, "Add tunnel");
             if let Some(i) = remove {
                 list.remove(i);
             }
@@ -3390,6 +3365,14 @@ fn save_pick(ui: &mut egui::Ui, value: &mut Option<bool>, inherited: Option<bool
     if let Some(i) = crate::widgets::segmented_index(ui, chosen, &["ask", "always", "never"]) {
         *value = options[i];
     }
+}
+
+/// The button under a list (tunnels, triggers) that adds a row: it stays
+/// under the last row, so a new row appears where it was and it moves one
+/// line down, under the pointer's reach; × keeps its place on each row.
+fn add_below(ui: &mut egui::Ui, label: &str) -> bool {
+    let text = ui.visuals().text_color();
+    crate::icons::icon_text_button(ui, crate::icons::Icon::Plus, text, label, None, None).clicked()
 }
 
 #[cfg(test)]

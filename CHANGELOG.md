@@ -15,6 +15,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Changed
 
 - Script editor: the test always uses test values; *As session* is gone.
+- Settings: tunnels and triggers are added with **Add tunnel** and
+  **Add trigger** under the list, which move down a line with each new
+  row, instead of a + beside the last row's ×.
 
 ### Fixed
 
@@ -30,6 +33,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Dialogs come back to the middle at their usual size once PrzmTerm's
   window is done changing size, instead of staying where a smaller window
   pushed them, even when closed and opened again.
+- owned_ttf_parser 0.25.3 and ab_glyph 0.2.33: owned_ttf_parser 0.25.1,
+  which the window toolkit uses on Linux, was yanked.
 
 ## [1.0.0-rc.23] - 2026-12-10
 
