@@ -29,6 +29,16 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - Script editor: selecting with the mouse past an edge of the script
   scrolls that way, so what is being selected stays in sight.
+- Windows stay inside PrzmTerm's window when it is made small: Settings
+  and a session's or folder's settings no longer draw their title bar
+  narrower than their content (with a second edge behind it), and they,
+  the script editor, the file browser, the paste window and the script
+  guide shrink with it; every other dialog is at most as large as the
+  window, its text wraps to fit and what is too tall scrolls, so the title
+  bar and the buttons stay in reach.
+- Dialogs come back to the middle at their usual size once PrzmTerm's
+  window is done changing size, instead of staying where a smaller window
+  pushed them, even when closed and opened again.
 - owned_ttf_parser 0.25.3 and ab_glyph 0.2.33: owned_ttf_parser 0.25.1,
   which the window toolkit uses on Linux, was yanked.
 

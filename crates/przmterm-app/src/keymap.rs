@@ -1,6 +1,7 @@
 //! Keyboard shortcuts: the built-in ones, the user's keymap, catching them
 //! before the terminal sees the keys, and the window to change them.
 
+use crate::theme::FitScreen as _;
 use std::path::Path;
 
 use eframe::egui::{self, Key, Modifiers};
@@ -737,7 +738,7 @@ impl KeymapEditor {
             .default_width(600.0)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 if let Some(e) = &self.error {
                     ui.colored_label(ui.visuals().warn_fg_color, e);
                 }
@@ -1030,7 +1031,7 @@ impl KeymapEditor {
         .default_pos(ctx.content_rect().center())
         .collapsible(false)
         .resizable(false)
-        .show(ctx, |ui| {
+        .show_fit(ctx, |ui| {
             if edit.fixed {
                 command_form(ui, edit, &mut done, &mut clear, escape);
                 return;
@@ -1039,8 +1040,10 @@ impl KeymapEditor {
             const WIDTH: f32 = 470.0;
             const LABEL: f32 = 56.0;
             const GAP: f32 = 12.0;
-            let field = WIDTH - LABEL - GAP;
-            ui.set_width(WIDTH);
+            // Narrower in a small PrzmTerm window.
+            let width = crate::theme::dialog_width(ui, WIDTH);
+            let field = width - LABEL - GAP;
+            ui.set_width(width);
             let row_h = ui.spacing().interact_size.y;
             egui::Grid::new("keymap-edit")
                 .num_columns(2)

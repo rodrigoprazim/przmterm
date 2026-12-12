@@ -1,6 +1,7 @@
 //! The settings files with problems: which file, what is wrong and what
 //! can be done about it, so a problem does not stay a count in the corner.
 
+use crate::theme::FitScreen as _;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
@@ -93,7 +94,7 @@ impl Problems {
             .default_pos(ctx.content_rect().center())
             .default_width(620.0)
             .collapsible(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 if errors.is_empty() {
                     ui.label("No settings file has a problem now.");
                 }

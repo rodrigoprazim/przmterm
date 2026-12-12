@@ -1,6 +1,7 @@
 //! The button bar above the status bar: macro buttons in tabs, and the
 //! dialogs to create and change them.
 
+use crate::theme::FitScreen as _;
 use std::path::Path;
 
 use eframe::egui;
@@ -486,7 +487,7 @@ impl ButtonBarUi {
             .default_pos(center)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 egui::Grid::new("button-edit")
                     .num_columns(2)
                     .spacing([12.0, 6.0])
@@ -669,7 +670,7 @@ the prompt it answers, so a stray press does not show it on screen.",
             .default_pos(center)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show_fit(ctx, |ui| {
                 ui.set_width(crate::theme::DIALOG_WIDTH);
                 ui.add(
                     egui::TextEdit::singleline(&mut edit.name)
@@ -725,7 +726,7 @@ the prompt it answers, so a stray press does not show it on screen.",
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
-                .show(ctx, |ui| {
+                .show_fit(ctx, |ui| {
                     ui.label(format!(
                         "Delete the group {} and its {} button(s)?",
                         tab.name,
