@@ -5,17 +5,26 @@ use eframe::egui::{self, Sense, Stroke, vec2};
 use crate::theme::{CONTROL_HEIGHT, FIELD_WIDTH, RADIUS_CONTROL, p};
 
 /// A drop-down list as wide as a field, showing `selected`; `add` fills
-/// the list (with `selectable_value`s and the like).
+/// the list (with `selectable_value`s and the like). A choice too long for
+/// it ends in …: it never widens the row (and the window) it is in.
 pub fn combo<R>(
     ui: &mut egui::Ui,
     id_salt: impl egui::AsIdSalt,
     selected: impl Into<egui::WidgetText>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
-    let shown = crate::theme::combo(id_salt)
-        .width(FIELD_WIDTH)
-        .selected_text(selected)
-        .show_ui(ui, add);
+    // egui cuts the text at the room left in the row, not at the list's
+    // width: the room is made the list's width.
+    let shown = ui
+        .scope(|ui| {
+            ui.set_max_width(FIELD_WIDTH);
+            crate::theme::combo(id_salt)
+                .width(FIELD_WIDTH)
+                .truncate()
+                .selected_text(selected)
+                .show_ui(ui, add)
+        })
+        .inner;
     super::focus_ring(ui, &shown.response);
     shown
 }

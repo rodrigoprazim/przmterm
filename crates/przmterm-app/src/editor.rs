@@ -2729,7 +2729,7 @@ fn template_pick(ui: &mut egui::Ui, pick: TemplatePick, show: &dyn Fn(&str) -> S
             (false, true) => mono(show(&effective)).weak().into(),
             (false, false) => mono(show(&effective)).into(),
         };
-        crate::widgets::combo(ui, id, selected, |ui| {
+        let picked = crate::widgets::combo(ui, id, selected, |ui| {
             for preset in presets {
                 if ui
                     .selectable_label(!custom_shown && effective == *preset, mono(show(preset)))
@@ -2749,6 +2749,10 @@ fn template_pick(ui: &mut egui::Ui, pick: TemplatePick, show: &dyn Fn(&str) -> S
                 }
             }
         });
+        // The whole name, which the list may cut short.
+        if !custom_shown {
+            picked.response.on_hover_text(show(&effective));
+        }
         if !value.is_empty()
             && crate::icons::button(ui, crate::icons::Icon::Reset, false)
                 .on_hover_text(format!("Use the inherited value: {note}"))

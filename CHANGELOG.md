@@ -27,6 +27,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- A session's settings: a long choice in a list (a log file name made
+  from a long host name) no longer widens the page and the window; the
+  list keeps a field's width, cuts the choice with "…" and shows it whole
+  when the pointer rests on it.
 - Settings › Keywords: *Add rule* scrolls the rules to the new one, its
   text ready to type, and keeps *Add rule* in sight; a filter in *Find a
   rule* is cleared so it shows.
