@@ -7169,9 +7169,9 @@ impl PrzmApp {
         if self.confirm_quit {
             let n = self.open_sessions();
             let mut answer = None;
+            // Held in the middle, as About: it cannot be moved.
             let shown = egui::Window::new("Quit PrzmTerm?")
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center())
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
@@ -7875,7 +7875,7 @@ fn browser_menu(ui: &mut egui::Ui, enabled: bool, shell: Option<&str>) -> Option
     let mut picked = None;
     ui.add_enabled_ui(enabled, |ui| {
         crate::theme::menu_button(ui, "File Browser", |ui| {
-            crate::theme::compact_menu(ui);
+            crate::theme::tiny_menu(ui);
             picked = browser_items(ui, shell);
         })
         .response
@@ -8657,7 +8657,7 @@ impl eframe::App for PrzmApp {
                         .on_hover_text("File Browser: SFTP or SCP on this session")
                         .on_disabled_hover_text("File Browser: needs a connected SSH session");
                     egui::Popup::menu(&files).show(|ui| {
-                        crate::theme::compact_menu(ui);
+                        crate::theme::tiny_menu(ui);
                         match browser_items(ui, shell) {
                             Some(true) => actions.push(Action::OpenScp(self.active_tab)),
                             Some(false) => actions.push(Action::OpenSftp(self.active_tab)),

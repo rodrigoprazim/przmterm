@@ -38,7 +38,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The Script Guide has a fixed size; it can no longer be resized.
 - The windows that ask for the vault's master password (to unlock it or
   create it) are held in the middle, as About, and cannot be moved.
-- The file browser opens half as wide as before.
+- The question asked before quitting with sessions still connected is held
+  in the middle, as About, and cannot be moved.
+- The *File Browser* submenu (*SFTP*, *SCP*) is half as wide.
 
 ### Fixed
 

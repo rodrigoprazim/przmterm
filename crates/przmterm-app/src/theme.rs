@@ -526,6 +526,13 @@ pub fn compact_menu(ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 1.0;
 }
 
+/// A submenu of a word or two per entry (*SFTP*, *SCP*): half as wide as
+/// a compact menu, still growing for a longer entry.
+pub fn tiny_menu(ui: &mut egui::Ui) {
+    ui.set_min_width(MENU_WIDTH / 4.0);
+    ui.spacing_mut().item_spacing.y = 1.0;
+}
+
 /// A check box: a rounded square, filled with the accent and a white tick
 /// when checked. Toggles `checked` when clicked.
 pub fn checkbox(

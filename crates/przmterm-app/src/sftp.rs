@@ -204,7 +204,7 @@ fn folder_items(ui: &mut egui::Ui) -> Option<MenuChoice> {
 }
 
 /// The window's size when it opens.
-const SIZE: egui::Vec2 = egui::vec2(380.0, 520.0);
+const SIZE: egui::Vec2 = egui::vec2(760.0, 520.0);
 /// The columns' widths to start with, and after a double-click on an edge.
 const COLUMNS: [f32; 3] = [0.46, 0.14, 0.2];
 /// The narrowest a column gets.
@@ -394,7 +394,7 @@ impl SftpBrowser {
             self.handle(event);
         }
         let mut open = true;
-        let fit = crate::shell::fitting(ctx, egui::vec2(380.0, 320.0), egui::vec2(16.0, 16.0));
+        let fit = crate::shell::fitting(ctx, egui::vec2(480.0, 320.0), egui::vec2(16.0, 16.0));
         let response = egui::Window::new(crate::theme::window_title(
             ctx,
             format!("{}: {}", self.protocol, self.name),
