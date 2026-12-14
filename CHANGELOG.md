@@ -35,6 +35,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - A window closed and reopened opens as the first time: in the middle and,
   if it was resized, at its default size, instead of where and how it was
   left.
+- The Script Guide has a fixed size; it can no longer be resized.
+- The windows that ask for the vault's master password (to unlock it or
+  create it) are held in the middle, as About, and cannot be moved.
+- The file browser opens half as wide as before.
 
 ### Fixed
 

@@ -153,17 +153,17 @@ impl ScriptGuide {
     pub fn show(&mut self, ctx: &egui::Context) -> GuideAnswer {
         let mut open = true;
         let mut edit = None;
-        let (min, max) =
-            crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
+        // A fixed size, within PrzmTerm's window.
+        let (_, max) = crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
+        let size = egui::vec2(820.0, 560.0).min(max);
         egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
             .id(crate::theme::reopen_id(
                 ctx,
                 egui::Id::unique("script-guide").with(crate::theme::layout_epoch(ctx)),
             ))
             .open(&mut open)
-            .default_size([820.0, 560.0])
-            .min_size(min)
-            .max_size(max)
+            .fixed_size(size)
+            .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
