@@ -155,8 +155,11 @@ impl ScriptGuide {
         let mut edit = None;
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
-            .id(egui::Id::unique("script-guide").with(crate::theme::layout_epoch(ctx)))
+        egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
+            .id(crate::theme::reopen_id(
+                ctx,
+                egui::Id::unique("script-guide").with(crate::theme::layout_epoch(ctx)),
+            ))
             .open(&mut open)
             .default_size([820.0, 560.0])
             .min_size(min)
@@ -251,7 +254,6 @@ impl ScriptGuide {
                     });
                 });
             });
-        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         GuideAnswer { open, edit }
     }
 }

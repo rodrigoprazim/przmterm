@@ -4769,7 +4769,10 @@ impl PrzmApp {
             return;
         };
         let text_id = egui::Id::unique(("paste-text", tab.id));
-        let window_id = egui::Id::unique(("paste", tab.id)).with(theme::layout_epoch(ctx));
+        let window_id = theme::reopen_id(
+            ctx,
+            egui::Id::unique(("paste", tab.id)).with(theme::layout_epoch(ctx)),
+        );
         // Escape and ⌘Enter are its own while the keyboard is in it (its
         // text or its buttons), as the last frame ended (egui lets go of the
         // keyboard on Escape before anyone looks); in a terminal they are the
@@ -4786,7 +4789,7 @@ impl PrzmApp {
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
-        let shown = egui::Window::new(format!("Paste into {into}"))
+        egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
@@ -4832,7 +4835,6 @@ impl PrzmApp {
                     }
                 });
             });
-        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
         confirm.keys_here = ctx
             .memory(|m| m.focused())

@@ -903,6 +903,27 @@ impl FitScreen for egui::Window<'_> {
     }
 }
 
+/// The id a resizable window is shown under: a new one each time it opens,
+/// so a window reopened after being moved or resized comes back in the
+/// middle at its default size, as the first time. Called on each pass the
+/// window is shown, before showing it.
+pub fn reopen_id(ctx: &egui::Context, base: egui::Id) -> egui::Id {
+    let frame = ctx.cumulative_frame_nr();
+    let key = base.with("przm-opened");
+    let opening = ctx.data_mut(|d| {
+        // (the last frame it was shown, how many times it opened)
+        let (last, opened) = d.get_temp::<(u64, u64)>(key).unwrap_or((frame, 0));
+        let opened = if last.saturating_add(1) < frame {
+            opened + 1
+        } else {
+            opened
+        };
+        d.insert_temp(key, (frame, opened));
+        opened
+    });
+    base.with(("opened", opening))
+}
+
 /// A window moved by hand opens where it starts again (in the middle)
 /// once closed and reopened: egui keeps the place it was moved to, so on
 /// the pass a window comes back it forgets that place and the pass is

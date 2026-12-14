@@ -106,7 +106,10 @@ impl Shell {
         let mut open = true;
         let (min, max) = fitting(ctx, MIN_SIZE.into(), vec2(SPACE_24, SPACE_24));
         let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))
-            .id(self.id.with(crate::theme::layout_epoch(ctx)))
+            .id(crate::theme::reopen_id(
+                ctx,
+                self.id.with(crate::theme::layout_epoch(ctx)),
+            ))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -236,7 +239,6 @@ impl Shell {
                     });
                 });
             });
-        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         if in_front && !self.confirm_discard {
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
         }

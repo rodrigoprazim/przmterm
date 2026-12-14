@@ -270,7 +270,10 @@ impl ScriptEditor {
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(560.0, 340.0), egui::vec2(16.0, 40.0));
         let shown = egui::Window::new(crate::theme::window_title(ctx, title))
-            .id(self.id.with(crate::theme::layout_epoch(ctx)))
+            .id(crate::theme::reopen_id(
+                ctx,
+                self.id.with(crate::theme::layout_epoch(ctx)),
+            ))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -327,7 +330,7 @@ impl ScriptEditor {
                 });
             });
         // Not modal: the Script Guide and the lists stay usable beside it.
-        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
+        let _ = shown;
         if !open || close || escape {
             if self.dirty() {
                 self.confirm_discard = true;

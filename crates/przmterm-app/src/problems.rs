@@ -89,6 +89,10 @@ impl Problems {
         let mut fix = None;
         let mut open = true;
         egui::Window::new(crate::theme::window_title(ctx, "Settings problems"))
+            .id(crate::theme::reopen_id(
+                ctx,
+                egui::Id::unique("settings-problems"),
+            ))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
