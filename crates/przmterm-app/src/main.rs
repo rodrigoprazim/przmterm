@@ -5046,7 +5046,7 @@ impl PrzmApp {
         let mut open = true;
         let mut detailed = self.prefs.debug_log;
         let report = diagnostics::report(ctx, self.config_dir.as_deref(), detailed);
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "Diagnostics"))
+        egui::Window::new(crate::theme::window_title(ctx, "Diagnostics"))
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .open(&mut open)
@@ -5105,7 +5105,6 @@ impl PrzmApp {
                     }
                 });
             });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         if detailed != self.prefs.debug_log {
             self.prefs.debug_log = detailed;
             diagnostics::set_detailed(detailed);
@@ -5146,7 +5145,7 @@ impl PrzmApp {
         }
         let mut wanted = None;
         let place = update::place();
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "Software Update"))
+        egui::Window::new(crate::theme::window_title(ctx, "Software Update"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -5363,7 +5362,6 @@ impl PrzmApp {
                 ui.add_space(8.0);
                 crate::theme::checkbox(ui, &mut check_at_start, "Check when PrzmTerm starts");
             });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         let save = |prefs: &przmterm_session::preferences::Preferences,
                     dir: &Option<std::path::PathBuf>| {
             dir.as_ref()
@@ -5425,14 +5423,13 @@ impl PrzmApp {
             ctx.load_texture("przmterm-icon", image, egui::TextureOptions::LINEAR)
         });
         let mut open = true;
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "About PrzmTerm"))
+        egui::Window::new(crate::theme::window_title(ctx, "About PrzmTerm"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .auto_sized()
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show_fit(ctx, |ui| appmenu::about(ui, Some(icon)));
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.about = None;
         }

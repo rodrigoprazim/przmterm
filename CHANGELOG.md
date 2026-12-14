@@ -29,6 +29,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   the right button no longer closes when the same item is right-clicked
   again, and scroll bars and dividers light up under the pointer after a
   short delay.
+- A window's close button is the plain × of its title bar again, without
+  the lit square drawn over it; it answers in a small square around the
+  cross.
 
 ### Fixed
 
