@@ -411,6 +411,7 @@ impl SftpBrowser {
         .resizable(true)
         .collapsible(true)
         .show(ctx, |ui| self.body(ui));
+        crate::theme::recenter_on_reopen(ctx, response.as_ref());
         // Files dropped on the window are uploaded to the current folder.
         if let Some(r) = response
             && self.ready

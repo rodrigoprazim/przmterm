@@ -883,7 +883,7 @@ impl FitScreen for egui::Window<'_> {
         let room = ctx.content_rect().size() - egui::vec2(16.0, 16.0);
         // The title bar and the window's margins take this much.
         const CHROME: f32 = 56.0;
-        self.max_width(room.x).max_height(room.y).show(ctx, |ui| {
+        let shown = self.max_width(room.x).max_height(room.y).show(ctx, |ui| {
             // As tall as what it holds (egui's own window scrolling
             // never shrinks back), up to what PrzmTerm's window leaves.
             // When what it holds is taller than the window offers (a window
@@ -897,8 +897,45 @@ impl FitScreen for egui::Window<'_> {
                 .auto_shrink([true, true])
                 .show(ui, add)
                 .inner
-        })
+        });
+        recenter_on_reopen(ctx, shown.as_ref());
+        shown
     }
+}
+
+/// A window moved by hand opens where it starts again (in the middle)
+/// once closed and reopened: egui keeps the place it was moved to, so on
+/// the pass a window comes back it forgets that place and the pass is
+/// drawn again, from the window's default position. Called after the
+/// window is shown, with what it returned.
+pub fn recenter_on_reopen<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+    let Some(shown) = shown else {
+        return;
+    };
+    let layer = shown.response.layer_id;
+    if ctx.memory(|m| m.areas().visible_last_frame(&layer)) {
+        return;
+    }
+    // Once a frame: the pass drawn again sees it as just opened too.
+    let frame = ctx.cumulative_frame_nr();
+    let key = layer.id.with("przm-recentered");
+    let done = ctx.data_mut(|d| {
+        let last = d.get_temp::<u64>(key);
+        d.insert_temp(key, frame);
+        last == Some(frame)
+    });
+    if done {
+        return;
+    }
+    let Some(mut state) = egui::AreaState::load(ctx, layer.id) else {
+        return;
+    };
+    if state.pivot_pos.is_none() {
+        return;
+    }
+    state.pivot_pos = None;
+    ctx.memory_mut(|m| m.areas_mut().set_state(layer, state));
+    ctx.request_discard("a window reopened in its default place");
 }
 
 #[cfg(test)]

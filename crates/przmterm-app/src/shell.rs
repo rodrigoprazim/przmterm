@@ -236,6 +236,7 @@ impl Shell {
                     });
                 });
             });
+        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         if in_front && !self.confirm_discard {
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
         }

@@ -327,7 +327,7 @@ impl ScriptEditor {
                 });
             });
         // Not modal: the Script Guide and the lists stay usable beside it.
-        let _ = shown;
+        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         if !open || close || escape {
             if self.dirty() {
                 self.confirm_discard = true;

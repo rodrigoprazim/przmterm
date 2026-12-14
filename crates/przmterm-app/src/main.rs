@@ -4786,7 +4786,7 @@ impl PrzmApp {
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
-        egui::Window::new(format!("Paste into {into}"))
+        let shown = egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
@@ -4832,6 +4832,7 @@ impl PrzmApp {
                     }
                 });
             });
+        crate::theme::recenter_on_reopen(ctx, shown.as_ref());
         let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
         confirm.keys_here = ctx
             .memory(|m| m.focused())

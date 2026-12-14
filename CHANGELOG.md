@@ -32,6 +32,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - A window's close button is the plain × of its title bar again, without
   the lit square drawn over it; it answers in a small square around the
   cross.
+- A window moved by hand opens in the middle again once it is closed and
+  reopened, instead of where it was left.
 
 ### Fixed
 
