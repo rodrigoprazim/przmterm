@@ -37,7 +37,7 @@ dirs = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-eframe = "0.37"
+eframe = "0.38"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util", "fs"] }
 # ring instead of aws-lc-rs: no cmake/nasm needed to build on Windows.

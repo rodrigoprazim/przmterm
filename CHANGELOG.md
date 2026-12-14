@@ -24,6 +24,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   centred in their row, a faint line between rules and *Add rule* in a
   band at its foot; it shows up to eight rules before scrolling. A set is
   renamed with **Rename…** beside *New set* (the *Name* field is gone).
+- The interface library is updated (egui 0.38): text is drawn faster,
+  touchpad scrolling on Windows no longer stutters, a menu opened with
+  the right button no longer closes when the same item is right-clicked
+  again, and scroll bars and dividers light up under the pointer after a
+  short delay.
 
 ### Fixed
 

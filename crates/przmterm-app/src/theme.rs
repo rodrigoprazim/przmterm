@@ -776,11 +776,12 @@ fn style_with(style: &mut egui::Style, pal: &Palette, dark: bool) {
         v.extreme_bg_color = pal.bg_input;
         v.text_edit_bg_color = Some(pal.bg_input);
         v.faint_bg_color = pal.bg_surface;
-        v.code_bg_color = pal.bg_input;
+        v.code.bg_color = pal.bg_input;
         v.hyperlink_color = pal.primary_text;
         v.selection.bg_fill = pal.selected;
         v.selection.stroke = Stroke::new(1.0, pal.primary_text);
-        v.striped = false;
+        v.grid.striped = false;
+        v.table.striped = false;
         v.indent_has_left_vline = false;
         v.collapsing_header_frame = false;
 
