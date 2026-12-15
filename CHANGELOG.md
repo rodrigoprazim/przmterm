@@ -41,6 +41,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The question asked before quitting with sessions still connected is held
   in the middle, as About, and cannot be moved.
 - The *File Browser* submenu (*SFTP*, *SCP*) is half as wide.
+- *Settings* (and a session's settings) is resized by PrzmTerm itself: a
+  click on an edge that moves a little no longer shrinks it, and an edge
+  pulled past the smallest or largest size stops there, the opposite edge
+  staying where it is, instead of the window being pushed aside.
 
 ### Fixed
 

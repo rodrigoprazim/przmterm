@@ -931,6 +931,157 @@ pub fn reopen_id(ctx: &egui::Context, base: egui::Id) -> egui::Id {
     base.with(("opened", opening))
 }
 
+/// The size a window resized by its edges has now: its `default` until it
+/// is resized, kept within `min`..`max`. The window is shown with
+/// `.resizable(false).fixed_size(size)` and [`hand_resize`] after it.
+pub fn hand_size(
+    ctx: &egui::Context,
+    id: egui::Id,
+    default: egui::Vec2,
+    min: egui::Vec2,
+    max: egui::Vec2,
+) -> egui::Vec2 {
+    let size = ctx
+        .data(|d| d.get_temp::<egui::Vec2>(id.with("przm-hand-size")))
+        .unwrap_or(default);
+    size.max(min).min(max)
+}
+
+/// Resizing a window by its edges and corners, done here and not by egui:
+/// egui works the size out again from the drawn window on every drag and
+/// loses a few points each time (a click that moves a little shrinks the
+/// window), and pulling the left or top edge past the smallest size moves
+/// the window instead. Here the size comes from where the drag started,
+/// within `min`..`max`, and the opposite edge stays where it is. `size` is
+/// what [`hand_size`] gave for this pass; called after the window is shown.
+pub fn hand_resize<R>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    shown: Option<&egui::InnerResponse<R>>,
+    size: egui::Vec2,
+    min: egui::Vec2,
+    max: egui::Vec2,
+) {
+    use egui::{CursorIcon, Rect, Sense, pos2, vec2};
+    let Some(shown) = shown else {
+        return;
+    };
+    let rect = shown.response.rect;
+    let layer = shown.response.layer_id;
+    let side = ctx.global_style().interaction.resize_grab_radius_side;
+    let corner = ctx.global_style().interaction.resize_grab_radius_corner;
+    let ui = egui::Ui::new(
+        ctx.clone(),
+        id.with("przm-edges"),
+        egui::UiBuilder::new()
+            .layer_id(layer)
+            .max_rect(rect.expand(side)),
+    );
+    // Which way each grip moves the edges: -1 the left or top, 1 the right
+    // or bottom, 0 neither.
+    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
+    let grips = [
+        (
+            -1,
+            0,
+            Rect::from_min_max(pos2(l - side, t + corner), pos2(l + side, b - corner)),
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            1,
+            0,
+            Rect::from_min_max(pos2(r - side, t + corner), pos2(r + side, b - corner)),
+            CursorIcon::ResizeHorizontal,
+        ),
+        (
+            0,
+            -1,
+            Rect::from_min_max(pos2(l + corner, t - side), pos2(r - corner, t + side)),
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            0,
+            1,
+            Rect::from_min_max(pos2(l + corner, b - side), pos2(r - corner, b + side)),
+            CursorIcon::ResizeVertical,
+        ),
+        (
+            -1,
+            -1,
+            Rect::from_center_size(rect.left_top(), egui::Vec2::splat(corner)),
+            CursorIcon::ResizeNwSe,
+        ),
+        (
+            1,
+            1,
+            Rect::from_center_size(rect.right_bottom(), egui::Vec2::splat(corner)),
+            CursorIcon::ResizeNwSe,
+        ),
+        (
+            1,
+            -1,
+            Rect::from_center_size(rect.right_top(), egui::Vec2::splat(corner)),
+            CursorIcon::ResizeNeSw,
+        ),
+        (
+            -1,
+            1,
+            Rect::from_center_size(rect.left_bottom(), egui::Vec2::splat(corner)),
+            CursorIcon::ResizeNeSw,
+        ),
+    ];
+    let start_key = id.with("przm-hand-start");
+    for (sx, sy, zone, cursor) in grips {
+        let grip = ui.interact(zone, id.with(("przm-grip", sx, sy)), Sense::drag());
+        if !(grip.hovered() || grip.dragged()) {
+            continue;
+        }
+        ctx.set_cursor_icon(cursor);
+        // The edges it moves light up, as egui's did.
+        let stroke = if grip.dragged() {
+            ui.visuals().widgets.active.bg_stroke
+        } else {
+            ui.visuals().widgets.hovered.bg_stroke
+        };
+        let painter = ui.painter();
+        let x = if sx < 0 { l } else { r };
+        let y = if sy < 0 { t } else { b };
+        if sx != 0 {
+            painter.vline(x, rect.y_range(), stroke);
+        }
+        if sy != 0 {
+            painter.hline(rect.x_range(), y, stroke);
+        }
+        if grip.drag_started() {
+            // The drawn window can be a little larger than the size asked
+            // for (its frame); that difference is kept as it is.
+            let start = (size, rect.center(), rect.size() - size);
+            ctx.data_mut(|d| d.insert_temp(start_key, start));
+        }
+        if !grip.dragged() {
+            continue;
+        }
+        let start = ctx.data(|d| d.get_temp::<(egui::Vec2, egui::Pos2, egui::Vec2)>(start_key));
+        let delta = ctx.input(|i| i.pointer.total_drag_delta());
+        let (Some((size0, center0, frame)), Some(delta)) = (start, delta) else {
+            continue;
+        };
+        let want = vec2(size0.x + sx as f32 * delta.x, size0.y + sy as f32 * delta.y);
+        let new_size = want.max(min).min(max);
+        let change = new_size - size0;
+        // The opposite edge stays: the middle moves half the change.
+        let center = center0 + vec2(sx as f32 * change.x, sy as f32 * change.y) * 0.5;
+        ctx.data_mut(|d| d.insert_temp(id.with("przm-hand-size"), new_size));
+        if let Some(mut state) = egui::AreaState::load(ctx, layer.id) {
+            let drawn = new_size + frame;
+            state.size = Some(drawn);
+            state.set_left_top_pos(center - drawn * 0.5);
+            ctx.memory_mut(|m| m.areas_mut().set_state(layer, state));
+        }
+        ctx.request_repaint();
+    }
+}
+
 /// A window moved by hand opens where it starts again (in the middle)
 /// once closed and reopened: egui keeps the place it was moved to, so on
 /// the pass a window comes back it forgets that place and the pass is
