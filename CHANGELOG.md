@@ -46,8 +46,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   itself: a click on an edge that moves a little no longer shrinks them,
   and an edge pulled past the smallest or largest size stops there, the
   opposite edge staying where it is, instead of the window being pushed
-  aside. An edge lights up only along its straight part, not over the
-  rounded corners. *Settings problems* is no longer resizable.
+  aside. An edge pulled past PrzmTerm's window stops at its side (the
+  other side no longer stretches), and a size made by hand is dropped
+  when PrzmTerm's window changes size, so it is not taken back when
+  PrzmTerm returns to its earlier size. An edge lights up only along its
+  straight part, not over the rounded corners. *Settings problems* is no
+  longer resizable.
 
 ### Fixed
 

@@ -935,11 +935,18 @@ pub fn hand_size(
     max: egui::Vec2,
 ) -> egui::Vec2 {
     let app = ctx.content_rect().size();
-    let size = ctx
-        .data(|d| d.get_temp::<(egui::Vec2, egui::Vec2)>(id.with("przm-hand-size")))
-        .filter(|(_, for_app)| *for_app == app)
-        .map_or(default, |(size, _)| size);
-    size.max(min).min(max)
+    let key = id.with("przm-hand-size");
+    // Made for another size of PrzmTerm's window: forgotten for good, so
+    // the window does not take it back when PrzmTerm returns to that size.
+    let size = ctx.data_mut(|d| match d.get_temp::<(egui::Vec2, egui::Vec2)>(key) {
+        Some((size, for_app)) if for_app == app => Some(size),
+        Some(_) => {
+            d.remove::<(egui::Vec2, egui::Vec2)>(key);
+            None
+        }
+        None => None,
+    });
+    size.unwrap_or(default).max(min).min(max)
 }
 
 /// Resizing a window by its edges and corners, done here and not by egui:
@@ -1068,7 +1075,23 @@ pub fn hand_resize<R>(
             continue;
         };
         let want = vec2(size0.x + sx as f32 * delta.x, size0.y + sy as f32 * delta.y);
-        let new_size = want.max(min).min(max);
+        // The edge pulled stops at PrzmTerm's window: past it egui would
+        // push the window back in, and the opposite edge would stretch.
+        let drawn0 = Rect::from_center_size(center0, size0 + frame);
+        let room = ctx.content_rect();
+        let reach = vec2(
+            match sx {
+                -1 => drawn0.right() - room.left(),
+                1 => room.right() - drawn0.left(),
+                _ => f32::INFINITY,
+            },
+            match sy {
+                -1 => drawn0.bottom() - room.top(),
+                1 => room.bottom() - drawn0.top(),
+                _ => f32::INFINITY,
+            },
+        ) - frame;
+        let new_size = want.min(reach).max(min).min(max);
         let change = new_size - size0;
         // The opposite edge stays: the middle moves half the change.
         let center = center0 + vec2(sx as f32 * change.x, sy as f32 * change.y) * 0.5;
