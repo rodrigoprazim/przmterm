@@ -41,10 +41,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The question asked before quitting with sessions still connected is held
   in the middle, as About, and cannot be moved.
 - The *File Browser* submenu (*SFTP*, *SCP*) is half as wide.
-- *Settings* (and a session's settings) is resized by PrzmTerm itself: a
-  click on an edge that moves a little no longer shrinks it, and an edge
-  pulled past the smallest or largest size stops there, the opposite edge
-  staying where it is, instead of the window being pushed aside.
+- Resizable windows (*Settings* and a session's settings, the script
+  editor, the file browser, the paste window) are resized by PrzmTerm
+  itself: a click on an edge that moves a little no longer shrinks them,
+  and an edge pulled past the smallest or largest size stops there, the
+  opposite edge staying where it is, instead of the window being pushed
+  aside. An edge lights up only along its straight part, not over the
+  rounded corners. *Settings problems* is no longer resizable.
 
 ### Fixed
 
@@ -69,9 +72,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   guide shrink with it; every other dialog is at most as large as the
   window, its text wraps to fit and what is too tall scrolls, so the title
   bar and the buttons stay in reach.
-- Dialogs come back to the middle at their usual size once PrzmTerm's
-  window is done changing size, instead of staying where a smaller window
-  pushed them, even when closed and opened again.
+- Dialogs stay in the middle while PrzmTerm's window changes size, and the
+  resizable ones at their usual size (or what fits), instead of staying
+  where a smaller window pushed them; nothing blinks when the change ends.
 - owned_ttf_parser 0.25.3 and ab_glyph 0.2.33: owned_ttf_parser 0.25.1,
   which the window toolkit uses on Linux, was yanked.
 

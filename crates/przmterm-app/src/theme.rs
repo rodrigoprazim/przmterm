@@ -844,25 +844,6 @@ pub fn color_swatches(
     picked
 }
 
-/// Where the layout's count is kept.
-fn layout_id() -> egui::Id {
-    egui::Id::unique("przm-layout-epoch")
-}
-
-/// Counts the times PrzmTerm's window changed size. A resizable dialog's
-/// id carries it, so after a change it opens (or stays) at its usual size
-/// in the middle, not as small and as far aside as the change left it.
-pub fn layout_epoch(ctx: &egui::Context) -> u64 {
-    ctx.data(|d| d.get_temp::<u64>(layout_id()).unwrap_or(0))
-}
-
-/// PrzmTerm's window changed size: windows forget where they were (and the
-/// resizable ones their size) and come back to the middle.
-pub fn relayout(ctx: &egui::Context) {
-    ctx.memory_mut(|m| m.reset_areas());
-    ctx.data_mut(|d| *d.get_temp_mut_or_default::<u64>(layout_id()) += 1);
-}
-
 /// `want` points, or less when PrzmTerm's window is too narrow for it: the
 /// width a dialog's content sets itself to.
 pub fn dialog_width(ui: &egui::Ui, want: f32) -> f32 {
@@ -898,14 +879,14 @@ impl FitScreen for egui::Window<'_> {
             // room, so the window grows back.
             let tallest = (room.y - CHROME).max(60.0);
             egui::ScrollArea::vertical()
-                .id_salt(("fit-screen", layout_epoch(ctx)))
+                .id_salt("fit-screen")
                 .max_height(tallest)
                 .min_scrolled_height(tallest)
                 .auto_shrink([true, true])
                 .show(ui, add)
                 .inner
         });
-        recenter_on_reopen(ctx, shown.as_ref());
+        keep_placed(ctx, shown.as_ref());
         shown
     }
 }
@@ -931,8 +912,20 @@ pub fn reopen_id(ctx: &egui::Context, base: egui::Id) -> egui::Id {
     base.with(("opened", opening))
 }
 
+/// Whether PrzmTerm's window changed size since `key` last looked (not on
+/// the first look).
+fn app_resized(ctx: &egui::Context, key: egui::Id) -> bool {
+    let now = ctx.content_rect().size();
+    ctx.data_mut(|d| {
+        let before = d.get_temp::<egui::Vec2>(key);
+        d.insert_temp(key, now);
+        before.is_some_and(|b| b != now)
+    })
+}
+
 /// The size a window resized by its edges has now: its `default` until it
-/// is resized, kept within `min`..`max`. The window is shown with
+/// is resized, and again whenever PrzmTerm's window changes size, kept
+/// within `min`..`max`. The window is shown with
 /// `.resizable(false).fixed_size(size)` and [`hand_resize`] after it.
 pub fn hand_size(
     ctx: &egui::Context,
@@ -941,9 +934,11 @@ pub fn hand_size(
     min: egui::Vec2,
     max: egui::Vec2,
 ) -> egui::Vec2 {
+    let app = ctx.content_rect().size();
     let size = ctx
-        .data(|d| d.get_temp::<egui::Vec2>(id.with("przm-hand-size")))
-        .unwrap_or(default);
+        .data(|d| d.get_temp::<(egui::Vec2, egui::Vec2)>(id.with("przm-hand-size")))
+        .filter(|(_, for_app)| *for_app == app)
+        .map_or(default, |(size, _)| size);
     size.max(min).min(max)
 }
 
@@ -953,23 +948,30 @@ pub fn hand_size(
 /// window), and pulling the left or top edge past the smallest size moves
 /// the window instead. Here the size comes from where the drag started,
 /// within `min`..`max`, and the opposite edge stays where it is. `size` is
-/// what [`hand_size`] gave for this pass; called after the window is shown.
+/// what [`hand_size`] gave for this pass; called after the window is shown
+/// (it also keeps the window placed, as [`keep_placed`]).
 pub fn hand_resize<R>(
     ctx: &egui::Context,
     id: egui::Id,
-    shown: Option<&egui::InnerResponse<R>>,
+    shown: Option<&egui::InnerResponse<Option<R>>>,
     size: egui::Vec2,
     min: egui::Vec2,
     max: egui::Vec2,
 ) {
     use egui::{CursorIcon, Rect, Sense, pos2, vec2};
-    let Some(shown) = shown else {
+    keep_placed(ctx, shown);
+    // Folded to its title bar, it has no size to change.
+    let Some(shown) = shown.filter(|s| s.inner.is_some()) else {
         return;
     };
     let rect = shown.response.rect;
     let layer = shown.response.layer_id;
-    let side = ctx.global_style().interaction.resize_grab_radius_side;
-    let corner = ctx.global_style().interaction.resize_grab_radius_corner;
+    let style = ctx.global_style();
+    let side = style.interaction.resize_grab_radius_side;
+    let corner = style.interaction.resize_grab_radius_corner;
+    // The edges light up only where they are straight: past the rounded
+    // corners a straight line would look laid over the window.
+    let round = f32::from(style.visuals.window_corner_radius.nw);
     let ui = egui::Ui::new(
         ctx.clone(),
         id.with("przm-edges"),
@@ -980,6 +982,7 @@ pub fn hand_resize<R>(
     // Which way each grip moves the edges: -1 the left or top, 1 the right
     // or bottom, 0 neither.
     let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
+    let at = |x: f32, y: f32| Rect::from_center_size(pos2(x, y), egui::Vec2::splat(corner));
     let grips = [
         (
             -1,
@@ -1005,30 +1008,10 @@ pub fn hand_resize<R>(
             Rect::from_min_max(pos2(l + corner, b - side), pos2(r - corner, b + side)),
             CursorIcon::ResizeVertical,
         ),
-        (
-            -1,
-            -1,
-            Rect::from_center_size(rect.left_top(), egui::Vec2::splat(corner)),
-            CursorIcon::ResizeNwSe,
-        ),
-        (
-            1,
-            1,
-            Rect::from_center_size(rect.right_bottom(), egui::Vec2::splat(corner)),
-            CursorIcon::ResizeNwSe,
-        ),
-        (
-            1,
-            -1,
-            Rect::from_center_size(rect.right_top(), egui::Vec2::splat(corner)),
-            CursorIcon::ResizeNeSw,
-        ),
-        (
-            -1,
-            1,
-            Rect::from_center_size(rect.left_bottom(), egui::Vec2::splat(corner)),
-            CursorIcon::ResizeNeSw,
-        ),
+        (-1, -1, at(l, t), CursorIcon::ResizeNwSe),
+        (1, 1, at(r, b), CursorIcon::ResizeNwSe),
+        (1, -1, at(r, t), CursorIcon::ResizeNeSw),
+        (-1, 1, at(l, b), CursorIcon::ResizeNeSw),
     ];
     let start_key = id.with("przm-hand-start");
     for (sx, sy, zone, cursor) in grips {
@@ -1037,20 +1020,38 @@ pub fn hand_resize<R>(
             continue;
         }
         ctx.set_cursor_icon(cursor);
-        // The edges it moves light up, as egui's did.
         let stroke = if grip.dragged() {
             ui.visuals().widgets.active.bg_stroke
         } else {
             ui.visuals().widgets.hovered.bg_stroke
         };
+        // A side lights up along its straight part; a corner, a short
+        // stretch of both sides next to the rounding.
+        let reach = if sx != 0 && sy != 0 {
+            round + 16.0
+        } else {
+            f32::INFINITY
+        };
         let painter = ui.painter();
-        let x = if sx < 0 { l } else { r };
-        let y = if sy < 0 { t } else { b };
         if sx != 0 {
-            painter.vline(x, rect.y_range(), stroke);
+            let x = if sx < 0 { l } else { r };
+            let (top, bottom) = (t + round, b - round);
+            let ys = match sy {
+                -1 => top..=(top + reach - round).min(bottom),
+                1 => (bottom - reach + round).max(top)..=bottom,
+                _ => top..=bottom,
+            };
+            painter.vline(x, ys, stroke);
         }
         if sy != 0 {
-            painter.hline(rect.x_range(), y, stroke);
+            let y = if sy < 0 { t } else { b };
+            let (left, right) = (l + round, r - round);
+            let xs = match sx {
+                -1 => left..=(left + reach - round).min(right),
+                1 => (right - reach + round).max(left)..=right,
+                _ => left..=right,
+            };
+            painter.hline(xs, y, stroke);
         }
         if grip.drag_started() {
             // The drawn window can be a little larger than the size asked
@@ -1071,7 +1072,8 @@ pub fn hand_resize<R>(
         let change = new_size - size0;
         // The opposite edge stays: the middle moves half the change.
         let center = center0 + vec2(sx as f32 * change.x, sy as f32 * change.y) * 0.5;
-        ctx.data_mut(|d| d.insert_temp(id.with("przm-hand-size"), new_size));
+        let app = ctx.content_rect().size();
+        ctx.data_mut(|d| d.insert_temp(id.with("przm-hand-size"), (new_size, app)));
         if let Some(mut state) = egui::AreaState::load(ctx, layer.id) {
             let drawn = new_size + frame;
             state.size = Some(drawn);
@@ -1082,22 +1084,25 @@ pub fn hand_resize<R>(
     }
 }
 
-/// A window moved by hand opens where it starts again (in the middle)
-/// once closed and reopened: egui keeps the place it was moved to, so on
-/// the pass a window comes back it forgets that place and the pass is
-/// drawn again, from the window's default position. Called after the
-/// window is shown, with what it returned.
-pub fn recenter_on_reopen<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+/// Keeps a window where it starts (in the middle): when it reopens after
+/// being moved, and while PrzmTerm's window changes size, it forgets the
+/// place it had and the pass is drawn again from its default position.
+/// The pass drawn again is never shown, so nothing blinks, and nothing is
+/// laid out afresh (egui's first, unseen frame of a new window). Called
+/// after the window is shown, with what it returned.
+pub fn keep_placed<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
     let Some(shown) = shown else {
         return;
     };
     let layer = shown.response.layer_id;
-    if ctx.memory(|m| m.areas().visible_last_frame(&layer)) {
+    let reopened = !ctx.memory(|m| m.areas().visible_last_frame(&layer));
+    let resized = app_resized(ctx, layer.id.with("przm-placed-for"));
+    if !(reopened || resized) {
         return;
     }
     // Once a frame: the pass drawn again sees it as just opened too.
     let frame = ctx.cumulative_frame_nr();
-    let key = layer.id.with("przm-recentered");
+    let key = layer.id.with("przm-placed");
     let done = ctx.data_mut(|d| {
         let last = d.get_temp::<u64>(key);
         d.insert_temp(key, frame);
@@ -1114,7 +1119,7 @@ pub fn recenter_on_reopen<R>(ctx: &egui::Context, shown: Option<&egui::InnerResp
     }
     state.pivot_pos = None;
     ctx.memory_mut(|m| m.areas_mut().set_state(layer, state));
-    ctx.request_discard("a window reopened in its default place");
+    ctx.request_discard("a window placed again in the middle");
 }
 
 #[cfg(test)]

@@ -105,7 +105,7 @@ impl Shell {
         backdrop(ctx, self.id, screen);
         let mut open = true;
         let (min, max) = fitting(ctx, MIN_SIZE.into(), vec2(SPACE_24, SPACE_24));
-        let window_id = crate::theme::reopen_id(ctx, self.id.with(crate::theme::layout_epoch(ctx)));
+        let window_id = crate::theme::reopen_id(ctx, self.id);
         // Resized by its edges in theme::hand_resize, not by egui.
         let size = crate::theme::hand_size(ctx, window_id, DEFAULT_SIZE.into(), min, max);
         let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))

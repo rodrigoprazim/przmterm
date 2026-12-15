@@ -1495,11 +1495,6 @@ struct PrzmApp {
     logged_ppp: f32,
     /// The interface look last set, to follow `prefs.look`.
     look_shown: przmterm_session::preferences::Look,
-    /// PrzmTerm's window's size last frame, to tell when it changes.
-    app_size: egui::Vec2,
-    /// When it last changed size, while dialogs wait for the resize to end
-    /// before they come back to the middle.
-    resized_at: Option<f64>,
     /// Windows: the title bar in the interface's colours.
     title_bar: titlebar::TitleBar,
     /// Questions from scripts, asked one at a time.
@@ -1712,8 +1707,6 @@ impl PrzmApp {
             diagnostics_window: false,
             logged_ppp: 0.0,
             look_shown: przmterm_session::preferences::Look::Dark,
-            app_size: egui::Vec2::ZERO,
-            resized_at: None,
             title_bar: titlebar::TitleBar::default(),
             transfer_dialog: None,
             fonts,
@@ -4769,10 +4762,7 @@ impl PrzmApp {
             return;
         };
         let text_id = egui::Id::unique(("paste-text", tab.id));
-        let window_id = theme::reopen_id(
-            ctx,
-            egui::Id::unique(("paste", tab.id)).with(theme::layout_epoch(ctx)),
-        );
+        let window_id = theme::reopen_id(ctx, egui::Id::unique(("paste", tab.id)));
         // Escape and ⌘Enter are its own while the keyboard is in it (its
         // text or its buttons), as the last frame ended (egui lets go of the
         // keyboard on Escape before anyone looks); in a terminal they are the
@@ -4789,15 +4779,16 @@ impl PrzmApp {
         let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
-        egui::Window::new(format!("Paste into {into}"))
+        // Resized by its edges in theme::hand_resize, not by egui.
+        let start = egui::vec2(840.0, rows * row_h + 110.0);
+        let size = theme::hand_size(ctx, window_id, start, min, max);
+        let shown = egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(center)
             .collapsible(false)
-            .resizable(true)
-            .default_size([840.0, rows * row_h + 110.0])
-            .min_size(min)
-            .max_size(max)
+            .resizable(false)
+            .fixed_size(size)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 ui.label(format!(
@@ -4835,6 +4826,7 @@ impl PrzmApp {
                     }
                 });
             });
+        theme::hand_resize(ctx, window_id, shown.as_ref(), size, min, max);
         let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
         confirm.keys_here = ctx
             .memory(|m| m.focused())
@@ -8491,27 +8483,6 @@ impl eframe::App for PrzmApp {
         // A glyph atlas that filled up last frame starts over.
         grid::atlas().begin_frame();
         let ctx = ui.ctx().clone();
-        // Made smaller, dialogs were pushed aside and shrunk to fit; once a
-        // change of size ends they come back to the middle at their usual
-        // size. Not during it: a dialog placed afresh is drawn only from its
-        // second frame, so it would blink at every step.
-        const SETTLE: f64 = 0.25;
-        let app_size = ctx.content_rect().size();
-        let now = ctx.input(|i| i.time);
-        if app_size != self.app_size {
-            if self.app_size != egui::Vec2::ZERO {
-                self.resized_at = Some(now);
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE));
-            }
-            self.app_size = app_size;
-        } else if let Some(at) = self.resized_at {
-            if now - at >= SETTLE {
-                self.resized_at = None;
-                theme::relayout(&ctx);
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE - (now - at)));
-            }
-        }
         if self.prefs.look != self.look_shown {
             self.look_shown = self.prefs.look;
             theme::set_look(&ctx, self.look_shown);

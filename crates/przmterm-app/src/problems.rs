@@ -98,6 +98,7 @@ impl Problems {
             .default_pos(ctx.content_rect().center())
             .default_width(620.0)
             .collapsible(false)
+            .resizable(false)
             .show_fit(ctx, |ui| {
                 if errors.is_empty() {
                     ui.label("No settings file has a problem now.");

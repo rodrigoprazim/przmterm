@@ -156,10 +156,10 @@ impl ScriptGuide {
         // A fixed size, within PrzmTerm's window.
         let (_, max) = crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
         let size = egui::vec2(820.0, 560.0).min(max);
-        egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
+        let shown = egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
             .id(crate::theme::reopen_id(
                 ctx,
-                egui::Id::unique("script-guide").with(crate::theme::layout_epoch(ctx)),
+                egui::Id::unique("script-guide"),
             ))
             .open(&mut open)
             .fixed_size(size)
@@ -254,6 +254,7 @@ impl ScriptGuide {
                     });
                 });
             });
+        crate::theme::keep_placed(ctx, shown.as_ref());
         GuideAnswer { open, edit }
     }
 }

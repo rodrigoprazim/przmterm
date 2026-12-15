@@ -261,25 +261,24 @@ impl ScriptEditor {
             Some(_) => format!("Script: {}", self.saved.0),
             None => "New Script".to_string(),
         };
-        // Starts at 900 × 560 or what fits; then as the user makes it.
+        // Starts at 900 × 560 or what fits; then as the user makes it
+        // (resized by its edges in theme::hand_resize, not by egui).
         let screen = ctx.content_rect().size();
-        let size = egui::vec2(
+        let start = egui::vec2(
             (screen.x - 64.0).clamp(560.0, 900.0),
             (screen.y - 120.0).clamp(340.0, 560.0),
         );
         let (min, max) =
             crate::shell::fitting(ctx, egui::vec2(560.0, 340.0), egui::vec2(16.0, 40.0));
+        let window_id = crate::theme::reopen_id(ctx, self.id);
+        let size = crate::theme::hand_size(ctx, window_id, start, min, max);
         let shown = egui::Window::new(crate::theme::window_title(ctx, title))
-            .id(crate::theme::reopen_id(
-                ctx,
-                self.id.with(crate::theme::layout_epoch(ctx)),
-            ))
+            .id(window_id)
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
-            .default_size(size)
-            .min_size(min)
-            .max_size(max)
+            .resizable(false)
+            .fixed_size(size)
             .collapsible(false)
             .show(ctx, |ui| {
                 // When a resize starts (even a click on an edge with no
@@ -330,7 +329,7 @@ impl ScriptEditor {
                 });
             });
         // Not modal: the Script Guide and the lists stay usable beside it.
-        let _ = shown;
+        crate::theme::hand_resize(ctx, window_id, shown.as_ref(), size, min, max);
         if !open || close || escape {
             if self.dirty() {
                 self.confirm_discard = true;
