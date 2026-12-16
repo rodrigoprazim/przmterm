@@ -105,14 +105,15 @@ impl Shell {
         backdrop(ctx, self.id, screen);
         let mut open = true;
         let (min, max) = fitting(ctx, MIN_SIZE.into(), vec2(SPACE_24, SPACE_24));
+        let window_id = crate::theme::reopen_id(ctx, self.id);
+        // Resized by its edges in theme::hand_resize, not by egui.
+        let size = crate::theme::hand_size(ctx, window_id, DEFAULT_SIZE.into(), min, max);
         let shown = egui::Window::new(crate::theme::window_title(ctx, self.title.clone()))
-            .id(self.id.with(crate::theme::layout_epoch(ctx)))
+            .id(window_id)
             .open(&mut open)
             .collapsible(false)
-            .resizable(true)
-            .default_size(DEFAULT_SIZE)
-            .min_size(min)
-            .max_size(max)
+            .resizable(false)
+            .fixed_size(size)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(screen.center())
             // While a window it opened is in front, a click here does not
@@ -236,7 +237,9 @@ impl Shell {
                     });
                 });
             });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
+        if in_front {
+            crate::theme::hand_resize(ctx, window_id, shown.as_ref(), size, min, max);
+        }
         if in_front && !self.confirm_discard {
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
         }

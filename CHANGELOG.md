@@ -24,6 +24,34 @@ All notable changes to PrzmTerm are recorded here. The format follows
   centred in their row, a faint line between rules and *Add rule* in a
   band at its foot; it shows up to eight rules before scrolling. A set is
   renamed with **Rename…** beside *New set* (the *Name* field is gone).
+- The interface library is updated (egui 0.38): text is drawn faster,
+  touchpad scrolling on Windows no longer stutters, a menu opened with
+  the right button no longer closes when the same item is right-clicked
+  again, and scroll bars and dividers light up under the pointer after a
+  short delay.
+- A window's close button is the plain × of its title bar again, without
+  the lit square drawn over it; it answers in a small square around the
+  cross.
+- A window closed and reopened opens as the first time: in the middle and,
+  if it was resized, at its default size, instead of where and how it was
+  left.
+- The Script Guide has a fixed size; it can no longer be resized.
+- The windows that ask for the vault's master password (to unlock it or
+  create it) are held in the middle, as About, and cannot be moved.
+- The question asked before quitting with sessions still connected is held
+  in the middle, as About, and cannot be moved.
+- The *File Browser* submenu (*SFTP*, *SCP*) is half as wide.
+- Resizable windows (*Settings* and a session's settings, the script
+  editor, the file browser, the paste window) are resized by PrzmTerm
+  itself: a click on an edge that moves a little no longer shrinks them,
+  and an edge pulled past the smallest or largest size stops there, the
+  opposite edge staying where it is, instead of the window being pushed
+  aside. An edge pulled past PrzmTerm's window stops at its side (the
+  other side no longer stretches), and a size made by hand is dropped
+  when PrzmTerm's window changes size, so it is not taken back when
+  PrzmTerm returns to its earlier size. An edge lights up only along its
+  straight part, not over the rounded corners. *Settings problems* is no
+  longer resizable.
 
 ### Fixed
 
@@ -48,9 +76,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   guide shrink with it; every other dialog is at most as large as the
   window, its text wraps to fit and what is too tall scrolls, so the title
   bar and the buttons stay in reach.
-- Dialogs come back to the middle at their usual size once PrzmTerm's
-  window is done changing size, instead of staying where a smaller window
-  pushed them, even when closed and opened again.
+- Dialogs stay in the middle while PrzmTerm's window changes size, and the
+  resizable ones at their usual size (or what fits), instead of staying
+  where a smaller window pushed them; nothing blinks when the change ends.
 - owned_ttf_parser 0.25.3 and ab_glyph 0.2.33: owned_ttf_parser 0.25.1,
   which the window toolkit uses on Linux, was yanked.
 

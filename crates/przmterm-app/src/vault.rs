@@ -241,11 +241,12 @@ impl VaultUi {
             } else {
                 ("Unlock the vault", "Unlock")
             };
+            // Held in the middle, as About: it cannot be moved.
             egui::Window::new(title)
                 .order(egui::Order::Foreground)
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(center)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
+                .resizable(false)
                 .auto_sized()
                 .show_fit(ctx, |ui| {
                     ui.set_width(crate::theme::DIALOG_WIDTH);
@@ -310,10 +311,13 @@ impl VaultUi {
         window = if unlocked {
             window.default_width(620.0)
         } else {
-            // As narrow as its field, not egui's default width.
-            window.auto_sized()
+            // As narrow as its field, not egui's default width; held in
+            // the middle while it asks for the password, as About.
+            window
+                .auto_sized()
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         };
-        let shown = window.show_fit(ctx, |ui| {
+        window.show_fit(ctx, |ui| {
             if self.vault.is_some() {
                 self.entries_ui(ui, config_dir);
             } else if exists {
@@ -342,7 +346,6 @@ impl VaultUi {
                 self.create_ui(ui, config_dir, enter);
             }
         });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         if !open || (escape && !busy && self.prompt.is_none()) {
             self.window = false;
             self.edit = None;

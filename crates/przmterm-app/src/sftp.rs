@@ -394,24 +394,25 @@ impl SftpBrowser {
             self.handle(event);
         }
         let mut open = true;
-        let fit = crate::shell::fitting(ctx, egui::vec2(480.0, 320.0), egui::vec2(16.0, 16.0));
+        let (min, max) =
+            crate::shell::fitting(ctx, egui::vec2(480.0, 320.0), egui::vec2(16.0, 16.0));
+        // Resized by its edges in theme::hand_resize, not by egui; never
+        // past the screen, so its edges stay in reach.
+        let window_id = egui::Id::unique(("sftp", self.id));
+        let size = crate::theme::hand_size(ctx, window_id, SIZE, min, max);
         let response = egui::Window::new(crate::theme::window_title(
             ctx,
             format!("{}: {}", self.protocol, self.name),
         ))
-        .id(egui::Id::unique(("sftp", self.id)).with(crate::theme::layout_epoch(ctx)))
+        .id(window_id)
         .open(&mut open)
-        .default_size(SIZE)
-        // Opens in the middle, placed by its top left corner: resizing then
-        // moves the edge dragged and nothing else.
-        .default_pos(ctx.content_rect().center() - SIZE / 2.0)
-        // Never past the screen: its corner stays in reach for resizing.
-        .min_size(fit.0)
-        .max_size(fit.1)
-        .resizable(true)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .resizable(false)
+        .fixed_size(size)
         .collapsible(true)
         .show(ctx, |ui| self.body(ui));
-        crate::theme::close_corner(ctx, response.as_ref(), &mut open);
+        crate::theme::hand_resize(ctx, window_id, response.as_ref(), size, min, max);
         // Files dropped on the window are uploaded to the current folder.
         if let Some(r) = response
             && self.ready

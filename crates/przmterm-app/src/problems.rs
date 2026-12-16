@@ -88,12 +88,17 @@ impl Problems {
         }
         let mut fix = None;
         let mut open = true;
-        let shown = egui::Window::new(crate::theme::window_title(ctx, "Settings problems"))
+        egui::Window::new(crate::theme::window_title(ctx, "Settings problems"))
+            .id(crate::theme::reopen_id(
+                ctx,
+                egui::Id::unique("settings-problems"),
+            ))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .default_width(620.0)
             .collapsible(false)
+            .resizable(false)
             .show_fit(ctx, |ui| {
                 if errors.is_empty() {
                     ui.label("No settings file has a problem now.");
@@ -116,7 +121,6 @@ impl Problems {
                     }
                 });
             });
-        crate::theme::close_corner(ctx, shown.as_ref(), &mut open);
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.open = false;
             self.confirm_delete = None;
