@@ -137,6 +137,8 @@ pub enum Icon {
     Broadcast,
     /// A file.
     File,
+    /// Output paused (Ctrl+S sent).
+    Pause,
 }
 
 impl Icon {
@@ -204,6 +206,7 @@ impl Icon {
             Icon::Separate => 0xE467,
             Icon::Broadcast => 0xE404,
             Icon::File => 0xE0C0,
+            Icon::Pause => 0xE12E,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -219,7 +222,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 61] = [
+    const ALL: [Icon; 62] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -281,6 +284,7 @@ impl Icon {
         Icon::Separate,
         Icon::Broadcast,
         Icon::File,
+        Icon::Pause,
     ];
 }
 
