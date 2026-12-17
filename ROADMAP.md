@@ -242,7 +242,8 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
     choice, local time or UTC; logs written on a thread of their own
 - [x] One Import window for every source (*Restore or Import…*, *Import
   from Another Terminal…*): where from, the file, Next and Back; another
-  terminal's whole XML export (sessions with font, colours and cursor,
+  terminal's whole XML export (sessions with font, colours, cursor and
+  local tunnels,
   keyword lists, button bars, credentials as vault entries, host keys,
   options)
 
