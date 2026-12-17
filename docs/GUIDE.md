@@ -20,7 +20,7 @@ How to use PrzmTerm, task by task. Two references go with it: the
 - [Commands without a window](#commands-without-a-window)
 - [AI assistants (MCP)](#ai-assistants-mcp)
 - [Backup, sharing and sync](#backup-sharing-and-sync)
-- [Moving from SecureCRT](#moving-from-securecrt)
+- [Moving from another terminal](#moving-from-another-terminal)
 - [When something goes wrong](#when-something-goes-wrong)
 
 ## First steps
@@ -75,15 +75,14 @@ macOS) hold every command, with its keyboard shortcut beside it:
 
 | Menu | What is in it |
 | --- | --- |
-| File | New session, folder and tabs; import from SecureCRT; restore and back up; close the tab |
+| File | New session, folder and tabs; restore or import, import from another terminal; back up; close the tab |
 | Edit | Copy, paste, select all; find and highlights |
 | View | Session list, script list, button bar and keyword colours (ticked while shown), zoom, splitting (and closing one pane of a split tab), next and previous tab |
 | Session | Reconnect, disconnect, clone, session settings; logging; file browser and transfers; BREAK, reset terminal, send to all, font and colours |
 | Tools | Settings, password vault, keyboard shortcuts; the script manager, a new script, run and stop a script; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
 
-The **+** above the session list makes a session or a folder, or imports from
-SecureCRT.
+The **+** above the session list makes a session or a folder, or imports.
 
 ## Sessions and folders
 
@@ -629,9 +628,8 @@ color = "#ff55ff"
 bold = true
 ```
 
-SecureCRT keyword lists (`Config/Keywords/*.ini`) come in with
-*Import from SecureCRT*, and open sessions that use them highlight with
-them at once. Only text the remote side left uncoloured is
+Keyword lists come in with *Import from Another Terminal…*, and open
+sessions that use them highlight with them at once. Only text the remote side left uncoloured is
 recoloured, so `ls --color` or `vim` keep their own colours.
 
 ### Highlights of one session
@@ -979,36 +977,54 @@ Computers on different 1.x versions can share a folder: a setting only a
 newer version knows is left out by an older one, which says so (see
 [Compatibility](CONFIG.md#compatibility)).
 
-## Moving from SecureCRT
+## Moving from another terminal
 
-*File* › *Import from SecureCRT* (also in **+** next to *Sessions*) takes SecureCRT's XML
-export (*File › Export Settings*) or session `.ini` files; *Import a SecureCRT
-Sessions folder…* takes the whole `Config/Sessions` folder (macOS:
-`~/Library/Application Support/VanDyke/SecureCRT/Config/Sessions`), or the
-`Config` folder itself. A wizard then lists what was found, sessions by
-folder, keyword sets and button groups, each with a box, and marks what is
-already here; for those it skips them (the default: importing again adds
+*File* › *Restore or Import…* and *File* › *Import from Another Terminal…*
+(also in **+** next to *Sessions*) open the same window: choose where from in
+*Import from*, pick the file, and **Next**. *PrzmTerm backup or export*
+(chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
+or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
+the XML file of *File › Export Settings* in that program. **Back** in the
+next step returns to the window as it was left.
+
+A wizard then lists what the export holds, each with a box: sessions by
+folder, keyword sets, button groups, and under *Other* the host keys and
+the options. It marks what
+is already here; for those it skips them (the default: importing again adds
 nothing), replaces them or keeps both (` (2)` after the name). Sessions land
-in a `SecureCRT` folder with the same sub-folders, or the folder named in the
-wizard. From the command line:
+in a folder named after the source, with the same sub-folders, or the folder
+named in the wizard. From the command line:
 
 ```sh
 przm import-securecrt --dry-run export.xml     # show what would be imported
-przm import-securecrt export.xml --into SecureCRT
+przm import-securecrt export.xml --into Imported
 ```
 
-Passwords are not imported: SecureCRT keeps them encrypted, and PrzmTerm asks
-at the first login and can save them in the system keychain. Logon scripts,
-port forwards and RDP or local-shell sessions are listed in the summary.
+What comes along with each session: host, port, user name, key file, jump
+host, X11, local port forwards, the serial line, terminal type, scrollback (up to 100,000
+lines), keepalive, anti-idle, auto-reconnect, the font and its size when one
+was chosen, the colours of its colour scheme, the cursor's shape, blinking
+and colour, what Backspace sends, the log (its file name pattern, the time
+on each line) and the description. Local shell sessions come in too.
 
-The button bars come along too: pick `ButtonBarV5.ini` from SecureCRT's
-`Config` folder with the other files, or import the `Sessions` folder (the
-bars next to it are read). Each bar becomes a button group (buttons already
-there are left alone). Send String buttons keep their text and escapes. Send
-Credentials buttons type the password of the [vault](#passwords-keychain-and-vault)
-entry of the same name, so add that entry; like buttons whose label says
-they type a password, they send only at a password prompt (*Only when*).
-Buttons for menu functions, scripts or programs are listed as skipped.
+- **Saved credentials**: a session that logs in with one gets its user
+  name; the password is asked at the first login.
+- **Host keys** go into PrzmTerm's `known_hosts`, so servers already trusted
+  connect without asking.
+- **Options** (off until ticked) set the options PrzmTerm also has: copy on
+  select, the mouse button that pastes, the check of pasted text with line
+  breaks, Alt+number for tabs and a few more; the wizard lists them.
+- **Button bars** become button groups (buttons already there are left
+  alone). Send String buttons keep their text and escapes. Send Credentials
+  buttons type the password of the vault entry of the same name; like
+  buttons whose label says they type a password, they send only at a
+  password prompt (*Only when*). Buttons for menu functions, scripts or
+  programs are listed as skipped.
+
+Passwords and logon actions are not imported: the export keeps them
+encrypted. PrzmTerm asks for a password at the first login and can save it
+in the system keychain or the vault. Remote port forwards, key files on the
+old machine and RDP sessions are listed in the summary.
 
 ## When something goes wrong
 

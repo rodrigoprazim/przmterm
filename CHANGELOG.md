@@ -16,9 +16,23 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Import: one window for every source. *File* › *Restore or Import…* and
+  *Import from Another Terminal…* (also in **+** by the session list) open
+  it: choose where from, pick the file and **Next**; **Back** in the next
+  step returns to it.
+- Importing another terminal's export now brings, with each session, its
+  font and size, the colours of its scheme, the cursor's shape, blinking
+  and colour, what Backspace sends, the time on each log line, its local
+  port forwards and local shell sessions; and from the rest of the file the keyword lists (older
+  exports' too), the button bars, the user name of saved credentials, the
+  host keys for `known_hosts` and, when ticked, the options PrzmTerm also has (copy
+  on select, the paste button, Alt+number for tabs and others).
 
 ### Changed
 
+- Another terminal's settings are imported from its XML export only: the
+  folder of session files and single `.ini` files are no longer read, and
+  `przm import-securecrt` takes the one export file.
 - Script editor: the test always uses test values; *As session* is gone.
 - Settings: tunnels and triggers are added with **Add tunnel** and
   **Add trigger** under the list, which move down a line with each new

@@ -1,28 +1,31 @@
-//! Import of SecureCRT sessions.
+//! Import from SecureCRT's XML export (*File › Export Settings*).
 //!
-//! Three inputs are understood:
-//!
-//! * the XML export (*File › Export Settings*), which holds the whole session
-//!   tree under `<key name="Sessions">`;
-//! * a `Sessions` folder of `.ini` files (`Config/Sessions` in SecureCRT's
-//!   configuration folder), where sub-folders are session folders;
-//! * single session `.ini` files.
-//!
-//! Only what PrzmTerm can use is taken over: protocol, host, port, user name,
-//! key file, jump host, serial line, terminal type, scrollback, keepalive, anti-idle and
-//! logging. Passwords are never imported: SecureCRT stores them encrypted,
-//! and PrzmTerm keeps passwords in the system keychain, asked at first login.
+//! The export holds the session tree (`<key name="Sessions">`), the keyword
+//! lists, the button bars, the saved credentials, the global options and the
+//! known host keys. What PrzmTerm can use is taken over: sessions (SSH,
+//! Telnet, serial and local shell) with their host, user, key file, jump
+//! host, terminal, font, colours, cursor, logging, anti-idle and keyword
+//! list (a saved credential gives its user name); the keyword lists; the
+//! button bars; the host keys; and the global options
+//! that PrzmTerm also has. Passwords and logon actions are never imported:
+//! SecureCRT stores them encrypted.
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use przmterm_core::Protocol;
+use przmterm_core::forward::{Forward, ForwardKind, HostPort};
 use przmterm_core::serial::{FlowControl, Parity};
 
 use przmterm_core::keywords::{Keyword, KeywordSet, format_color};
 
 use crate::buttons::{ButtonTab, MacroButton};
-use crate::{DEFAULT_KEEPALIVE, LogSettings, SessionSettings, TerminalSettings};
+use crate::preferences::{PasteButton, Preferences};
+use crate::{
+    Backspace, CursorShape, DEFAULT_KEEPALIVE, LogSettings, SessionSettings, TerminalSettings,
+};
 
 /// Scrollback above this many lines is capped on import (SecureCRT allows
 /// far more than is sensible to keep in memory per pane).
@@ -33,8 +36,10 @@ pub const MAX_SCROLLBACK: usize = 100_000;
 enum Value {
     Text(String),
     Number(u32),
-    /// Arrays (`Z:` in `.ini`, `<array>` in XML): their entries.
+    /// `<array>`: its entries.
     List(Vec<String>),
+    /// `<binary>`: its bytes.
+    Bytes(Vec<u8>),
 }
 
 type Fields = BTreeMap<String, Value>;
@@ -48,14 +53,103 @@ pub struct Imported {
     pub settings: SessionSettings,
 }
 
+/// The global options that PrzmTerm also has. `None`: not in the export.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportedPreferences {
+    pub copy_on_select: Option<bool>,
+    /// The mouse button that pastes; `Some(None)`: none does.
+    pub paste: Option<Option<PasteButton>>,
+    /// Text with line breaks is shown before it is pasted.
+    pub check_paste: Option<bool>,
+    pub hide_pointer: Option<bool>,
+    pub open_urls: Option<bool>,
+    pub triple_click_newline: Option<bool>,
+    /// Alt+number goes to that tab.
+    pub number_keys: Option<bool>,
+    pub reuse_disconnected: Option<bool>,
+    pub number_duplicates: Option<bool>,
+}
+
+impl ImportedPreferences {
+    /// What would change, one line each, for showing before importing.
+    pub fn lines(&self) -> Vec<String> {
+        let on = |b: bool| if b { "on" } else { "off" };
+        let mut lines = Vec::new();
+        let mut add = |what: &str, value: Option<bool>| {
+            if let Some(v) = value {
+                lines.push(format!("{what}: {}", on(v)));
+            }
+        };
+        add("Copy on select", self.copy_on_select);
+        add("Check pasted text with line breaks", self.check_paste);
+        add("Hide the pointer while typing", self.hide_pointer);
+        add("Open web addresses with a click", self.open_urls);
+        add(
+            "Triple-click takes the line break",
+            self.triple_click_newline,
+        );
+        add("Alt+number goes to that tab", self.number_keys);
+        add("Reuse a disconnected tab", self.reuse_disconnected);
+        add("Number tabs of the same session", self.number_duplicates);
+        if let Some(paste) = self.paste {
+            lines.push(match paste {
+                Some(PasteButton::Middle) => "Paste with the middle button".into(),
+                Some(PasteButton::Right) => "Paste with the right button".into(),
+                None => "Paste with a mouse button: off".into(),
+            });
+        }
+        lines
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines().is_empty()
+    }
+
+    /// Puts these options into `prefs`.
+    pub fn apply(&self, prefs: &mut Preferences) {
+        let set = |to: &mut bool, value: Option<bool>| {
+            if let Some(v) = value {
+                *to = v;
+            }
+        };
+        set(&mut prefs.mouse.copy_on_select, self.copy_on_select);
+        set(&mut prefs.mouse.hide_pointer, self.hide_pointer);
+        set(&mut prefs.mouse.open_urls, self.open_urls);
+        set(
+            &mut prefs.mouse.triple_click_newline,
+            self.triple_click_newline,
+        );
+        set(&mut prefs.tabs.number_keys, self.number_keys);
+        set(&mut prefs.tabs.reuse_disconnected, self.reuse_disconnected);
+        set(&mut prefs.tabs.number_duplicates, self.number_duplicates);
+        match self.check_paste {
+            Some(false) => prefs.mouse.paste_check_breaks = 0,
+            Some(true) if prefs.mouse.paste_check_breaks == 0 => {
+                prefs.mouse.paste_check_breaks = 1;
+            }
+            _ => {}
+        }
+        if let Some(paste) = self.paste {
+            prefs.mouse.paste = paste.is_some();
+            if let Some(button) = paste {
+                prefs.mouse.paste_button = button;
+            }
+        }
+    }
+}
+
 /// What an import found.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Report {
     pub sessions: Vec<Imported>,
-    /// Keyword highlighting lists (`Keywords/*.ini`), by name.
+    /// Keyword highlighting lists, by name.
     pub keyword_sets: Vec<(String, KeywordSet)>,
-    /// Button bars (`ButtonBarV5.ini`), as button groups.
+    /// Button bars, as button groups.
     pub button_groups: Vec<ButtonTab>,
+    /// Known host keys, as `known_hosts` lines.
+    pub known_hosts: Vec<String>,
+    /// The global options PrzmTerm also has.
+    pub preferences: ImportedPreferences,
     /// Sessions left out, with the reason.
     pub skipped: Vec<(String, String)>,
     /// Things worth telling, e.g. "12 saved passwords were not imported".
@@ -63,50 +157,65 @@ pub struct Report {
     passwords: usize,
     tunnels: usize,
     capped: usize,
-    /// Sessions that run a logon script (Expect/Send) after connecting.
+    /// Sessions that run logon actions (Expect/Send) after connecting.
     scripted: Vec<String>,
     /// Sessions without a host (or serial port): written, but not listed
     /// until that is filled in.
     incomplete: Vec<String>,
-    /// Buttons that type a SecureCRT credential: the vault needs an entry
-    /// of the same name.
-    credentials: Vec<String>,
+    /// Buttons that type a credential.
+    credential_buttons: Vec<String>,
+    /// Sessions that log in with a saved credential.
+    credential_sessions: usize,
     /// Buttons whose label says they type a password, in plain text.
     plain_passwords: Vec<String>,
+    /// Sessions whose key file is a path of the machine the export came from.
+    foreign_keys: usize,
+    /// Key files carried in the export (not imported).
+    key_files: usize,
+    /// Keyword lists sessions use that the export does not have.
+    missing_keyword_sets: BTreeSet<String>,
 }
 
 impl Report {
     fn finish(mut self) -> Self {
         if self.passwords > 0 {
             self.notes.push(format!(
-                "{} saved password(s) were not imported; PrzmTerm asks at the first login \
-                 and can keep them in the system keychain.",
+                "{} saved password(s) were not imported (they are stored encrypted); \
+                 PrzmTerm asks at the first login and can keep them in the system keychain \
+                 or the vault.",
                 self.passwords
             ));
         }
         if self.tunnels > 0 {
             self.notes.push(format!(
-                "{} session(s) have port forwards, which were not imported; add them under \
-                 Tunnels in the session editor.",
+                "{} session(s) have port forwards that could not be read (remote ones, or \
+                 an older export's), which were not imported; add them under Tunnels in \
+                 the session editor.",
                 self.tunnels
             ));
         }
         if !self.scripted.is_empty() {
             self.notes.push(format!(
-                "{} session(s) use a SecureCRT logon script, which cannot be imported \
-                 (SecureCRT stores it encrypted); they connect to their host and stop there: {}.",
+                "{} session(s) use logon actions, which cannot be imported (they are stored \
+                 encrypted); they connect to their host and stop there: {}.",
                 self.scripted.len(),
                 self.scripted.join(", ")
             ));
         }
-        if !self.credentials.is_empty() {
+        if self.credential_sessions > 0 {
             self.notes.push(format!(
-                "{} button(s) type a SecureCRT credential, which cannot be imported \
-                 (SecureCRT stores it encrypted): they type the password of the vault \
-                 entry of the same name ({}), so add those entries to the vault. They send \
-                 only at a password prompt (Only when).",
-                self.credentials.len(),
-                self.credentials.join(", ")
+                "{} session(s) log in with a saved credential: they got its user name, and \
+                 PrzmTerm asks for the password at the first login.",
+                self.credential_sessions
+            ));
+        }
+        if !self.credential_buttons.is_empty() {
+            self.notes.push(format!(
+                "{} button(s) type a saved credential: they type the password of the vault \
+                 entry of the same name ({}), so give those entries their password. They \
+                 send only at a password prompt (Only when).",
+                self.credential_buttons.len(),
+                self.credential_buttons.join(", ")
             ));
         }
         if !self.plain_passwords.is_empty() {
@@ -120,9 +229,9 @@ impl Report {
         }
         if !self.incomplete.is_empty() {
             self.notes.push(format!(
-                "{} session(s) have no host or serial port in SecureCRT: they were imported \
-                 but are not listed until one is filled in (the warning under the session \
-                 list opens them): {}.",
+                "{} session(s) have no host or serial port: they were imported but are not \
+                 listed until one is filled in (the warning under the session list opens \
+                 them): {}.",
                 self.incomplete.len(),
                 self.incomplete.join(", ")
             ));
@@ -131,6 +240,34 @@ impl Report {
             self.notes.push(format!(
                 "Scrollback was capped at {MAX_SCROLLBACK} lines in {} session(s).",
                 self.capped
+            ));
+        }
+        if self.foreign_keys > 0 {
+            self.notes.push(format!(
+                "{} session(s) use a key file on the machine the export came from; choose \
+                 the key in the session editor.",
+                self.foreign_keys
+            ));
+        }
+        if self.key_files > 0 {
+            self.notes.push(format!(
+                "The export carries {} key file(s), which were not imported: keep using \
+                 the original files.",
+                self.key_files
+            ));
+        }
+        let found: HashSet<&str> = self.keyword_sets.iter().map(|(n, _)| n.as_str()).collect();
+        let missing: Vec<&str> = self
+            .missing_keyword_sets
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !found.contains(n))
+            .collect();
+        if !missing.is_empty() {
+            self.notes.push(format!(
+                "Sessions use keyword lists the export does not have ({}): they highlight \
+                 once a keyword set of that name is made.",
+                missing.join(", ")
             ));
         }
         self
@@ -151,10 +288,17 @@ fn number(f: &Fields, key: &str) -> Option<u32> {
     }
 }
 
-fn list_len(f: &Fields, key: &str) -> usize {
+fn list<'a>(f: &'a Fields, key: &str) -> &'a [String] {
     match f.get(key) {
-        Some(Value::List(l)) => l.len(),
-        _ => 0,
+        Some(Value::List(l)) => l,
+        _ => &[],
+    }
+}
+
+fn bytes<'a>(f: &'a Fields, key: &str) -> Option<&'a [u8]> {
+    match f.get(key) {
+        Some(Value::Bytes(b)) if !b.is_empty() => Some(b),
+        _ => None,
     }
 }
 
@@ -165,12 +309,92 @@ fn foreign_path(path: &str) -> bool {
     path.contains("${") || path.contains('\\') || path.get(1..2) == Some(":")
 }
 
+/// `RRGGBB00`, the colours of the colour schemes.
+fn rgb_hex(text: &str) -> Option<[u8; 3]> {
+    let n = u32::from_str_radix(text.trim(), 16).ok()?;
+    let [_, b, g, r] = n.to_le_bytes();
+    Some([r, g, b])
+}
+
+/// A COLORREF (`0x00BBGGRR`), as the cursor colour is stored.
+fn colorref(n: u32) -> [u8; 3] {
+    let [r, g, b, _] = n.to_le_bytes();
+    [r, g, b]
+}
+
+/// What the sessions take from the export's global part.
+#[derive(Debug, Default)]
+struct Globals {
+    /// Colour schemes by name: foreground and background.
+    schemes: BTreeMap<String, ([u8; 3], [u8; 3])>,
+    /// The key file of sessions that use the global one.
+    identity: Option<String>,
+    auto_reconnect: bool,
+    /// Credentials by name: their user name.
+    credentials: BTreeMap<String, String>,
+}
+
+/// The font of a session (`Normal Font v2`, a Windows LOGFONT followed by
+/// the size in tenths of a point): its family and size in points.
+fn logfont(b: &[u8]) -> Option<(String, u16)> {
+    let height = i32::from_le_bytes(b.get(0..4)?.try_into().ok()?);
+    let face: Vec<u16> = b
+        .get(28..92)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
+        .take_while(|&c| c != 0)
+        .collect();
+    let face = String::from_utf16(&face).ok()?.trim().to_string();
+    if face.is_empty() {
+        return None;
+    }
+    let tenths = b
+        .get(92..96)
+        .map(|t| i32::from_le_bytes(t.try_into().expect("four bytes")))
+        .filter(|&t| t > 0);
+    let points = match tenths {
+        Some(t) => (t as f32 / 10.0).round(),
+        // Pixels at 96 dots per inch.
+        None => (height.unsigned_abs() as f32 * 72.0 / 96.0).round(),
+    };
+    let points = points.clamp(6.0, 72.0) as u16;
+    Some((face, points))
+}
+
+/// SecureCRT's per-line log stamp codes, as strftime codes.
+fn stamp_format(custom: &str) -> String {
+    let mut out = String::new();
+    let mut chars = custom.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('Y') => out.push_str("%Y"),
+            Some('M') => out.push_str("%m"),
+            Some('D') => out.push_str("%d"),
+            Some('h') => out.push_str("%H"),
+            Some('m') => out.push_str("%M"),
+            Some('s') => out.push_str("%S"),
+            Some('t') => out.push_str("%3f"),
+            Some('%') => out.push_str("%%"),
+            // Session, host and the like have no strftime code.
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
 /// Turns one SecureCRT session into PrzmTerm settings, noting what is lost.
-fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSettings> {
+fn convert(name: &str, f: &Fields, g: &Globals, report: &mut Report) -> Option<SessionSettings> {
     let protocol = match text(f, "Protocol Name").unwrap_or("SSH2") {
         "SSH2" | "SSH1" => Protocol::Ssh,
         "Telnet" => Protocol::Telnet,
         "Serial" => Protocol::Serial,
+        "Local Shell" => Protocol::Local,
         other => {
             report.skipped.push((
                 name.to_string(),
@@ -195,11 +419,28 @@ fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSetting
                 .and_then(|p| u16::try_from(p).ok())
                 .filter(|&p| p != 22);
             s.username = text(f, "Username").map(str::to_string);
-            if number(f, "Use Global Public Key") == Some(0)
-                && let Some(key) = text(f, "Identity Filename V2")
-                && !foreign_path(key)
-            {
-                s.identity_file = Some(key.to_string());
+            // 0: the session's own key file; 1: the global one.
+            let key = match number(f, "Use Global Public Key") {
+                Some(0) => text(f, "Identity Filename V2").map(str::to_string),
+                _ => g.identity.clone(),
+            };
+            if let Some(key) = key {
+                if foreign_path(&key) {
+                    report.foreign_keys += 1;
+                } else {
+                    s.identity_file = Some(key);
+                }
+            }
+            // A saved credential: its user name (its password is encrypted).
+            if let Some(credential) = text(f, "Credential Title") {
+                report.credential_sessions += 1;
+                if s.username.is_none() {
+                    s.username = g
+                        .credentials
+                        .get(credential)
+                        .filter(|u| !u.is_empty())
+                        .cloned();
+                }
             }
             // A jump host is a "firewall" of type session: `Session:Folder/Name`.
             if let Some(fw) = text(f, "Firewall Name")
@@ -213,8 +454,25 @@ fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSetting
             if number(f, "Forward X11") == Some(1) {
                 s.x11_forwarding = Some(true);
             }
-            if list_len(f, "Port Forward Table V3") + list_len(f, "Reverse Forward Table V3") > 0 {
+            let mut forwards = Vec::new();
+            let mut unread = false;
+            for line in list(f, "Port Forward Table V3") {
+                match local_forward(line) {
+                    Some(forward) => forwards.push(forward),
+                    None => unread = true,
+                }
+            }
+            // Remote forwards and older exports' tables: not known yet.
+            let others = [
+                "Reverse Forward Table V3",
+                "Port Forward Table V2",
+                "Reverse Forward Table V2",
+            ];
+            if unread || others.iter().any(|t| !list(f, t).is_empty()) {
                 report.tunnels += 1;
+            }
+            if !forwards.is_empty() {
+                s.forwards = Some(forwards);
             }
         }
         Protocol::Telnet => {
@@ -263,6 +521,103 @@ fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSetting
         report.incomplete.push(name.to_string());
     }
 
+    s.terminal = terminal(f, g, report);
+
+    // "Send protocol NO-OP every N seconds".
+    if number(f, "Idle NO-OP Check") == Some(1) {
+        s.keepalive = number(f, "Idle NO-OP Timeout").filter(|&t| t != DEFAULT_KEEPALIVE);
+    }
+    // Anti-idle: "Send string … every N seconds".
+    if number(f, "Idle Check") == Some(1)
+        && let Some(idle) = text_raw(f, "Idle String").filter(|t| !t.is_empty())
+    {
+        s.anti_idle = Some(idle.chars().take(crate::ANTI_IDLE_MAX).collect());
+        s.anti_idle_interval =
+            number(f, "Idle Timeout").filter(|&t| t != crate::DEFAULT_ANTI_IDLE_INTERVAL && t > 0);
+    }
+    if let Some(set) = text(f, "Keyword Set").filter(|s| *s != "<None>") {
+        let set = clean_name(set);
+        report.missing_keyword_sets.insert(set.clone());
+        s.keywords = Some(set);
+    }
+    // 2: as the global option says.
+    let reconnect = match number(f, "Auto Reconnect") {
+        Some(1) => true,
+        Some(2) => g.auto_reconnect,
+        _ => false,
+    };
+    if reconnect {
+        s.auto_reconnect = Some(true);
+    }
+
+    if number(f, "Start Log Upon Connect") == Some(1) {
+        let path = text(f, "Log Filename V2").map(|p| {
+            // Keep the file name pattern; the folder belongs to the old machine.
+            if foreign_path(p) {
+                p.rsplit(['\\', '/']).next().unwrap_or(p).to_string()
+            } else {
+                p.to_string()
+            }
+        });
+        let custom = text(f, "Custom Log Message Each Line")
+            .map(stamp_format)
+            .filter(|s| !s.is_empty());
+        let stamped = number(f, "Log Timestamp Each Line") == Some(1) || custom.is_some();
+        s.log = LogSettings {
+            enabled: Some(true),
+            path: path.filter(|p| !p.is_empty() && p != crate::DEFAULT_LOG_TEMPLATE),
+            timestamp: stamped.then_some(true),
+            timestamp_format: custom.filter(|c| c != crate::DEFAULT_LOG_TIMESTAMP),
+            ..LogSettings::default()
+        };
+    }
+    // A description is kept as lines (an array).
+    let description = list(f, "Description").join("\n");
+    let description = description.trim();
+    if !description.is_empty() {
+        s.description = Some(description.to_string());
+    }
+    Some(s)
+}
+
+/// A local port forward: `1|name|local port|other host|host|port|…`. With
+/// "other host" 0 the destination is the SSH server itself (`localhost`
+/// from its side). `None` for what does not read so.
+fn local_forward(line: &str) -> Option<Forward> {
+    let parts: Vec<&str> = line.split('|').map(str::trim).collect();
+    if parts.len() < 6 || parts[0] != "1" {
+        return None;
+    }
+    let listen: u16 = parts[2].parse().ok()?;
+    let port: u16 = parts[5].parse().ok()?;
+    let host = if parts[3] == "1" && !parts[4].is_empty() {
+        parts[4]
+    } else {
+        "localhost"
+    };
+    let forward = Forward {
+        kind: ForwardKind::Local,
+        listen: listen.to_string(),
+        target: HostPort {
+            host: host.to_string(),
+            port,
+        }
+        .to_string(),
+    };
+    forward.tunnel().is_ok().then_some(forward)
+}
+
+/// Like [`text`], keeping spaces: an anti-idle string is often one space.
+fn text_raw<'a>(f: &'a Fields, key: &str) -> Option<&'a str> {
+    match f.get(key) {
+        Some(Value::Text(s)) => Some(s),
+        _ => None,
+    }
+}
+
+/// The terminal part of a session: type, scrollback, font, colours, cursor
+/// and Backspace.
+fn terminal(f: &Fields, g: &Globals, report: &mut Report) -> TerminalSettings {
     let term_type = match text(f, "Emulation").unwrap_or("Xterm") {
         "Xterm" if number(f, "Enable Xterm-256color") == Some(1) => "xterm-256color",
         "Xterm" => "xterm",
@@ -277,57 +632,44 @@ fn convert(name: &str, f: &Fields, report: &mut Report) -> Option<SessionSetting
     if scrollback.is_some_and(|n| n > MAX_SCROLLBACK) {
         report.capped += 1;
     }
-    s.terminal = TerminalSettings {
+    let mut t = TerminalSettings {
         term_type: (term_type != crate::DEFAULT_TERM_TYPE).then(|| term_type.to_string()),
         scrollback: scrollback
             .map(|n| n.min(MAX_SCROLLBACK))
             .filter(|&n| n != crate::DEFAULT_SCROLLBACK),
         ..TerminalSettings::default()
     };
-
-    // "Send protocol NO-OP every N seconds".
-    if number(f, "Idle NO-OP Check") == Some(1) {
-        s.keepalive = number(f, "Idle NO-OP Timeout").filter(|&t| t != DEFAULT_KEEPALIVE);
-    }
-    // Anti-idle: "Send string … every N seconds".
-    if number(f, "Idle Check") == Some(1)
-        && let Some(idle) = text(f, "Idle String").filter(|t| !t.is_empty())
+    // SecureCRT's own default font is no choice of the user's: PrzmTerm's
+    // stays.
+    if let Some((face, size)) = bytes(f, "Normal Font v2").and_then(logfont)
+        && !(face == "Lucida Console" && size == 10)
     {
-        s.anti_idle = Some(idle.chars().take(crate::ANTI_IDLE_MAX).collect());
-        s.anti_idle_interval =
-            number(f, "Idle Timeout").filter(|&t| t != crate::DEFAULT_ANTI_IDLE_INTERVAL && t > 0);
+        t.font = Some(face);
+        t.font_size = Some(size);
     }
-    if let Some(set) = text(f, "Keyword Set") {
-        s.keywords = Some(clean_name(set));
+    if let Some((fg, bg)) = text(f, "Color Scheme").and_then(|n| g.schemes.get(n)) {
+        t.foreground = Some(crate::color_text(*fg));
+        t.background = Some(crate::color_text(*bg));
     }
-    if number(f, "Auto Reconnect") == Some(1) {
-        s.auto_reconnect = Some(true);
+    t.cursor = match number(f, "Cursor Style") {
+        // Short and normal block underline; vertical bar, wide or not.
+        Some(1 | 2) => Some(CursorShape::Underline),
+        Some(3 | 4) => Some(CursorShape::Bar),
+        _ => None,
+    };
+    if number(f, "Blinking Cursor") == Some(1) {
+        t.cursor_blink = Some(true);
     }
-
-    if number(f, "Start Log Upon Connect") == Some(1) {
-        let path = text(f, "Log Filename V2").map(|p| {
-            // Keep the file name pattern; the folder belongs to the old machine.
-            if foreign_path(p) {
-                p.rsplit(['\\', '/']).next().unwrap_or(p).to_string()
-            } else {
-                p.to_string()
-            }
-        });
-        s.log = LogSettings {
-            enabled: Some(true),
-            path: path.filter(|p| !p.is_empty() && p != crate::DEFAULT_LOG_TEMPLATE),
-            ..LogSettings::default()
-        };
+    if number(f, "Use Cursor Color") == Some(1)
+        && let Some(color) = number(f, "Cursor Color")
+    {
+        t.cursor_color = Some(crate::color_text(colorref(color)));
     }
-    // SecureCRT keeps a description as lines (an array).
-    if let Some(Value::List(lines)) = f.get("Description") {
-        let text = lines.join("\n");
-        let text = text.trim();
-        if !text.is_empty() {
-            s.description = Some(text.to_string());
-        }
+    // "Backspace sends delete".
+    if number(f, "Map Backspace") == Some(1) {
+        t.backspace = Some(Backspace::Delete);
     }
-    Some(s)
+    t
 }
 
 /// A file or folder name usable on every OS.
@@ -353,19 +695,84 @@ fn clean_name(name: &str) -> String {
 
 // ---------------------------------------------------------------- XML export
 
+/// Reads a SecureCRT XML export from a file.
+pub fn parse_file(path: &Path) -> Result<Report, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    parse_xml(&text)
+}
+
+/// The child `<key name="…">` of `node`.
+fn key<'a, 'i>(node: roxmltree::Node<'a, 'i>, name: &str) -> Option<roxmltree::Node<'a, 'i>> {
+    node.children()
+        .find(|n| n.has_tag_name("key") && n.attribute("name") == Some(name))
+}
+
 /// Reads a SecureCRT XML export.
 pub fn parse_xml(xml: &str) -> Result<Report, String> {
+    let xml = xml.trim_start_matches('\u{feff}');
     let doc = roxmltree::Document::parse(xml).map_err(|e| format!("not valid XML: {e}"))?;
     let root = doc.root_element();
     if root.tag_name().name() != "VanDyke" {
         return Err("not a SecureCRT export (no <VanDyke> element)".into());
     }
-    let sessions = root
-        .children()
-        .find(|n| n.has_tag_name("key") && n.attribute("name") == Some("Sessions"))
-        .ok_or("the export has no sessions (no <key name=\"Sessions\">)")?;
     let mut report = Report::default();
-    walk_xml(sessions, &mut Vec::new(), &mut report);
+    let mut g = Globals::default();
+    if let Some(global) = key(root, "Global") {
+        let f = xml_fields(global);
+        g.schemes = color_schemes(list(&f, "Color Schemes"));
+        g.auto_reconnect = number(&f, "Auto Reconnect") == Some(1);
+        report.preferences = preferences(&f);
+    }
+    if let Some(ssh) = key(root, "SSH2") {
+        g.identity = text(&xml_fields(ssh), "Identity Filename V2").map(str::to_string);
+    }
+    if let Some(credentials) = key(root, "Credentials") {
+        for entry in credentials.children().filter(|c| c.has_tag_name("key")) {
+            let Some(name) = entry.attribute("name").filter(|n| !n.trim().is_empty()) else {
+                continue;
+            };
+            let f = xml_fields(entry);
+            g.credentials.insert(
+                name.to_string(),
+                text(&f, "Username").unwrap_or("").to_string(),
+            );
+        }
+    }
+    let sessions = key(root, "Sessions");
+    if let Some(sessions) = sessions {
+        walk_xml(sessions, &mut Vec::new(), &g, &mut report);
+    }
+    if let Some(keywords) = key(root, "Keywords") {
+        for list in keywords.children().filter(|c| c.has_tag_name("key")) {
+            let name = list.attribute("name").unwrap_or("");
+            if let Some(set) = keyword_set(name, &xml_fields(list)) {
+                report.keyword_sets.push(set);
+            }
+        }
+    }
+    if let Some(bars) = key(root, "ButtonBarV5") {
+        // In the export's order: the bars are listed as written.
+        for bar in bars.children().filter(|c| c.has_tag_name("array")) {
+            let name = bar.attribute("name").unwrap_or("Buttons");
+            let items: Vec<String> = bar
+                .children()
+                .filter(|c| c.is_element())
+                .map(|c| c.text().unwrap_or("").to_string())
+                .collect();
+            button_bar(name, &items, &mut report);
+        }
+    }
+    if let Some(files) = key(root, "Files") {
+        known_hosts(files, &mut report);
+    }
+    if sessions.is_none()
+        && report.keyword_sets.is_empty()
+        && report.button_groups.is_empty()
+        && report.known_hosts.is_empty()
+    {
+        return Err("the export has no sessions (no <key name=\"Sessions\">)".into());
+    }
     Ok(report.finish())
 }
 
@@ -388,6 +795,21 @@ fn xml_fields(node: roxmltree::Node) -> Fields {
                     .map(|c| c.text().unwrap_or("").to_string())
                     .collect(),
             ),
+            "binary" => {
+                let hex: String = child
+                    .text()
+                    .unwrap_or("")
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                let decoded: Option<Vec<u8>> = (0..hex.len() / 2)
+                    .map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+                    .collect();
+                match decoded {
+                    Some(b) => Value::Bytes(b),
+                    None => continue,
+                }
+            }
             _ => continue,
         };
         fields.insert(name.to_string(), value);
@@ -395,12 +817,52 @@ fn xml_fields(node: roxmltree::Node) -> Fields {
     fields
 }
 
+/// The colour schemes: `Name,flags,8 foregrounds,8 backgrounds,palette`,
+/// colours as `RRGGBB00`; the first of each is the plain text's.
+fn color_schemes(entries: &[String]) -> BTreeMap<String, ([u8; 3], [u8; 3])> {
+    entries
+        .iter()
+        .filter_map(|e| {
+            let parts: Vec<&str> = e.split(',').collect();
+            let name = parts.first()?.trim();
+            let fg = rgb_hex(parts.get(2)?)?;
+            let bg = rgb_hex(parts.get(10)?)?;
+            (!name.is_empty()).then(|| (name.to_string(), (fg, bg)))
+        })
+        .collect()
+}
+
+/// The global options PrzmTerm also has.
+fn preferences(f: &Fields) -> ImportedPreferences {
+    let flag = |key: &str| number(f, key).map(|n| n != 0);
+    let paste = match (
+        flag("Paste On Right Button"),
+        flag("Paste On Middle Button"),
+    ) {
+        (Some(true), _) => Some(Some(PasteButton::Right)),
+        (_, Some(true)) => Some(Some(PasteButton::Middle)),
+        (None, None) => None,
+        _ => Some(None),
+    };
+    ImportedPreferences {
+        copy_on_select: flag("Copy On Select"),
+        paste,
+        check_paste: flag("Prompt On Multi-Line Paste"),
+        hide_pointer: flag("Hide Mouse Pointer On Keypress"),
+        open_urls: flag("Open URL with CTRL+click"),
+        triple_click_newline: flag("Triple-Click Selection Includes Newline"),
+        number_keys: flag("ALT+N Switches To Nth Tab"),
+        reuse_disconnected: flag("Reuse Disconnected Tabs"),
+        number_duplicates: flag("Append Number When Connecting Same Session"),
+    }
+}
+
 /// SecureCRT's per-protocol session templates at the top of the tree.
 fn is_template(name: &str, trail: &[String]) -> bool {
     trail.is_empty() && (name == "Default" || name.starts_with("Default_"))
 }
 
-fn walk_xml(node: roxmltree::Node, trail: &mut Vec<String>, report: &mut Report) {
+fn walk_xml(node: roxmltree::Node, trail: &mut Vec<String>, g: &Globals, report: &mut Report) {
     for key in node.children().filter(|c| c.has_tag_name("key")) {
         let name = key.attribute("name").unwrap_or("unnamed");
         if is_template(name, trail) {
@@ -408,7 +870,7 @@ fn walk_xml(node: roxmltree::Node, trail: &mut Vec<String>, report: &mut Report)
         }
         let fields = xml_fields(key);
         if number(&fields, "Is Session") == Some(1) {
-            if let Some(settings) = convert(name, &fields, report) {
+            if let Some(settings) = convert(name, &fields, g, report) {
                 report.sessions.push(Imported {
                     folder: trail.clone(),
                     name: clean_name(name),
@@ -417,72 +879,35 @@ fn walk_xml(node: roxmltree::Node, trail: &mut Vec<String>, report: &mut Report)
             }
         } else {
             trail.push(clean_name(name));
-            walk_xml(key, trail, report);
+            walk_xml(key, trail, g, report);
             trail.pop();
         }
     }
 }
 
-// ---------------------------------------------------------------- .ini files
-
-/// Parses SecureCRT's `.ini` format: `S:"Name"=text`, `D:"Name"=hex`,
-/// `B:` binary and `Z:` arrays continued on lines that start with a space.
-fn ini_fields(text: &str) -> Fields {
-    let mut fields = Fields::new();
-    let mut current_list: Option<String> = None;
-    for line in text.lines() {
-        let line = line.trim_end_matches('\r');
-        if let Some(rest) = line.strip_prefix(' ') {
-            if let Some(key) = &current_list
-                && let Some(Value::List(items)) = fields.get_mut(key)
-            {
-                items.push(rest.to_string());
-            }
-            continue;
-        }
-        current_list = None;
-        let Some((kind, rest)) = line.split_once(":\"") else {
-            continue;
-        };
-        let Some((name, value)) = rest.split_once("\"=") else {
-            continue;
-        };
-        match kind {
-            "S" => {
-                fields.insert(name.to_string(), Value::Text(value.to_string()));
-            }
-            "D" => {
-                if let Ok(n) = u32::from_str_radix(value.trim(), 16) {
-                    fields.insert(name.to_string(), Value::Number(n));
-                }
-            }
-            "Z" => {
-                fields.insert(name.to_string(), Value::List(Vec::new()));
-                current_list = Some(name.to_string());
-            }
-            _ => {}
-        }
-    }
-    fields
-}
-
-/// Reads a SecureCRT keyword list (`Keywords/<name>.ini`): entries
-/// `"text",COLORREF,style,flags` where the colour is `00BBGGRR` and flag
-/// bit 1 marks a regular expression. Returns the list's name and rules.
-pub fn parse_keyword_ini(file_name: &str, text: &str) -> Option<(String, KeywordSet)> {
-    let fields = ini_fields(text);
-    let Some(Value::List(entries)) = fields.get("Keyword List V3") else {
-        return None;
+/// A keyword list. Newer exports: `"text",COLORREF,style,flags` with a
+/// `List Name`, where flag bit 1 marks a regular expression; older ones:
+/// `"text",COLORREF,style`, named by the key.
+fn keyword_set(key_name: &str, f: &Fields) -> Option<(String, KeywordSet)> {
+    let (entries, with_flags) = match (list(f, "Keyword List V3"), list(f, "Keyword List V2")) {
+        (v3, _) if !v3.is_empty() => (v3, true),
+        (_, v2) if !v2.is_empty() => (v2, false),
+        _ => return None,
     };
-    let name = text_field(&fields, "List Name")
-        .unwrap_or(file_name)
-        .to_string();
+    let name = text(f, "List Name").unwrap_or(key_name);
+    if name.trim().is_empty() {
+        return None;
+    }
     let rules = entries
         .iter()
         .filter_map(|line| {
             // The text may contain commas, so take the numbers from the right.
-            let mut parts = line.trim().rsplitn(4, ',');
-            let flags = u32::from_str_radix(parts.next()?.trim(), 16).ok()?;
+            let mut parts = line.trim().rsplitn(if with_flags { 4 } else { 3 }, ',');
+            let flags = if with_flags {
+                u32::from_str_radix(parts.next()?.trim(), 16).ok()?
+            } else {
+                0
+            };
             let _style = parts.next()?;
             let color = u32::from_str_radix(parts.next()?.trim(), 16).ok()?;
             let quoted = parts.next()?.trim();
@@ -490,7 +915,6 @@ pub fn parse_keyword_ini(file_name: &str, text: &str) -> Option<(String, Keyword
             if word.is_empty() {
                 return None;
             }
-            let [r, g, b, _] = color.to_le_bytes();
             // Entries flagged as expressions that are plain words (`on`,
             // `permit`) would match inside other words ("connection"):
             // they are kept as whole words.
@@ -498,27 +922,21 @@ pub fn parse_keyword_ini(file_name: &str, text: &str) -> Option<(String, Keyword
             Some(Keyword {
                 text: if regex { String::new() } else { word.clone() },
                 regex: if regex { word } else { String::new() },
-                color: Some(format_color([r, g, b])),
+                color: Some(format_color(colorref(color))),
                 ..Keyword::default()
             })
         })
         .collect();
     Some((
-        clean_name(&name),
+        clean_name(name),
         KeywordSet {
-            match_case: number(&fields, "Match Case") == Some(1),
+            match_case: number(f, "Match Case") == Some(1),
             rules,
             ..KeywordSet::default()
         },
     ))
 }
 
-fn text_field<'a>(f: &'a Fields, key: &str) -> Option<&'a str> {
-    text(f, key)
-}
-
-/// Reads one session `.ini`. `None` for files that are not sessions
-/// (folder data, the default session).
 /// A prompt that asks for a password, for the Only when of imported
 /// buttons that type one.
 const PASSWORD_PROMPT: &str = "(?i)(password|senha|passcode).*:";
@@ -531,34 +949,22 @@ fn looks_like_password(label: &str) -> bool {
         .any(|w| label.contains(w))
 }
 
-/// Reads SecureCRT's button bars (`ButtonBarV5.ini` in its Config folder):
-/// a list per bar, `Z:"<bar>"=<count>`, of buttons
-/// `<function>,<argument>,<label>,…`. Send String buttons keep their text
-/// (the same escapes as PrzmTerm's: `\r`, `\n`, `\t`, `\p`…); Send
-/// Credentials buttons type the vault entry of the same name; other
-/// functions are left out and reported.
-pub fn parse_button_bars(text: &str, report: &mut Report) {
-    let mut fields: Vec<(&String, &Value)> = Vec::new();
-    let parsed = ini_fields(text);
-    for (name, value) in &parsed {
-        fields.push((name, value));
+/// One button bar: buttons `<function>,<argument>,<label>,…`. Send String
+/// buttons keep their text (the same escapes as PrzmTerm's: `\r`, `\n`,
+/// `\t`, `\p`…); Send Credentials buttons type the vault entry of the same
+/// name; other functions are left out and reported.
+fn button_bar(bar: &str, items: &[String], report: &mut Report) {
+    let mut group = ButtonTab {
+        name: clean_name(bar),
+        buttons: Vec::new(),
+    };
+    for item in items {
+        if let Some(button) = convert_button(bar, item, report) {
+            group.buttons.push(button);
+        }
     }
-    // In the file's order: the bars are listed as written.
-    fields.sort_by_key(|(name, _)| text.find(&format!("Z:\"{name}\"")).unwrap_or(usize::MAX));
-    for (bar, value) in fields {
-        let Value::List(items) = value else { continue };
-        let mut group = ButtonTab {
-            name: clean_name(bar),
-            buttons: Vec::new(),
-        };
-        for item in items {
-            if let Some(button) = convert_button(bar, item, report) {
-                group.buttons.push(button);
-            }
-        }
-        if !group.buttons.is_empty() {
-            report.button_groups.push(group);
-        }
+    if !group.buttons.is_empty() {
+        report.button_groups.push(group);
     }
 }
 
@@ -623,7 +1029,9 @@ fn convert_button(bar: &str, item: &str, report: &mut Report) -> Option<MacroBut
                 Some("username") => ":username",
                 _ => "",
             };
-            report.credentials.push(entry.to_string());
+            if !report.credential_buttons.iter().any(|c| c == entry) {
+                report.credential_buttons.push(entry.to_string());
+            }
             Some(MacroButton {
                 label,
                 send: format!("{{vault:{entry}{what}}}\\r"),
@@ -645,141 +1053,78 @@ fn convert_button(bar: &str, item: &str, report: &mut Report) -> Option<MacroBut
     }
 }
 
-pub fn parse_ini(name: &str, text: &str, folder: Vec<String>, report: &mut Report) {
-    if name.to_ascii_lowercase().starts_with("buttonbar") {
-        parse_button_bars(text, report);
-        return;
-    }
-    if let Some(set) = parse_keyword_ini(name, text) {
-        report.keyword_sets.push(set);
-        return;
-    }
-    let fields = ini_fields(text);
-    if number(&fields, "Is Session") != Some(1) {
-        return;
-    }
-    if let Some(settings) = convert(name, &fields, report) {
-        report.sessions.push(Imported {
-            folder,
-            name: clean_name(name),
-            settings,
-        });
-    }
-}
-
-/// Reads `.ini` session files, or every one under a `Sessions` folder.
-pub fn parse_paths(paths: &[PathBuf]) -> Result<Report, String> {
-    let mut report = Report::default();
-    for path in paths {
-        if path.is_dir() {
-            scan_dir(path, &mut Vec::new(), &mut report)?;
-            // SecureCRT's Sessions folder: its button bars are next to it.
-            let parent = path.parent().filter(|_| {
-                path.file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("sessions"))
-            });
-            for file in parent.map(button_bar_files).unwrap_or_default() {
-                read_ini(&file, Vec::new(), &mut report)?;
-            }
-        } else {
-            read_ini(path, Vec::new(), &mut report)?;
+/// The host keys SecureCRT accepted (`KnownHosts\<host>[<address>]<port>.pub`,
+/// RFC 4716 public keys), as `known_hosts` lines. Other files in the export
+/// are key files of the user's: counted, not imported.
+fn known_hosts(files: roxmltree::Node, report: &mut Report) {
+    for file in files.children().filter(|c| c.has_tag_name("key")) {
+        let f = xml_fields(file);
+        let Some(path) = text(&f, "Path") else {
+            continue;
+        };
+        let file_name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+        let in_known_hosts = path.to_ascii_lowercase().contains("knownhosts");
+        if !in_known_hosts {
+            report.key_files += 1;
+            continue;
+        }
+        let Some(contents) = bytes(&f, "Contents") else {
+            continue;
+        };
+        if let Some(line) = known_host_line(file_name, &String::from_utf8_lossy(contents)) {
+            report.known_hosts.push(line);
         }
     }
-    Ok(report.finish())
 }
 
-/// The button bar files in a SecureCRT Config folder, the newest version
-/// only (`ButtonBarV5.ini` over `ButtonBarV4.ini`).
-fn button_bar_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                        let n = n.to_ascii_lowercase();
-                        n.starts_with("buttonbar") && n.ends_with(".ini")
-                    })
-                })
-                .collect()
+/// One host key file as a `known_hosts` line, `None` for other files (the
+/// index, `HostKeyDB.txt`).
+fn known_host_line(file_name: &str, contents: &str) -> Option<String> {
+    let stem = file_name.strip_suffix(".pub")?;
+    let (host, rest) = stem.split_once('[')?;
+    let (address, port) = rest.split_once(']')?;
+    let port: u16 = port.trim().parse().ok()?;
+    let mut names: Vec<&str> = vec![host.trim()];
+    if !address.trim().is_empty() && address.trim() != host.trim() {
+        names.push(address.trim());
+    }
+    if names[0].is_empty() {
+        names.remove(0);
+    }
+    if names.is_empty() {
+        return None;
+    }
+    // RFC 4716: header lines (`Name: value`, continued with `\`) and the
+    // key in base64 between the BEGIN and END lines.
+    let mut body = String::new();
+    let mut continued = false;
+    for line in contents.lines().map(str::trim) {
+        if line.starts_with("----") || line.is_empty() {
+            continue;
+        }
+        if continued || line.contains(':') {
+            continued = line.ends_with('\\');
+            continue;
+        }
+        body.push_str(line);
+    }
+    let blob = B64.decode(&body).ok()?;
+    let len = u32::from_be_bytes(blob.get(0..4)?.try_into().ok()?) as usize;
+    let kind = std::str::from_utf8(blob.get(4..4 + len)?).ok()?;
+    if !kind.starts_with("ssh-") && !kind.starts_with("ecdsa-") {
+        return None;
+    }
+    let hosts: Vec<String> = names
+        .iter()
+        .map(|n| {
+            if port == 22 {
+                n.to_string()
+            } else {
+                format!("[{n}]:{port}")
+            }
         })
-        .unwrap_or_default();
-    files.sort();
-    files.pop().into_iter().collect()
-}
-
-fn read_ini(path: &Path, folder: Vec<String>, report: &mut Report) -> Result<(), String> {
-    let name = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("session");
-    // SecureCRT's folder settings and session template are not sessions.
-    if name == "__FolderData__" || is_template(name, &folder) {
-        return Ok(());
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Files are UTF-8, sometimes with a byte-order mark.
-    let text = String::from_utf8_lossy(&bytes);
-    parse_ini(name, text.trim_start_matches('\u{feff}'), folder, report);
-    Ok(())
-}
-
-fn scan_dir(dir: &Path, trail: &mut Vec<String>, report: &mut Report) -> Result<(), String> {
-    let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .flatten()
-        .map(|e| e.path())
         .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("folder");
-            // SecureCRT's Sessions folder (a Config folder was picked): its
-            // sessions are the top level, and its Default*.ini templates
-            // stay out.
-            if trail.is_empty() && name.eq_ignore_ascii_case("sessions") {
-                scan_dir(&path, &mut Vec::new(), report)?;
-                continue;
-            }
-            trail.push(clean_name(name));
-            scan_dir(&path, trail, report)?;
-            trail.pop();
-        } else if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("ini"))
-        {
-            // Of the button bar files, only the newest version.
-            let bar = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.to_ascii_lowercase().starts_with("buttonbar"));
-            if bar && !button_bar_files(dir).contains(&path) {
-                continue;
-            }
-            read_ini(&path, trail.clone(), report)?;
-        }
-    }
-    Ok(())
-}
-
-/// Reads whatever was picked: an XML export, `.ini` files or folders.
-pub fn parse_any(paths: &[PathBuf]) -> Result<Report, String> {
-    match paths {
-        [one]
-            if one
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("xml")) =>
-        {
-            let text =
-                std::fs::read_to_string(one).map_err(|e| format!("{}: {e}", one.display()))?;
-            parse_xml(&text)
-        }
-        _ => parse_paths(paths),
-    }
+    Some(format!("{} {kind} {body}", hosts.join(",")))
 }
 
 // ---------------------------------------------------------------- writing
@@ -847,6 +1192,8 @@ pub struct Written {
     pub kept: usize,
     pub keyword_sets: usize,
     pub buttons: usize,
+    /// Host keys added to `known_hosts`.
+    pub known_hosts: usize,
 }
 
 /// Writes the imported sessions under `<config>/sessions/<into>/…`, keeping
@@ -920,7 +1267,41 @@ pub fn write_with(
         .map(|g| new_buttons(config_dir, g))
         .sum();
     write_buttons(config_dir, &report.button_groups)?;
+    written.known_hosts = write_known_hosts(config_dir, &report.known_hosts)?;
     Ok(written)
+}
+
+/// Adds the host keys that `known_hosts` does not have yet (same hosts and
+/// key type); returns how many.
+fn write_known_hosts(config_dir: &Path, lines: &[String]) -> Result<usize, String> {
+    if lines.is_empty() {
+        return Ok(0);
+    }
+    let path = config_dir.join(crate::KNOWN_HOSTS_FILE);
+    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+    let head = |line: &str| -> String {
+        line.split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut known: HashSet<String> = text.lines().map(head).collect();
+    let mut added = 0;
+    for line in lines {
+        if known.insert(head(line)) {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(line);
+            text.push('\n');
+            added += 1;
+        }
+    }
+    if added > 0 {
+        std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(added)
 }
 
 /// Adds the imported button groups to `buttons.toml`: into the group of
@@ -960,33 +1341,68 @@ fn write_buttons(config_dir: &Path, groups: &[ButtonTab]) -> Result<(), String> 
 mod tests {
     use super::*;
 
+    /// A fictional export in the layout of a recent SecureCRT.
     const XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <VanDyke version="3.0">
+  <string name="Product Version">Version 9 (fictional)</string>
   <key name="Security"><string name="Passphrase">03:abc</string></key>
+  <key name="Global">
+    <array name="Color Schemes">
+      <string>Lab Green,010101,00FF0000,00FF0000,00FF0000,00FF0000,00FF0000,00FF0000,00FF0000,00FF0000,10203000,10203000,10203000,10203000,10203000,10203000,10203000,10203000,Standard</string>
+    </array>
+    <dword name="Auto Reconnect">1</dword>
+    <dword name="Copy On Select">1</dword>
+    <dword name="Paste On Middle Button">1</dword>
+    <dword name="Paste On Right Button">0</dword>
+    <dword name="ALT+N Switches To Nth Tab">1</dword>
+    <dword name="Prompt On Multi-Line Paste">0</dword>
+  </key>
+  <key name="SSH2">
+    <string name="Identity Filename V2">/home/lab/.ssh/id_lab</string>
+  </key>
+  <key name="Credentials">
+    <key name="LAB_ADMIN">
+      <string name="Username">labadmin</string>
+      <string name="Password V2">03:deadbeef</string>
+    </key>
+  </key>
   <key name="Sessions">
     <key name="Lab">
       <key name="Core">
         <key name="core-sw/01">
           <dword name="Is Session">1</dword>
           <string name="Protocol Name">SSH2</string>
-          <string name="Hostname">10.0.0.1</string>
+          <string name="Hostname">192.0.2.1</string>
           <dword name="[SSH2] Port">2222</dword>
           <string name="Username">admin</string>
           <string name="Password V2">03:deadbeef</string>
+          <dword name="Use Global Public Key">0</dword>
+          <string name="Identity Filename V2">C:\Users\lab\.ssh\id_rsa</string>
           <string name="Firewall Name">Session:Lab/bastion</string>
           <string name="Emulation">Xterm</string>
           <dword name="Enable Xterm-256color">1</dword>
           <dword name="Scrollback">1024000</dword>
           <dword name="Start Log Upon Connect">1</dword>
           <string name="Log Filename V2">${VDS_USER_DATA_PATH}\SSH Logs\%H_%D%M%Y-%h%m%s.log</string>
+          <string name="Custom Log Message Each Line">[%h:%m:%s.%t] </string>
           <dword name="Idle NO-OP Check">1</dword>
           <dword name="Idle NO-OP Timeout">60</dword>
           <dword name="Idle Check">1</dword>
-          <string name="Idle String">keep-alive</string>
+          <string name="Idle String"> </string>
           <dword name="Idle Timeout">300</dword>
           <dword name="Use Login Script">1</dword>
+          <array name="Login Script V4"><string>03:00</string></array>
           <dword name="Forward X11">1</dword>
-          <array name="Port Forward Table V3"><string>web|127.0.0.1|8080|10.0.0.5|80</string></array>
+          <array name="Port Forward Table V3"><string>1|web|8080|0||80||</string><string>1|db|15432|1|192.0.2.30|5432||</string></array>
+          <array name="Reverse Forward Table V3"><string>fictional</string></array>
+          <string name="Keyword Set">Alarms</string>
+          <string name="Color Scheme">Lab Green</string>
+          <binary name="Normal Font v2">f0 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 90 01 00 00 00 00 00 00 00 00 00 00 43 00 6f 00 6e 00 73 00 6f 00 6c 00 61 00 73 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 78 00 00 00</binary>
+          <dword name="Cursor Style">2</dword>
+          <dword name="Blinking Cursor">1</dword>
+          <dword name="Use Cursor Color">1</dword>
+          <dword name="Cursor Color">4259584</dword>
+          <dword name="Auto Reconnect">2</dword>
         </key>
       </key>
       <key name="bastion">
@@ -994,8 +1410,41 @@ mod tests {
         <string name="Protocol Name">SSH2</string>
         <string name="Hostname">bastion.example</string>
         <dword name="[SSH2] Port">22</dword>
+        <dword name="Use Global Public Key">1</dword>
+        <string name="Credential Title">LAB_ADMIN</string>
         <string name="Firewall Name">None</string>
+        <string name="Keyword Set">&lt;None&gt;</string>
+        <string name="Color Scheme">System Color Scheme</string>
+        <binary name="Normal Font v2">f3ffffff0000000000000000000000009001000000000000000000004c0075006300690064006100200043006f006e0073006f006c00650000000000000000000000000000000000000000000000000000000000000000000000000061000000</binary>
+        <dword name="Cursor Style">4</dword>
+        <dword name="Auto Reconnect">0</dword>
       </key>
+    </key>
+    <key name="rtr">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">Telnet</string>
+      <string name="Hostname">rtr.example</string>
+      <dword name="Port">2327</dword>
+      <array name="Description"><string>Core router</string><string>call the lab</string></array>
+    </key>
+    <key name="console">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">Serial</string>
+      <string name="Com Port">COM3</string>
+      <dword name="Baud Rate">115200</dword>
+      <dword name="Data Bits">7</dword>
+      <dword name="Parity">2</dword>
+      <dword name="Stop Bits">2</dword>
+      <dword name="CTS Flow">1</dword>
+    </key>
+    <key name="here">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">Local Shell</string>
+      <dword name="Map Backspace">1</dword>
+    </key>
+    <key name="blank">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">SSH2</string>
     </key>
     <key name="Default"><dword name="Is Session">1</dword></key>
     <key name="Default_RDP"><dword name="Is Session">1</dword></key>
@@ -1004,172 +1453,258 @@ mod tests {
       <string name="Protocol Name">RDP</string>
     </key>
   </key>
+  <key name="Keywords">
+    <key name="Alarms">
+      <array name="Keyword List V3">
+        <string>"down",000000ff,00000000,00000001</string>
+        <string>"up",0000ff00,00000000,00000001</string>
+        <string>"([0-9]{1,3})\.([0-9]{1,3})",00ff55ff,00000005,00000007</string>
+        <string>"permit",00ffff00,00000000,00000003</string>
+      </array>
+      <dword name="Match Case">0</dword>
+      <string name="List Name">Alarms</string>
+    </key>
+    <key name="Older">
+      <array name="Keyword List V2"><string>"error, fatal",0000ffff,00000000</string></array>
+      <dword name="Match Case">1</dword>
+    </key>
+  </key>
+  <key name="ButtonBarV5">
+    <array name="Lab">
+      <string>SEND,Fict-Pass-1\\n,Password,,,1,2,,</string>
+      <string>CREDENTIALS,LAB_ADMIN,Lab login,,password,1,1,,</string>
+      <string>MENU,MENU_TAB_CLONE,Clone,,,0,1,,</string>
+    </array>
+    <array name="Show">
+      <string>SEND,show running-config\\n,show run,,,0,1,,</string>
+      <string>SEND,teste\,virgula\\r\\p,eco\, dois,,,0,1,,</string>
+    </array>
+    <array name="Empty"/>
+  </key>
+  <key name="Files">
+    <key name="File 0">
+      <string name="Path">${VDS_CONFIG_PATH}\KnownHosts\lab.example.com[192.0.2.10]22.pub</string>
+      <binary name="Contents">2d2d2d2d20424547494e2053534832205055424c4943204b4559202d2d2d2d0d0a436f6d6d656e743a20226c6162206b6579220d0a4141414143334e7a6143316c5a4449314e544535414141414941414241674d454251594843416b4b0d0a4377774e4467385145524954464255574678675a47687363485234660d0a2d2d2d2d20454e442053534832205055424c4943204b4559202d2d2d2d0d0a</binary>
+    </key>
+    <key name="File 1">
+      <string name="Path">${VDS_CONFIG_PATH}\KnownHosts\lab.example.com[192.0.2.10]2222.pub</string>
+      <binary name="Contents">2d2d2d2d20424547494e2053534832205055424c4943204b4559202d2d2d2d0d0a436f6d6d656e743a20226c6162206b6579220d0a4141414143334e7a6143316c5a4449314e544535414141414941414241674d454251594843416b4b0d0a4377774e4467385145524954464255574678675a47687363485234660d0a2d2d2d2d20454e442053534832205055424c4943204b4559202d2d2d2d0d0a</binary>
+    </key>
+    <key name="File 2">
+      <string name="Path">${VDS_CONFIG_PATH}\KnownHosts\HostKeyDB.txt</string>
+      <binary name="Contents">322c6c61622e6578616d706c652e636f6d2c3139322e302e322e31303a32322c6c61622e6578616d706c652e636f6d5b3139322e302e322e31305d32322e7075620d0a</binary>
+    </key>
+    <key name="File 3">
+      <string name="Path">C:\Users\lab\.ssh\id_lab</string>
+      <binary name="Contents">2d2d2d2d2d</binary>
+    </key>
+  </key>
 </VanDyke>"#;
 
+    const KEY: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
+
+    fn session<'a>(r: &'a Report, name: &str) -> &'a SessionSettings {
+        &r.sessions
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no session {name}"))
+            .settings
+    }
+
     #[test]
-    fn reads_the_xml_export() {
+    fn reads_the_sessions() {
         let r = parse_xml(XML).unwrap();
-        assert_eq!(r.sessions.len(), 2);
-        let core = &r.sessions[0];
-        assert_eq!(core.folder, ["Lab", "Core"]);
-        assert_eq!(core.name, "core-sw-01", "slash replaced");
-        let s = &core.settings;
+        let names: Vec<&str> = r.sessions.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["core-sw-01", "bastion", "rtr", "console", "here", "blank"]
+        );
+        assert_eq!(r.sessions[0].folder, ["Lab", "Core"]);
+        let s = session(&r, "core-sw-01");
         assert_eq!(s.protocol, None, "ssh is the default");
-        assert_eq!(s.host.as_deref(), Some("10.0.0.1"));
+        assert_eq!(s.host.as_deref(), Some("192.0.2.1"));
         assert_eq!(s.port, Some(2222));
         assert_eq!(s.username.as_deref(), Some("admin"));
+        assert_eq!(s.identity_file, None, "a path of the other machine");
         assert_eq!(s.jump_host.as_deref(), Some("bastion"));
         assert_eq!(s.terminal.term_type, None, "xterm-256color is the default");
         assert_eq!(s.terminal.scrollback, Some(MAX_SCROLLBACK));
         assert_eq!(s.keepalive, Some(60));
-        assert_eq!(s.anti_idle.as_deref(), Some("k"));
+        assert_eq!(s.anti_idle.as_deref(), Some(" "), "the space is kept");
         assert_eq!(s.anti_idle_interval, Some(300));
         assert_eq!(s.x11_forwarding, Some(true));
+        let forwards = s.forwards.as_deref().unwrap();
+        assert_eq!(forwards.len(), 2);
+        assert_eq!(forwards[0].kind, ForwardKind::Local);
+        assert_eq!(
+            (forwards[0].listen.as_str(), forwards[0].target.as_str()),
+            ("8080", "localhost:80"),
+            "the server itself"
+        );
+        assert_eq!(
+            (forwards[1].listen.as_str(), forwards[1].target.as_str()),
+            ("15432", "192.0.2.30:5432")
+        );
+        assert_eq!(local_forward("1|x|notaport|0||80||"), None);
+        assert_eq!(local_forward("2|x|80|0||80||"), None);
+        assert_eq!(s.keywords.as_deref(), Some("Alarms"));
+        assert_eq!(s.auto_reconnect, Some(true), "2 is the global option");
         assert_eq!(s.log.enabled, Some(true));
         assert_eq!(s.log.path.as_deref(), Some("%H_%D%M%Y-%h%m%s.log"));
-        assert_eq!(
-            r.sessions[1].settings.port, None,
-            "port 22 left to the default"
-        );
-        assert_eq!(r.skipped.len(), 1);
-        assert!(r.skipped[0].1.contains("RDP"));
-        let notes = r.notes.join("\n");
-        assert!(notes.contains("1 saved password"), "{notes}");
-        assert!(notes.contains("port forwards"), "{notes}");
-        assert!(notes.contains("capped"), "{notes}");
-        assert!(
-            notes.contains("logon script") && notes.contains("core-sw/01"),
-            "{notes}"
-        );
-        assert!(r.skipped.iter().all(|(n, _)| !n.starts_with("Default")));
-        assert!(parse_xml("<other/>").is_err());
-    }
+        assert_eq!(s.log.timestamp, Some(true));
+        assert_eq!(s.log.timestamp_format.as_deref(), Some("[%H:%M:%S.%3f]"));
 
-    const INI: &str = "S:\"Username\"=root\r\n\
-S:\"Password V2\"=03:00ff\r\n\
-B:\"Normal Font v2\"=00000060\r\n\
- f0 ff ff ff 00 00 00 00\r\n\
-D:\"Is Session\"=00000001\r\n\
-S:\"Protocol Name\"=SSH2\r\n\
-S:\"Hostname\"=192.168.0.10\r\n\
-D:\"[SSH2] Port\"=00000016\r\n\
-D:\"Use Global Public Key\"=00000000\r\n\
-S:\"Identity Filename V2\"=/Users/me/.ssh/lab\r\n\
-S:\"Emulation\"=VT100\r\n\
-D:\"Scrollback\"=00000200\r\n\
-Z:\"SCP Shell Prompts\"=00000001\r\n\
- \"? \",0,\"\\n\"\r\n\
-Z:\"Port Forward Table V3\"=00000000\r\n";
+        let b = session(&r, "bastion");
+        assert_eq!(b.port, None, "port 22 left to the default");
+        assert_eq!(b.identity_file.as_deref(), Some("/home/lab/.ssh/id_lab"));
+        assert_eq!(b.credential, None, "no vault entry is made");
+        assert_eq!(b.username.as_deref(), Some("labadmin"), "the credential's");
+        assert_eq!(b.keywords, None, "<None> is no list");
+        assert_eq!(b.auto_reconnect, None);
 
-    #[test]
-    fn reads_ini_sessions() {
-        let mut r = Report::default();
-        parse_ini("VM", INI, vec!["Home".into()], &mut r);
-        let s = &r.sessions[0].settings;
-        assert_eq!(s.host.as_deref(), Some("192.168.0.10"));
-        assert_eq!(s.port, None);
-        assert_eq!(s.username.as_deref(), Some("root"));
-        assert_eq!(s.identity_file.as_deref(), Some("/Users/me/.ssh/lab"));
-        assert_eq!(s.terminal.term_type.as_deref(), Some("vt100"));
-        assert_eq!(s.terminal.scrollback, Some(512));
-        let r = r.finish();
-        assert!(r.notes[0].contains("password"));
-        assert_eq!(r.tunnels, 0, "an empty table is no tunnel");
-
-        let telnet = "D:\"Is Session\"=00000001\nS:\"Protocol Name\"=Telnet\n\
-                      S:\"Hostname\"=rtr\nD:\"Port\"=00000917\n\
-                      Z:\"Description\"=00000002\n Core router\n call NOC\n";
-        let serial = "D:\"Is Session\"=00000001\nS:\"Protocol Name\"=Serial\n\
-                      S:\"Com Port\"=COM3\nD:\"Baud Rate\"=0001c200\nD:\"Data Bits\"=00000007\n\
-                      D:\"Parity\"=00000002\nD:\"Stop Bits\"=00000002\nD:\"CTS Flow\"=00000001\n";
-        let folder = "D:\"Is Session\"=00000000\n";
-        let mut r = Report::default();
-        parse_ini("rtr", telnet, vec![], &mut r);
-        parse_ini("console", serial, vec![], &mut r);
-        parse_ini("__FolderData__", folder, vec![], &mut r);
-        assert_eq!(r.sessions.len(), 2);
-        let t = &r.sessions[0].settings;
+        let t = session(&r, "rtr");
         assert_eq!((t.protocol, t.port), (Some(Protocol::Telnet), Some(2327)));
-        assert_eq!(t.description.as_deref(), Some("Core router\ncall NOC"));
-        let c = &r.sessions[1].settings;
+        assert_eq!(t.description.as_deref(), Some("Core router\ncall the lab"));
+        let c = session(&r, "console");
         assert_eq!(c.serial_port.as_deref(), Some("COM3"));
         assert_eq!(c.baud_rate, Some(115_200));
         assert_eq!(c.data_bits, Some(7));
         assert_eq!(c.parity, Some(Parity::Even));
         assert_eq!(c.stop_bits, Some(2));
         assert_eq!(c.flow_control, Some(FlowControl::Hardware));
+        let l = session(&r, "here");
+        assert_eq!(l.protocol, Some(Protocol::Local));
+        assert_eq!(l.terminal.backspace, Some(Backspace::Delete));
 
-        // No host: imported, and the report says it needs one.
-        parse_ini("blank", "D:\"Is Session\"=00000001\n", vec![], &mut r);
-        assert_eq!(r.sessions.len(), 3);
-        let r = r.finish();
+        assert_eq!(r.skipped.len(), 2, "{:?}", r.skipped);
+        assert!(
+            r.skipped
+                .iter()
+                .any(|(n, why)| n == "Remote desktop" && why.contains("RDP"))
+        );
+        assert!(r.skipped.iter().all(|(n, _)| !n.starts_with("Default")));
+        let notes = r.notes.join("\n");
+        assert!(notes.contains("1 saved password"), "{notes}");
+        assert!(notes.contains("port forwards"), "{notes}");
+        assert!(notes.contains("capped"), "{notes}");
+        assert!(
+            notes.contains("logon actions") && notes.contains("core-sw/01"),
+            "{notes}"
+        );
+        assert!(
+            notes.contains("no host") && notes.contains("blank"),
+            "{notes}"
+        );
+        assert!(notes.contains("1 session(s) use a key file"), "{notes}");
+        assert!(notes.contains("carries 1 key file"), "{notes}");
+        assert!(
+            !notes.contains("Alarms"),
+            "the list is in the export: {notes}"
+        );
+        assert!(parse_xml("<other/>").is_err());
+    }
+
+    #[test]
+    fn reads_font_colours_and_cursor() {
+        let r = parse_xml(XML).unwrap();
+        let t = &session(&r, "core-sw-01").terminal;
+        assert_eq!(t.font.as_deref(), Some("Consolas"));
+        assert_eq!(t.font_size, Some(12));
+        assert_eq!(t.foreground.as_deref(), Some("#00ff00"));
+        assert_eq!(t.background.as_deref(), Some("#102030"));
+        assert_eq!(t.cursor, Some(CursorShape::Underline));
+        assert_eq!(t.cursor_blink, Some(true));
+        assert_eq!(
+            t.cursor_color.as_deref(),
+            Some("#00ff40"),
+            "COLORREF is BGR"
+        );
+        let t = &session(&r, "bastion").terminal;
+        assert_eq!(t.font, None, "the default font is no choice");
+        assert_eq!(t.foreground, None, "the system scheme is no choice");
+        assert_eq!(t.cursor, Some(CursorShape::Bar), "wide bar");
+        assert_eq!(t.cursor_blink, None);
+        assert_eq!(logfont(&[0; 10]), None);
+    }
+
+    #[test]
+    fn a_credential_gives_its_user_name() {
+        let r = parse_xml(XML).unwrap();
+        // The session's own user name stays.
+        let xml = XML.replace(
+            "<string name=\"Credential Title\">LAB_ADMIN</string>",
+            "<string name=\"Credential Title\">LAB_ADMIN</string><string name=\"Username\">own</string>",
+        );
+        let own = parse_xml(&xml).unwrap();
+        assert_eq!(session(&own, "bastion").username.as_deref(), Some("own"));
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("no host") && n.contains("blank")),
-            "{:?}",
-            r.notes
+                .any(|n| n.contains("1 session(s) log in with a saved credential"))
         );
     }
 
     #[test]
+    fn reads_the_global_options() {
+        let r = parse_xml(XML).unwrap();
+        let p = &r.preferences;
+        assert_eq!(p.copy_on_select, Some(true));
+        assert_eq!(p.paste, Some(Some(PasteButton::Middle)));
+        assert_eq!(p.number_keys, Some(true));
+        assert_eq!(p.check_paste, Some(false));
+        assert_eq!(p.hide_pointer, None, "not in the export");
+        let mut prefs = Preferences::default();
+        p.apply(&mut prefs);
+        assert!(prefs.mouse.copy_on_select && prefs.mouse.paste && prefs.tabs.number_keys);
+        assert_eq!(prefs.mouse.paste_button, PasteButton::Middle);
+        assert_eq!(prefs.mouse.paste_check_breaks, 0);
+        assert!(p.lines().iter().any(|l| l == "Copy on select: on"));
+        assert!(ImportedPreferences::default().is_empty());
+    }
+
+    #[test]
     fn reads_button_bars() {
-        // Fictional bars in the layout of SecureCRT's ButtonBarV5.ini.
-        let ini = "D:\"Sort Alphabetically\"=00000001\r\n\
-Z:\"Lab\"=00000003\r\n \
-SEND,Fict-Pass-1\\\\n,Password,,,1,2,,\r\n \
-CREDENTIALS,LAB_ADMIN,Lab login,,password,1,1,,\r\n \
-MENU,MENU_TAB_CLONE,Clone,,,0,1,,\r\n\
-Z:\"Cisco\"=00000002\r\n \
-SEND,show running-config\\\\n,show run,,,0,1,,\r\n \
-SEND,teste\\,virgula\\\\r\\\\p,eco\\, dois,,,0,1,,\r\n";
-        let mut r = Report::default();
-        parse_ini("ButtonBarV5", ini, Vec::new(), &mut r);
+        let r = parse_xml(XML).unwrap();
         let names: Vec<&str> = r.button_groups.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["Lab", "Cisco"]);
+        assert_eq!(names, ["Lab", "Show"], "the empty bar is left out");
         let lab = &r.button_groups[0].buttons;
         assert_eq!(lab.len(), 2, "the menu function is left out");
         assert_eq!(lab[0].send, "Fict-Pass-1\\n");
         assert_eq!(lab[0].only_when, PASSWORD_PROMPT, "labelled as a password");
         assert_eq!(lab[1].send, "{vault:LAB_ADMIN}\\r");
         assert_eq!(lab[1].only_when, PASSWORD_PROMPT);
-        let cisco = &r.button_groups[1].buttons;
-        assert_eq!(cisco[0].send, "show running-config\\n");
-        assert_eq!(cisco[0].only_when, "");
-        assert_eq!(cisco[1].send, "teste,virgula\\r\\p", "`\\,` is a comma");
-        assert_eq!(cisco[1].label, "eco, dois");
+        let show = &r.button_groups[1].buttons;
+        assert_eq!(show[0].send, "show running-config\\n");
+        assert_eq!(show[0].only_when, "");
+        assert_eq!(show[1].send, "teste,virgula\\r\\p", "`\\,` is a comma");
+        assert_eq!(show[1].label, "eco, dois");
         assert!(
             r.skipped
                 .iter()
                 .any(|(n, why)| n == "button Lab/Clone" && why.contains("MENU"))
         );
-        let r = r.finish();
         assert!(r.notes.iter().any(|n| n.contains("LAB_ADMIN")));
         assert!(r.notes.iter().any(|n| n.contains("Lab/Password")));
 
         // Written into buttons.toml, once.
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "SecureCRT", &r).unwrap();
-        write(dir.path(), "SecureCRT", &r).unwrap();
+        write(dir.path(), "Imported", &r).unwrap();
+        write(dir.path(), "Imported", &r).unwrap();
         let bar = crate::buttons::read_buttons(dir.path()).unwrap();
-        let cisco = bar.tabs.iter().find(|t| t.name == "Cisco").unwrap();
-        assert_eq!(cisco.buttons.len(), 2);
+        let show = bar.tabs.iter().find(|t| t.name == "Show").unwrap();
+        assert_eq!(show.buttons.len(), 2);
     }
 
     #[test]
     fn reads_keyword_lists() {
-        let ini = "D:\"Match Case\"=00000000\r\nS:\"List Name\"=CORES\r\n\
-Z:\"Keyword List V3\"=00000004\r\n \"no-\",00ffffff,00000000,00000001\r\n \
-\"up\",0000ff00,00000000,00000001\r\n \
-\"([0-9]{1,3})\\.([0-9]{1,3})\",00ff55ff,00000005,00000007\r\n \
-\"permit\",00ffff00,00000000,00000003\r\n";
-        let (name, set) = parse_keyword_ini("file", ini).unwrap();
-        assert_eq!(name, "CORES");
+        let r = parse_xml(XML).unwrap();
+        let (name, set) = &r.keyword_sets[0];
+        assert_eq!(name, "Alarms");
         assert!(!set.match_case);
         assert_eq!(set.rules.len(), 4);
         assert_eq!(set.rules[3].text, "permit", "a plain word stays a word");
-        assert_eq!(set.rules[0].text, "no-");
-        assert_eq!(set.rules[0].color.as_deref(), Some("#ffffff"));
+        assert_eq!(set.rules[0].text, "down");
+        assert_eq!(set.rules[0].color.as_deref(), Some("#ff0000"));
         assert_eq!(
             set.rules[1].color.as_deref(),
             Some("#00ff00"),
@@ -1180,30 +1715,74 @@ Z:\"Keyword List V3\"=00000004\r\n \"no-\",00ffffff,00000000,00000001\r\n \
             "commas kept"
         );
         assert_eq!(set.rules[2].color.as_deref(), Some("#ff55ff"));
-        // Through the normal import, written next to the sessions.
+        // The older format: no flags, named by its key.
+        let (name, set) = &r.keyword_sets[1];
+        assert_eq!(name, "Older");
+        assert!(set.match_case);
+        assert_eq!(set.rules[0].text, "error, fatal");
+        assert_eq!(set.rules[0].color.as_deref(), Some("#ffff00"));
+
         let dir = tempfile::tempdir().unwrap();
-        let mut r = Report::default();
-        parse_ini("CORES", ini, vec![], &mut r);
-        assert!(r.sessions.is_empty());
-        write(dir.path(), "SecureCRT", &r).unwrap();
-        assert_eq!(crate::keyword_sets(dir.path()), ["CORES"]);
-        assert_eq!(crate::read_keyword_set(dir.path(), "CORES").unwrap(), set);
+        write(dir.path(), "Imported", &r).unwrap();
+        assert_eq!(crate::keyword_sets(dir.path()), ["Alarms", "Older"]);
+        assert_eq!(
+            &crate::read_keyword_set(dir.path(), "Alarms").unwrap(),
+            &r.keyword_sets[0].1
+        );
+    }
+
+    #[test]
+    fn lists_used_keyword_lists_the_export_lacks() {
+        let xml = XML.replace(
+            "<string name=\"List Name\">Alarms</string>",
+            "<string name=\"List Name\">Other</string>",
+        );
+        let r = parse_xml(&xml).unwrap();
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("keyword lists") && n.contains("Alarms"))
+        );
+    }
+
+    #[test]
+    fn reads_and_writes_known_hosts() {
+        let r = parse_xml(XML).unwrap();
+        assert_eq!(
+            r.known_hosts,
+            [
+                format!("lab.example.com,192.0.2.10 ssh-ed25519 {KEY}"),
+                format!("[lab.example.com]:2222,[192.0.2.10]:2222 ssh-ed25519 {KEY}"),
+            ]
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(crate::KNOWN_HOSTS_FILE);
+        std::fs::write(
+            &path,
+            format!("lab.example.com,192.0.2.10 ssh-ed25519 {KEY}"),
+        )
+        .unwrap();
+        let w = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
+        assert_eq!(w.known_hosts, 1, "the one there is not doubled");
+        let again = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
+        assert_eq!(again.known_hosts, 0);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        assert_eq!(known_host_line("HostKeyDB.txt", ""), None);
     }
 
     #[test]
     fn writes_into_a_folder_and_renames_clashes() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = parse_xml(XML).unwrap();
-        assert_eq!(write(dir.path(), "SecureCRT", &r).unwrap(), 2);
+        assert_eq!(write(dir.path(), "Imported", &r).unwrap(), 6);
         // A second import does not overwrite, and jump hosts follow renames.
         r.sessions.reverse();
-        write(dir.path(), "SecureCRT", &r).unwrap();
+        write(dir.path(), "Imported", &r).unwrap();
         let tree = crate::SessionTree::load(dir.path());
-        assert!(tree.errors.is_empty(), "{:?}", tree.errors);
         let all = tree.root.all_sessions();
-        assert_eq!(all.len(), 4);
         let copy = all.iter().find(|s| s.name == "core-sw-01 (2)").unwrap();
-        assert_eq!(copy.folder, ["SecureCRT", "Lab", "Core"]);
+        assert_eq!(copy.folder, ["Imported", "Lab", "Core"]);
         assert_eq!(copy.jump_host.as_deref(), Some("bastion (2)"));
     }
 
@@ -1211,50 +1790,31 @@ Z:\"Keyword List V3\"=00000004\r\n \"no-\",00ffffff,00000000,00000001\r\n \
     fn importing_again_skips_or_replaces_what_is_there() {
         let dir = tempfile::tempdir().unwrap();
         let r = parse_xml(XML).unwrap();
-        let first = write_with(dir.path(), "SecureCRT", &r, Existing::Skip).unwrap();
-        assert_eq!((first.sessions, first.kept), (2, 0));
+        let first = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
+        assert_eq!((first.sessions, first.kept), (6, 0));
         assert!(
             r.sessions
                 .iter()
-                .all(|s| session_exists(dir.path(), "SecureCRT", s))
+                .all(|s| session_exists(dir.path(), "Imported", s))
         );
-        let again = write_with(dir.path(), "SecureCRT", &r, Existing::Skip).unwrap();
-        assert_eq!((again.sessions, again.kept), (0, 2), "nothing doubled");
-        let replaced = write_with(dir.path(), "SecureCRT", &r, Existing::Replace).unwrap();
-        assert_eq!(replaced.sessions, 2);
+        let again = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
+        assert_eq!((again.sessions, again.kept), (0, 6), "nothing doubled");
+        let replaced = write_with(dir.path(), "Imported", &r, Existing::Replace).unwrap();
+        assert_eq!(replaced.sessions, 6);
         let tree = crate::SessionTree::load(dir.path());
-        assert_eq!(tree.root.all_sessions().len(), 2);
+        assert_eq!(
+            tree.root.all_sessions().len(),
+            5,
+            "the one without a host is not listed"
+        );
     }
 
     #[test]
-    fn a_config_folder_is_read_as_its_sessions() {
+    fn a_file_with_a_byte_order_mark_is_read() {
         let dir = tempfile::tempdir().unwrap();
-        let sessions = dir.path().join("Config/Sessions");
-        std::fs::create_dir_all(sessions.join("Home")).unwrap();
-        for template in ["Default.ini", "Default_RDP.ini", "Default_LocalShell.ini"] {
-            std::fs::write(sessions.join(template), INI).unwrap();
-        }
-        std::fs::write(sessions.join("Home/VM.ini"), INI).unwrap();
-        let r = parse_any(&[dir.path().join("Config")]).unwrap();
-        assert_eq!(r.sessions.len(), 1, "the templates stay out");
-        assert_eq!(r.sessions[0].folder, ["Home"]);
-    }
-
-    #[test]
-    fn scans_a_sessions_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let sessions = dir.path().join("Sessions");
-        std::fs::create_dir_all(sessions.join("Home")).unwrap();
-        std::fs::write(sessions.join("Default.ini"), INI).unwrap();
-        std::fs::write(
-            sessions.join("__FolderData__.ini"),
-            "S:\"Folder List\"=Home\n",
-        )
-        .unwrap();
-        std::fs::write(sessions.join("Home/VM.ini"), format!("\u{feff}{INI}")).unwrap();
-        let r = parse_any(&[sessions]).unwrap();
-        assert_eq!(r.sessions.len(), 1, "Default.ini is a template");
-        assert_eq!(r.sessions[0].folder, ["Home"]);
-        assert_eq!(r.sessions[0].name, "VM");
+        let path = dir.path().join("export.xml");
+        std::fs::write(&path, format!("\u{feff}{XML}")).unwrap();
+        assert_eq!(parse_file(&path).unwrap().sessions.len(), 6);
+        assert!(parse_file(&dir.path().join("none.xml")).is_err());
     }
 }

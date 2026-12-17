@@ -63,12 +63,11 @@ enum Command {
         #[arg(long, default_value_t = 24)]
         rows: usize,
     },
-    /// Imports SecureCRT sessions: an XML export, session .ini files, or a
-    /// Sessions folder. Passwords are not imported.
+    /// Imports SecureCRT's XML export (File › Export Settings): sessions,
+    /// keyword lists, button bars and host keys. Passwords are not imported.
     ImportSecurecrt {
-        /// XML export, .ini files or folders.
-        #[arg(required = true)]
-        paths: Vec<PathBuf>,
+        /// The XML export.
+        file: PathBuf,
         /// Folder of the session tree to import into ("" for the top level).
         #[arg(long, default_value = "SecureCRT")]
         into: String,
@@ -141,10 +140,10 @@ fn real_main() -> Result<()> {
         }
         Command::Render { file, cols, rows } => render(file, cols, rows),
         Command::ImportSecurecrt {
-            paths,
+            file,
             into,
             dry_run,
-        } => import_securecrt(cli.config, &paths, &into, dry_run),
+        } => import_securecrt(cli.config, &file, &into, dry_run),
         Command::Run {
             session,
             commands,
@@ -327,12 +326,12 @@ fn find_session(
 
 fn import_securecrt(
     config: Option<PathBuf>,
-    paths: &[PathBuf],
+    file: &std::path::Path,
     into: &str,
     dry_run: bool,
 ) -> Result<()> {
     use przmterm_session::securecrt;
-    let report = securecrt::parse_any(paths).map_err(anyhow::Error::msg)?;
+    let report = securecrt::parse_file(file).map_err(anyhow::Error::msg)?;
     for s in &report.sessions {
         let folder = std::iter::once(into)
             .filter(|f| !f.is_empty())
@@ -362,6 +361,9 @@ fn import_securecrt(
             group.name,
             group.buttons.len()
         );
+    }
+    if !report.known_hosts.is_empty() {
+        println!("{} host key(s)", report.known_hosts.len());
     }
     for (name, why) in &report.skipped {
         println!("skipped {name}: {why}");

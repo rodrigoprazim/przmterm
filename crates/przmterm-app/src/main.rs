@@ -16,6 +16,7 @@ mod fonts;
 mod grid;
 mod highlights;
 mod icons;
+mod importstart;
 mod importwizard;
 mod input;
 mod keymap;
@@ -1427,6 +1428,10 @@ struct PrzmApp {
     import_result: Option<Vec<String>>,
     /// What a SecureCRT import found, to choose from.
     import_wizard: Option<importwizard::ImportWizard>,
+    /// The Import window: where from, and which file.
+    import_start: Option<importstart::ImportStart>,
+    /// The Import window as it was left, for Back in the step after it.
+    import_back: Option<importstart::ImportStart>,
     /// The password vault and its windows.
     vault: vault::VaultUi,
     /// What to do once the vault is unlocked (opening a session that uses it).
@@ -1676,6 +1681,8 @@ impl PrzmApp {
             status: None,
             import_result: None,
             import_wizard: None,
+            import_start: None,
+            import_back: None,
             vault: vault::VaultUi::new(),
             after_unlock: None,
             master_for: None,
@@ -1737,23 +1744,10 @@ impl PrzmApp {
         }
     }
 
-    /// Asks for SecureCRT files (an XML export, session or keyword .ini
-    /// files), or with `folder` for a Sessions folder, and imports them.
-    fn pick_securecrt(&mut self, folder: bool) {
-        let picked = if folder {
-            rfd::FileDialog::new()
-                .set_title("SecureCRT Sessions folder")
-                .pick_folder()
-                .map(|dir| vec![dir])
-        } else {
-            rfd::FileDialog::new()
-                .set_title("SecureCRT export (.xml), session, keyword or button bar files (.ini)")
-                .add_filter("SecureCRT", &["xml", "ini"])
-                .pick_files()
-        };
-        if let Some(paths) = picked {
-            self.import_securecrt(&paths);
-        }
+    /// Opens the Import window with `source` chosen.
+    fn open_import(&mut self, source: importstart::Source) {
+        self.import_back = None;
+        self.import_start = Some(importstart::ImportStart::new(source));
     }
 
     /// Does what was chosen in the settings problems window.
@@ -2578,7 +2572,6 @@ impl PrzmApp {
             "act-new-session"
             | "act-new-folder"
             | "act-import"
-            | "act-import-folder"
             | "act-restore"
             | "act-backup"
             | "act-show-settings-folder"
@@ -2624,15 +2617,11 @@ impl PrzmApp {
                 None
             }
             "act-import" => {
-                self.pick_securecrt(false);
-                None
-            }
-            "act-import-folder" => {
-                self.pick_securecrt(true);
+                self.open_import(importstart::Source::SecureCrt);
                 None
             }
             "act-restore" => {
-                self.open_bundle();
+                self.open_import(importstart::Source::PrzmTerm);
                 None
             }
             "act-backup" => {
@@ -2921,7 +2910,7 @@ impl PrzmApp {
             }
             if self.config_dir.is_some() {
                 let plus = icons::button(ui, icons::Icon::Plus, false)
-                    .on_hover_text("New session or folder, or import from SecureCRT");
+                    .on_hover_text("New session or folder, or import");
                 egui::Popup::menu(&plus).show(|ui| {
                     crate::theme::compact_menu(ui);
                     if ui.button("New session").clicked() {
@@ -2934,26 +2923,22 @@ impl PrzmApp {
                     }
                     ui.separator();
                     if ui
-                        .button("Import from SecureCRT")
-                        .on_hover_text(
-                            "An XML export, session .ini files, keyword lists or the \
-                             button bars (ButtonBarV5.ini, in SecureCRT's Config folder)",
-                        )
+                        .button("Restore or Import…")
+                        .on_hover_text("A backup or sessions exported from PrzmTerm")
                         .clicked()
                     {
                         ui.close();
-                        self.pick_securecrt(false);
+                        self.open_import(importstart::Source::PrzmTerm);
                     }
                     if ui
-                        .button("Import a SecureCRT Sessions folder")
+                        .button("Import from Another Terminal…")
                         .on_hover_text(
-                            "SecureCRT's Config/Sessions folder, with its sub-folders, \
-                             and the button bars next to it",
+                            "Another terminal's export: sessions, keyword lists, buttons",
                         )
                         .clicked()
                     {
                         ui.close();
-                        self.pick_securecrt(true);
+                        self.open_import(importstart::Source::SecureCrt);
                     }
                 });
             }
@@ -4876,6 +4861,7 @@ impl PrzmApp {
             || self.confirm_delete.is_some()
             || self.import_result.is_some()
             || self.import_wizard.is_some()
+            || self.import_start.is_some()
             || self.buttons.modal()
             || self.confirm_broadcast
             || self.confirm_quit
@@ -4999,7 +4985,7 @@ impl PrzmApp {
                 }
                 Request::Diagnostics => self.diagnostics_window = true,
                 Request::BackUp => self.back_up(),
-                Request::Restore => self.open_bundle(),
+                Request::Restore => self.open_import(importstart::Source::PrzmTerm),
             }
         }
         match result {
@@ -6403,18 +6389,6 @@ impl PrzmApp {
         );
     }
 
-    /// Picks a backup or export and asks what to do with it.
-    fn open_bundle(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("PrzmTerm backup or export")
-            .add_filter("PrzmTerm", &[przmterm_session::bundle::EXTENSION])
-            .pick_file()
-        else {
-            return;
-        };
-        self.open_bundle_file(&path);
-    }
-
     /// Shows the backup or export at `path` in *Restore backup* or *Import
     /// sessions*; nothing changes until the user says so there.
     fn open_bundle_file(&mut self, path: &std::path::Path) {
@@ -6437,32 +6411,59 @@ impl PrzmApp {
         }
     }
 
-    /// Reads what was picked in SecureCRT's files and opens the import
-    /// wizard on it.
-    fn import_securecrt(&mut self, paths: &[PathBuf]) {
+    /// *Next* in the Import window: reads the file and opens the step for
+    /// its source; a file that cannot be read keeps the window open, saying
+    /// why.
+    fn import_next(&mut self, source: importstart::Source, path: &std::path::Path) {
         let Some(dir) = self.config_dir.clone() else {
             return;
         };
-        match przmterm_session::securecrt::parse_any(paths) {
-            Ok(report)
-                if report.sessions.is_empty()
-                    && report.keyword_sets.is_empty()
-                    && report.button_groups.is_empty() =>
-            {
-                let mut lines = vec!["Nothing to import was found there.".to_string()];
-                lines.extend(
-                    report
-                        .skipped
-                        .iter()
-                        .map(|(name, why)| format!("Skipped {name}: {why}.")),
-                );
-                self.import_result = Some(lines);
-            }
-            Ok(report) => {
-                self.import_wizard =
-                    Some(importwizard::ImportWizard::new(report, &dir, IMPORT_FOLDER));
-            }
-            Err(e) => self.import_result = Some(vec![format!("Import failed: {e}")]),
+        let Some(mut start) = self.import_start.take() else {
+            return;
+        };
+        let error = match source {
+            importstart::Source::PrzmTerm => match przmterm_session::bundle::read_bundle(path) {
+                Ok(_) => {
+                    self.open_bundle_file(path);
+                    None
+                }
+                Err(e) => Some(format!("Cannot open the file: {e}")),
+            },
+            importstart::Source::SecureCrt => match przmterm_session::securecrt::parse_file(path) {
+                Ok(report)
+                    if report.sessions.is_empty()
+                        && report.keyword_sets.is_empty()
+                        && report.button_groups.is_empty()
+                        && report.known_hosts.is_empty() =>
+                {
+                    Some("Nothing to import was found in this file.".to_string())
+                }
+                Ok(report) => {
+                    self.import_wizard =
+                        Some(importwizard::ImportWizard::new(report, &dir, IMPORT_FOLDER));
+                    None
+                }
+                Err(e) => Some(format!("Cannot import the file: {e}")),
+            },
+        };
+        tracing::info!(
+            "import from {}: {}",
+            source.label(),
+            error.as_deref().unwrap_or("read")
+        );
+        start.error = error;
+        if start.error.is_some() {
+            self.import_start = Some(start);
+        } else {
+            self.import_back = Some(start);
+        }
+    }
+
+    /// Back from the step after the Import window: the window again, as
+    /// it was left.
+    fn import_go_back(&mut self) {
+        if let Some(start) = self.import_back.take() {
+            self.import_start = Some(start);
         }
     }
 
@@ -6495,7 +6496,7 @@ impl PrzmApp {
             }
             if w.keyword_sets > 0 {
                 lines.push(format!(
-                    "Imported {} keyword set(s). Sessions that used them in SecureCRT \
+                    "Imported {} keyword set(s). Sessions that use them \
                      highlight with them here too.",
                     w.keyword_sets
                 ));
@@ -6512,6 +6513,12 @@ impl PrzmApp {
                     groups.join(", ")
                 ));
             }
+            if w.known_hosts > 0 {
+                lines.push(format!(
+                    "Added {} host key(s): those servers connect without asking.",
+                    w.known_hosts
+                ));
+            }
             if lines.is_empty() {
                 lines.push("Nothing new: everything chosen was already here.".into());
             }
@@ -6524,7 +6531,15 @@ impl PrzmApp {
             lines.extend(report.notes.iter().cloned());
             lines
         });
-        let lines = result.unwrap_or_else(|e| vec![format!("Import failed: {e}")]);
+        let mut lines = result.unwrap_or_else(|e| vec![format!("Import failed: {e}")]);
+        if !report.preferences.is_empty() {
+            report.preferences.apply(&mut self.prefs);
+            self.save_prefs();
+            lines.push(format!(
+                "Options set: {}.",
+                report.preferences.lines().join("; ")
+            ));
+        }
         for line in &lines {
             tracing::info!("import: {line}");
         }
@@ -6698,6 +6713,8 @@ impl PrzmApp {
             use przmterm_session::bundle::Kind;
             let summary = bundle.summary();
             let mut answer = None; // Some(true) go, Some(false) cancel
+            let mut back = false;
+            let can_go_back = self.import_back.is_some();
             egui::Window::new(match bundle.kind {
                 Kind::Backup => "Restore backup",
                 Kind::Export => "Import sessions",
@@ -6775,10 +6792,17 @@ impl PrzmApp {
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() || escape {
                             answer = Some(false);
                         }
+                        if can_go_back && crate::widgets::secondary_button(ui, "Back").clicked() {
+                            back = true;
+                        }
                     });
                 });
             });
-            if let Some(go) = answer {
+            if back {
+                self.bundle_dialog = None;
+                self.import_go_back();
+            } else if let Some(go) = answer {
+                self.import_back = None;
                 let (bundle, folder, parts) = self.bundle_dialog.take().expect("dialog open");
                 if go && let Some(dir) = self.config_dir.clone() {
                     let chosen: Vec<przmterm_session::bundle::Part> =
@@ -7282,17 +7306,32 @@ impl PrzmApp {
         if let Some(wizard) = &mut self.import_wizard {
             match wizard.show(ctx) {
                 importwizard::WizardResult::Open => {}
-                importwizard::WizardResult::Cancel => self.import_wizard = None,
+                importwizard::WizardResult::Cancel => {
+                    self.import_wizard = None;
+                    self.import_back = None;
+                }
+                importwizard::WizardResult::Back => {
+                    self.import_wizard = None;
+                    self.import_go_back();
+                }
                 importwizard::WizardResult::Import(report, into, existing) => {
                     self.import_wizard = None;
+                    self.import_back = None;
                     self.finish_import(&report, &into, existing);
                 }
+            }
+        }
+        if let Some(start) = &mut self.import_start {
+            match start.show(ctx) {
+                importstart::StartResult::Open => {}
+                importstart::StartResult::Cancel => self.import_start = None,
+                importstart::StartResult::Next(source, path) => self.import_next(source, &path),
             }
         }
         if let Some(lines) = &self.import_result {
             let mut close =
                 ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));
-            egui::Window::new("SecureCRT import")
+            egui::Window::new("Import")
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)

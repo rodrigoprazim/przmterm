@@ -1,5 +1,6 @@
-//! The SecureCRT import wizard: what was found, what to import, and what
-//! to do with what is already there, before anything is written.
+//! The import wizard for another terminal's export: what was found, what
+//! to import, and what to do with what is already there, before anything
+//! is written.
 
 use crate::theme::FitScreen as _;
 use std::collections::BTreeMap;
@@ -12,6 +13,8 @@ use przmterm_session::securecrt::{self, Existing, Report};
 pub enum WizardResult {
     Open,
     Cancel,
+    /// Back to choosing the source and file.
+    Back,
     /// Import this (the chosen part of the report) into this folder.
     Import(Box<Report>, String, Existing),
 }
@@ -32,6 +35,10 @@ pub struct ImportWizard {
     /// Per button group: buttons not there yet.
     new_buttons: Vec<usize>,
     existing: Existing,
+    known_hosts: bool,
+    preferences: bool,
+    /// "What the options set" was just opened: the list scrolls to it.
+    reveal_options: bool,
 }
 
 impl ImportWizard {
@@ -59,6 +66,9 @@ impl ImportWizard {
             into: into.to_string(),
             exists_for: String::new(),
             existing: Existing::Skip,
+            known_hosts: true,
+            preferences: false,
+            reveal_options: false,
         };
         wizard.check_existing();
         wizard
@@ -91,6 +101,12 @@ impl ImportWizard {
         report
             .button_groups
             .retain(|_| *keep.next().unwrap_or(&false));
+        if !self.known_hosts {
+            report.known_hosts.clear();
+        }
+        if !self.preferences {
+            report.preferences = Default::default();
+        }
         report
     }
 
@@ -100,7 +116,8 @@ impl ImportWizard {
         let mut open = true;
         let already = self.exists.iter().filter(|&&e| e).count()
             + self.keyword_exists.iter().filter(|&&e| e).count();
-        egui::Window::new(crate::theme::window_title(ctx, "Import from SecureCRT"))
+        egui::Window::new(crate::theme::window_title(ctx, "Import"))
+            .id(egui::Id::unique("import-wizard"))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -112,8 +129,10 @@ impl ImportWizard {
                 // are for every session.
                 if !self.report.sessions.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label("Put the sessions into the folder");
-                        crate::editor::name_field(ui, &mut self.into, "top level", f32::INFINITY);
+                        ui.label("Session folder")
+                            .on_hover_text("The folder the sessions go into; empty: the top level");
+                        let width = ui.available_width();
+                        crate::editor::name_field(ui, &mut self.into, "top level", width);
                     });
                     ui.add_space(6.0);
                 }
@@ -125,6 +144,7 @@ impl ImportWizard {
                         self.sessions_ui(ui);
                         self.keywords_ui(ui);
                         self.buttons_ui(ui);
+                        self.other_ui(ui);
                     });
                 if already > 0 {
                     ui.add_space(6.0);
@@ -197,6 +217,9 @@ impl ImportWizard {
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = WizardResult::Cancel;
                         }
+                        if crate::widgets::secondary_button(ui, "Back").clicked() {
+                            result = WizardResult::Back;
+                        }
                     });
                 });
             });
@@ -220,6 +243,61 @@ impl ImportWizard {
         on(&self.sessions, &self.exists)
             + on(&self.keyword_sets, &self.keyword_exists)
             + self.groups.iter().filter(|&&b| b).count()
+            + usize::from(self.known_hosts && !self.report.known_hosts.is_empty())
+            + usize::from(self.preferences && !self.report.preferences.is_empty())
+    }
+
+    /// Host keys and options: one box each.
+    fn other_ui(&mut self, ui: &mut egui::Ui) {
+        let hosts = self.report.known_hosts.len();
+        let options = self.report.preferences.lines();
+        if hosts + options.len() == 0 {
+            return;
+        }
+        ui.add_space(6.0);
+        ui.strong("Other");
+        if hosts > 0 {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                crate::theme::checkbox(ui, &mut self.known_hosts, format!("Host keys ({hosts})"))
+                    .on_hover_text(
+                        "The keys of the servers already trusted: connecting to them \
+                         asks nothing",
+                    );
+            });
+        }
+        if !options.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                crate::theme::checkbox(
+                    ui,
+                    &mut self.preferences,
+                    format!("Options ({})", options.len()),
+                )
+                .on_hover_text("These replace the same options in Settings");
+            });
+            let shown = egui::CollapsingHeader::new("What the options set")
+                .id_salt("import-options")
+                .icon(crate::icons::toggle_arrow)
+                .show(ui, |ui| {
+                    for line in &options {
+                        ui.weak(line);
+                    }
+                });
+            // Opened at the foot of the list, it would grow out of sight:
+            // the list follows it down while it opens, once.
+            let opened = shown.header_response.clicked() && shown.openness < 0.5;
+            if opened {
+                self.reveal_options = true;
+            } else if self.reveal_options {
+                if let Some(body) = &shown.body_response {
+                    ui.scroll_to_rect(body.rect, Some(egui::Align::BOTTOM));
+                }
+                if shown.fully_open() || shown.fully_closed() {
+                    self.reveal_options = false;
+                }
+            }
+        }
     }
 
     /// The sessions, by folder: a box for each folder and each session.
@@ -255,7 +333,13 @@ impl ImportWizard {
                     .host
                     .clone()
                     .or_else(|| s.settings.serial_port.clone())
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| {
+                        if s.settings.protocol == Some(przmterm_core::Protocol::Local) {
+                            "local shell".into()
+                        } else {
+                            String::new()
+                        }
+                    });
                 ui.horizontal(|ui| {
                     ui.add_space(32.0);
                     crate::theme::checkbox(ui, &mut self.sessions[i], &s.name);
