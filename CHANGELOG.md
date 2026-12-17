@@ -16,6 +16,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Session list: with the padlock open, click, Ctrl+click (⌘ on macOS) and
+  Shift+click pick several sessions and folders; right-click one of them
+  for **Delete N items…**, one confirmation for all, or drag one to move
+  them all.
+- Session and script lists: the row whose right-click menu is open stays
+  lit while the menu is.
 - Import: one window for every source. *File* › *Restore or Import…* and
   *Import from Another Terminal…* (also in **+** by the session list) open
   it: choose where from, pick the file and **Next**; **Back** in the next

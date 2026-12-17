@@ -149,6 +149,16 @@ impl TreeNav {
     /// After the list: what it showed is what the arrows move through next.
     /// With no mark (just opened, or a new search), its first item is
     /// marked: what Enter opens.
+    /// The paths of the rows shown at the last frame, in order.
+    pub fn order_paths(&self) -> Vec<PathBuf> {
+        self.order
+            .iter()
+            .map(|r| match r {
+                Row::Folder(p) | Row::Item(p) => p.clone(),
+            })
+            .collect()
+    }
+
     pub fn end(&mut self) {
         self.order = std::mem::take(&mut self.shown);
         if self.mark.as_ref().is_none_or(|m| !self.order.contains(m)) {
