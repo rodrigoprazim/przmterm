@@ -1,0 +1,183 @@
+//! The first step of every import: where from and which file. *Next* opens
+//! the step for that source (restoring a backup or importing an export of
+//! PrzmTerm's, or the import wizard of another terminal's export), whose
+//! *Back* returns here as it was left.
+
+use crate::theme::FitScreen as _;
+use std::path::PathBuf;
+
+use eframe::egui;
+
+/// What an import reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// A backup or export of PrzmTerm's (`.przm`).
+    PrzmTerm,
+    /// SecureCRT's XML export.
+    SecureCrt,
+}
+
+impl Source {
+    pub const ALL: [Source; 2] = [Source::PrzmTerm, Source::SecureCrt];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::PrzmTerm => "PrzmTerm backup or export",
+            Source::SecureCrt => "SecureCRT",
+        }
+    }
+
+    /// What file to pick, under the choice.
+    fn about(self) -> &'static str {
+        match self {
+            Source::PrzmTerm => {
+                "A backup (Back Up Settings) or sessions exported from PrzmTerm, a .przm file."
+            }
+            Source::SecureCrt => {
+                "The export of all settings, an .xml file (File › Export Settings there). \
+                 Sessions, keyword lists, button bars, credentials, host keys and options \
+                 come along; passwords stay behind."
+            }
+        }
+    }
+
+    fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Source::PrzmTerm => &[przmterm_session::bundle::EXTENSION],
+            Source::SecureCrt => &["xml"],
+        }
+    }
+
+    /// The file dialog's title.
+    fn pick_title(self) -> &'static str {
+        match self {
+            Source::PrzmTerm => "PrzmTerm backup or export",
+            Source::SecureCrt => "Exported settings (.xml)",
+        }
+    }
+}
+
+/// What the window asks for once it is closed.
+pub enum StartResult {
+    Open,
+    Cancel,
+    /// Read this file of this source.
+    Next(Source, PathBuf),
+}
+
+#[derive(Clone)]
+pub struct ImportStart {
+    pub source: Source,
+    pub path: String,
+    /// Why the file could not be read, under the field.
+    pub error: Option<String>,
+}
+
+impl ImportStart {
+    pub fn new(source: Source) -> Self {
+        Self {
+            source,
+            path: String::new(),
+            error: None,
+        }
+    }
+
+    /// The file chosen fits the source chosen.
+    fn fits(&self) -> bool {
+        let path = std::path::Path::new(self.path.trim());
+        path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            self.source
+                .extensions()
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(e))
+        })
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context) -> StartResult {
+        let mut result = StartResult::Open;
+        let mut open = true;
+        egui::Window::new(crate::theme::window_title(ctx, "Import"))
+            .id(egui::Id::unique("import-start"))
+            .open(&mut open)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .collapsible(false)
+            .resizable(false)
+            .show_fit(ctx, |ui| {
+                let width = crate::theme::dialog_width(ui, 460.0);
+                ui.set_width(width);
+                egui::Grid::new("import-start-grid")
+                    .num_columns(2)
+                    .spacing([12.0, 10.0])
+                    .show(ui, |ui| {
+                        ui.label("Import from");
+                        let before = self.source;
+                        crate::theme::combo("import-source")
+                            .width(width - 110.0)
+                            .selected_text(self.source.label())
+                            .show_ui(ui, |ui| {
+                                for source in Source::ALL {
+                                    ui.selectable_value(&mut self.source, source, source.label());
+                                }
+                            });
+                        if self.source != before {
+                            self.error = None;
+                            if !self.fits() {
+                                self.path.clear();
+                            }
+                        }
+                        ui.end_row();
+                        ui.label("File");
+                        let source = self.source;
+                        let field = crate::widgets::path_field(
+                            ui,
+                            &mut self.path,
+                            match source {
+                                Source::PrzmTerm => "backup.przm",
+                                Source::SecureCrt => "export.xml",
+                            },
+                            width - 110.0,
+                            None,
+                            || {
+                                rfd::FileDialog::new()
+                                    .set_title(source.pick_title())
+                                    .add_filter(source.label(), source.extensions())
+                                    .pick_file()
+                                    .map(|p| p.display().to_string())
+                            },
+                        );
+                        if field.changed() {
+                            self.error = None;
+                        }
+                        ui.end_row();
+                    });
+                if let Some(error) = &self.error {
+                    ui.add_space(4.0);
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                ui.add_space(4.0);
+                ui.weak(self.source.about());
+                ui.add_space(10.0);
+                let ready = !self.path.trim().is_empty();
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let next = ui
+                            .add_enabled_ui(ready, |ui| crate::widgets::primary_button(ui, "Next"))
+                            .inner;
+                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if ready && (next.clicked() || enter) {
+                            result =
+                                StartResult::Next(self.source, PathBuf::from(self.path.trim()));
+                        }
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() {
+                            result = StartResult::Cancel;
+                        }
+                    });
+                });
+            });
+        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            result = StartResult::Cancel;
+        }
+        result
+    }
+}

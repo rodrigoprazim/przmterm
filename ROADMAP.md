@@ -240,6 +240,11 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
     the log icon on logging tabs, status bar reordered
   - [x] Timestamp on each line of session logs, in a format of your
     choice, local time or UTC; logs written on a thread of their own
+- [x] One Import window for every source (*Restore or Import…*, *Import
+  from Another Terminal…*): where from, the file, Next and Back; another
+  terminal's whole XML export (sessions with font, colours and cursor,
+  keyword lists, button bars, credentials as vault entries, host keys,
+  options)
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

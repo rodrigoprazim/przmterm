@@ -1,5 +1,6 @@
-//! The SecureCRT import wizard: what was found, what to import, and what
-//! to do with what is already there, before anything is written.
+//! The import wizard for another terminal's export: what was found, what
+//! to import, and what to do with what is already there, before anything
+//! is written.
 
 use crate::theme::FitScreen as _;
 use std::collections::BTreeMap;
@@ -8,10 +9,23 @@ use std::path::{Path, PathBuf};
 use eframe::egui;
 use przmterm_session::securecrt::{self, Existing, Report};
 
+/// The password vault, for the credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultState {
+    Open,
+    Locked,
+    /// Not made yet.
+    Missing,
+}
+
 /// What the wizard asks for once it is closed.
 pub enum WizardResult {
     Open,
     Cancel,
+    /// Back to choosing the source and file.
+    Back,
+    /// Unlock the vault, for the credentials to become vault entries.
+    UnlockVault,
     /// Import this (the chosen part of the report) into this folder.
     Import(Box<Report>, String, Existing),
 }
@@ -32,10 +46,16 @@ pub struct ImportWizard {
     /// Per button group: buttons not there yet.
     new_buttons: Vec<usize>,
     existing: Existing,
+    /// The vault, open or not: credentials become vault entries only in
+    /// an open one.
+    vault: VaultState,
+    credentials: bool,
+    known_hosts: bool,
+    preferences: bool,
 }
 
 impl ImportWizard {
-    pub fn new(report: Report, config_dir: &Path, into: &str) -> Self {
+    pub fn new(report: Report, config_dir: &Path, into: &str, vault: VaultState) -> Self {
         let keyword_exists = report
             .keyword_sets
             .iter()
@@ -59,6 +79,10 @@ impl ImportWizard {
             into: into.to_string(),
             exists_for: String::new(),
             existing: Existing::Skip,
+            vault,
+            credentials: true,
+            known_hosts: true,
+            preferences: false,
         };
         wizard.check_existing();
         wizard
@@ -91,16 +115,29 @@ impl ImportWizard {
         report
             .button_groups
             .retain(|_| *keep.next().unwrap_or(&false));
+        if !(self.credentials && self.vault == VaultState::Open) {
+            report.without_vault();
+        }
+        if !self.known_hosts {
+            report.known_hosts.clear();
+        }
+        if !self.preferences {
+            report.preferences = Default::default();
+        }
         report
     }
 
-    pub fn show(&mut self, ctx: &egui::Context) -> WizardResult {
+    /// `vault`: the vault now (it can be unlocked or made while the wizard
+    /// is shown).
+    pub fn show(&mut self, ctx: &egui::Context, vault: VaultState) -> WizardResult {
+        self.vault = vault;
         self.check_existing();
         let mut result = WizardResult::Open;
         let mut open = true;
         let already = self.exists.iter().filter(|&&e| e).count()
             + self.keyword_exists.iter().filter(|&&e| e).count();
-        egui::Window::new(crate::theme::window_title(ctx, "Import from SecureCRT"))
+        egui::Window::new(crate::theme::window_title(ctx, "Import"))
+            .id(egui::Id::unique("import-wizard"))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -125,6 +162,9 @@ impl ImportWizard {
                         self.sessions_ui(ui);
                         self.keywords_ui(ui);
                         self.buttons_ui(ui);
+                        if self.other_ui(ui) {
+                            result = WizardResult::UnlockVault;
+                        }
                     });
                 if already > 0 {
                     ui.add_space(6.0);
@@ -197,6 +237,9 @@ impl ImportWizard {
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = WizardResult::Cancel;
                         }
+                        if crate::widgets::secondary_button(ui, "Back").clicked() {
+                            result = WizardResult::Back;
+                        }
                     });
                 });
             });
@@ -220,6 +263,98 @@ impl ImportWizard {
         on(&self.sessions, &self.exists)
             + on(&self.keyword_sets, &self.keyword_exists)
             + self.groups.iter().filter(|&&b| b).count()
+            + usize::from(
+                self.credentials
+                    && self.vault == VaultState::Open
+                    && !self.report.credentials.is_empty(),
+            )
+            + usize::from(self.known_hosts && !self.report.known_hosts.is_empty())
+            + usize::from(self.preferences && !self.report.preferences.is_empty())
+    }
+
+    /// Credentials, host keys and options: one box each. True when the
+    /// vault should be unlocked.
+    fn other_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut unlock = false;
+        let credentials = self.report.credentials.len();
+        let hosts = self.report.known_hosts.len();
+        let options = self.report.preferences.lines();
+        if credentials + hosts + options.len() == 0 {
+            return false;
+        }
+        ui.add_space(6.0);
+        ui.strong("Other");
+        if credentials > 0 {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                let open = self.vault == VaultState::Open;
+                let mut on = self.credentials && open;
+                ui.add_enabled_ui(open, |ui| {
+                    crate::theme::checkbox(ui, &mut on, format!("Vault entries ({credentials})"))
+                })
+                .inner
+                .on_hover_text(
+                    "The saved credentials, as vault entries with their user name; \
+                     the passwords stay behind, give them in the vault",
+                );
+                if open {
+                    let names: Vec<&str> = self
+                        .report
+                        .credentials
+                        .iter()
+                        .map(|c| c.name.as_str())
+                        .collect();
+                    ui.weak(names.join(", "));
+                } else {
+                    let (why, button) = if self.vault == VaultState::Missing {
+                        (
+                            "there is no vault: the sessions get the user name",
+                            "Create",
+                        )
+                    } else {
+                        (
+                            "the vault is locked: the sessions get the user name",
+                            "Unlock",
+                        )
+                    };
+                    ui.colored_label(ui.visuals().warn_fg_color, why);
+                    unlock = ui.small_button(button).clicked();
+                }
+                if open {
+                    self.credentials = on;
+                }
+            });
+        }
+        if hosts > 0 {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                crate::theme::checkbox(ui, &mut self.known_hosts, format!("Host keys ({hosts})"))
+                    .on_hover_text(
+                        "The keys of the servers already trusted: connecting to them \
+                         asks nothing",
+                    );
+            });
+        }
+        if !options.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                crate::theme::checkbox(
+                    ui,
+                    &mut self.preferences,
+                    format!("Options ({})", options.len()),
+                )
+                .on_hover_text("These replace the same options in Settings");
+            });
+            egui::CollapsingHeader::new("What the options set")
+                .id_salt("import-options")
+                .icon(crate::icons::toggle_arrow)
+                .show(ui, |ui| {
+                    for line in &options {
+                        ui.weak(line);
+                    }
+                });
+        }
+        unlock
     }
 
     /// The sessions, by folder: a box for each folder and each session.
@@ -255,7 +390,13 @@ impl ImportWizard {
                     .host
                     .clone()
                     .or_else(|| s.settings.serial_port.clone())
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| {
+                        if s.settings.protocol == Some(przmterm_core::Protocol::Local) {
+                            "local shell".into()
+                        } else {
+                            String::new()
+                        }
+                    });
                 ui.horizontal(|ui| {
                     ui.add_space(32.0);
                     crate::theme::checkbox(ui, &mut self.sessions[i], &s.name);
