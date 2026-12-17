@@ -37,6 +37,8 @@ pub struct ImportWizard {
     existing: Existing,
     known_hosts: bool,
     preferences: bool,
+    /// "What the options set" was just opened: the list scrolls to it.
+    reveal_options: bool,
 }
 
 impl ImportWizard {
@@ -66,6 +68,7 @@ impl ImportWizard {
             existing: Existing::Skip,
             known_hosts: true,
             preferences: false,
+            reveal_options: false,
         };
         wizard.check_existing();
         wizard
@@ -273,7 +276,7 @@ impl ImportWizard {
                 )
                 .on_hover_text("These replace the same options in Settings");
             });
-            egui::CollapsingHeader::new("What the options set")
+            let shown = egui::CollapsingHeader::new("What the options set")
                 .id_salt("import-options")
                 .icon(crate::icons::toggle_arrow)
                 .show(ui, |ui| {
@@ -281,6 +284,19 @@ impl ImportWizard {
                         ui.weak(line);
                     }
                 });
+            // Opened at the foot of the list, it would grow out of sight:
+            // the list follows it down while it opens, once.
+            let opened = shown.header_response.clicked() && shown.openness < 0.5;
+            if opened {
+                self.reveal_options = true;
+            } else if self.reveal_options {
+                if let Some(body) = &shown.body_response {
+                    ui.scroll_to_rect(body.rect, Some(egui::Align::BOTTOM));
+                }
+                if shown.fully_open() || shown.fully_closed() {
+                    self.reveal_options = false;
+                }
+            }
         }
     }
 
