@@ -121,30 +121,6 @@ impl VaultUi {
         self.vault.is_some()
     }
 
-    /// Adds the entries the vault does not have yet (by name), with their
-    /// user name and no password; returns how many. The vault must be open.
-    pub fn add_missing(&mut self, entries: &[(String, String)]) -> Result<usize, String> {
-        let Some(vault) = self.vault.as_mut() else {
-            return Err("the vault is locked".into());
-        };
-        let mut added = 0;
-        for (name, username) in entries {
-            if vault.get(name).is_some() {
-                continue;
-            }
-            let mut entry = VaultEntry::default();
-            entry.name = name.clone();
-            entry.username = username.clone();
-            vault.put(None, entry).map_err(|e| e.to_string())?;
-            added += 1;
-        }
-        if added > 0 {
-            tracing::info!("vault: {added} entries added by an import");
-            self.refresh();
-        }
-        Ok(added)
-    }
-
     /// Entry names, while unlocked.
     pub fn names(&self) -> Option<Vec<String>> {
         self.vault.as_ref().map(Vault::names)

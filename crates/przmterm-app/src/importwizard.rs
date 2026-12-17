@@ -9,23 +9,12 @@ use std::path::{Path, PathBuf};
 use eframe::egui;
 use przmterm_session::securecrt::{self, Existing, Report};
 
-/// The password vault, for the credentials.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VaultState {
-    Open,
-    Locked,
-    /// Not made yet.
-    Missing,
-}
-
 /// What the wizard asks for once it is closed.
 pub enum WizardResult {
     Open,
     Cancel,
     /// Back to choosing the source and file.
     Back,
-    /// Unlock the vault, for the credentials to become vault entries.
-    UnlockVault,
     /// Import this (the chosen part of the report) into this folder.
     Import(Box<Report>, String, Existing),
 }
@@ -46,16 +35,12 @@ pub struct ImportWizard {
     /// Per button group: buttons not there yet.
     new_buttons: Vec<usize>,
     existing: Existing,
-    /// The vault, open or not: credentials become vault entries only in
-    /// an open one.
-    vault: VaultState,
-    credentials: bool,
     known_hosts: bool,
     preferences: bool,
 }
 
 impl ImportWizard {
-    pub fn new(report: Report, config_dir: &Path, into: &str, vault: VaultState) -> Self {
+    pub fn new(report: Report, config_dir: &Path, into: &str) -> Self {
         let keyword_exists = report
             .keyword_sets
             .iter()
@@ -79,8 +64,6 @@ impl ImportWizard {
             into: into.to_string(),
             exists_for: String::new(),
             existing: Existing::Skip,
-            vault,
-            credentials: true,
             known_hosts: true,
             preferences: false,
         };
@@ -115,9 +98,6 @@ impl ImportWizard {
         report
             .button_groups
             .retain(|_| *keep.next().unwrap_or(&false));
-        if !(self.credentials && self.vault == VaultState::Open) {
-            report.without_vault();
-        }
         if !self.known_hosts {
             report.known_hosts.clear();
         }
@@ -127,10 +107,7 @@ impl ImportWizard {
         report
     }
 
-    /// `vault`: the vault now (it can be unlocked or made while the wizard
-    /// is shown).
-    pub fn show(&mut self, ctx: &egui::Context, vault: VaultState) -> WizardResult {
-        self.vault = vault;
+    pub fn show(&mut self, ctx: &egui::Context) -> WizardResult {
         self.check_existing();
         let mut result = WizardResult::Open;
         let mut open = true;
@@ -164,9 +141,7 @@ impl ImportWizard {
                         self.sessions_ui(ui);
                         self.keywords_ui(ui);
                         self.buttons_ui(ui);
-                        if self.other_ui(ui) {
-                            result = WizardResult::UnlockVault;
-                        }
+                        self.other_ui(ui);
                     });
                 if already > 0 {
                     ui.add_space(6.0);
@@ -265,68 +240,19 @@ impl ImportWizard {
         on(&self.sessions, &self.exists)
             + on(&self.keyword_sets, &self.keyword_exists)
             + self.groups.iter().filter(|&&b| b).count()
-            + usize::from(
-                self.credentials
-                    && self.vault == VaultState::Open
-                    && !self.report.credentials.is_empty(),
-            )
             + usize::from(self.known_hosts && !self.report.known_hosts.is_empty())
             + usize::from(self.preferences && !self.report.preferences.is_empty())
     }
 
-    /// Credentials, host keys and options: one box each. True when the
-    /// vault should be unlocked.
-    fn other_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut unlock = false;
-        let credentials = self.report.credentials.len();
+    /// Host keys and options: one box each.
+    fn other_ui(&mut self, ui: &mut egui::Ui) {
         let hosts = self.report.known_hosts.len();
         let options = self.report.preferences.lines();
-        if credentials + hosts + options.len() == 0 {
-            return false;
+        if hosts + options.len() == 0 {
+            return;
         }
         ui.add_space(6.0);
         ui.strong("Other");
-        if credentials > 0 {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                let open = self.vault == VaultState::Open;
-                let mut on = self.credentials && open;
-                ui.add_enabled_ui(open, |ui| {
-                    crate::theme::checkbox(ui, &mut on, format!("Vault entries ({credentials})"))
-                })
-                .inner
-                .on_hover_text(
-                    "The saved credentials, as vault entries with their user name; \
-                     the passwords stay behind, give them in the vault",
-                );
-                if open {
-                    let names: Vec<&str> = self
-                        .report
-                        .credentials
-                        .iter()
-                        .map(|c| c.name.as_str())
-                        .collect();
-                    ui.weak(names.join(", "));
-                } else {
-                    let (why, button) = if self.vault == VaultState::Missing {
-                        (
-                            "there is no vault: the sessions get the user name",
-                            "Create",
-                        )
-                    } else {
-                        (
-                            "the vault is locked: the sessions get the user name",
-                            "Unlock",
-                        )
-                    };
-                    ui.colored_label(ui.visuals().warn_fg_color, why);
-                    unlock = ui.small_button(button).clicked();
-                }
-                if open {
-                    self.credentials = on;
-                }
-            });
-        }
         if hosts > 0 {
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
@@ -356,7 +282,6 @@ impl ImportWizard {
                     }
                 });
         }
-        unlock
     }
 
     /// The sessions, by folder: a box for each folder and each session.

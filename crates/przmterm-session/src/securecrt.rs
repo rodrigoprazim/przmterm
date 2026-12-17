@@ -5,8 +5,8 @@
 //! known host keys. What PrzmTerm can use is taken over: sessions (SSH,
 //! Telnet, serial and local shell) with their host, user, key file, jump
 //! host, terminal, font, colours, cursor, logging, anti-idle and keyword
-//! list; the keyword lists; the button bars; the credentials (as vault
-//! entries, without their passwords); the host keys; and the global options
+//! list (a saved credential gives its user name); the keyword lists; the
+//! button bars; the host keys; and the global options
 //! that PrzmTerm also has. Passwords and logon actions are never imported:
 //! SecureCRT stores them encrypted.
 
@@ -51,14 +51,6 @@ pub struct Imported {
     pub folder: Vec<String>,
     pub name: String,
     pub settings: SessionSettings,
-}
-
-/// A saved credential: it becomes a vault entry of the same name, with its
-/// user name. The password stays behind (SecureCRT stores it encrypted).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Credential {
-    pub name: String,
-    pub username: String,
 }
 
 /// The global options that PrzmTerm also has. `None`: not in the export.
@@ -154,8 +146,6 @@ pub struct Report {
     pub keyword_sets: Vec<(String, KeywordSet)>,
     /// Button bars, as button groups.
     pub button_groups: Vec<ButtonTab>,
-    /// Credentials the sessions and buttons use, for the vault.
-    pub credentials: Vec<Credential>,
     /// Known host keys, as `known_hosts` lines.
     pub known_hosts: Vec<String>,
     /// The global options PrzmTerm also has.
@@ -174,6 +164,8 @@ pub struct Report {
     incomplete: Vec<String>,
     /// Buttons that type a credential.
     credential_buttons: Vec<String>,
+    /// Sessions that log in with a saved credential.
+    credential_sessions: usize,
     /// Buttons whose label says they type a password, in plain text.
     plain_passwords: Vec<String>,
     /// Sessions whose key file is a path of the machine the export came from.
@@ -208,6 +200,13 @@ impl Report {
                  encrypted); they connect to their host and stop there: {}.",
                 self.scripted.len(),
                 self.scripted.join(", ")
+            ));
+        }
+        if self.credential_sessions > 0 {
+            self.notes.push(format!(
+                "{} session(s) log in with a saved credential: they got its user name, and \
+                 PrzmTerm asks for the password at the first login.",
+                self.credential_sessions
             ));
         }
         if !self.credential_buttons.is_empty() {
@@ -272,36 +271,6 @@ impl Report {
             ));
         }
         self
-    }
-
-    /// For when the vault is not open: sessions log in with the credential's
-    /// user name instead of the vault entry, and no vault entry is made.
-    pub fn without_vault(&mut self) {
-        let users: BTreeMap<&str, &str> = self
-            .credentials
-            .iter()
-            .map(|c| (c.name.as_str(), c.username.as_str()))
-            .collect();
-        let mut moved = 0;
-        for s in &mut self.sessions {
-            let Some(name) = s.settings.credential.take() else {
-                continue;
-            };
-            moved += 1;
-            if s.settings.username.is_none()
-                && let Some(user) = users.get(name.as_str()).filter(|u| !u.is_empty())
-            {
-                s.settings.username = Some(user.to_string());
-            }
-        }
-        if moved > 0 {
-            self.notes.push(format!(
-                "{moved} session(s) use a saved credential: with the vault open, importing \
-                 again makes the vault entries; until then they use its user name and ask \
-                 for the password."
-            ));
-        }
-        self.credentials.clear();
     }
 }
 
@@ -460,13 +429,15 @@ fn convert(name: &str, f: &Fields, g: &Globals, report: &mut Report) -> Option<S
                     s.identity_file = Some(key);
                 }
             }
+            // A saved credential: its user name (its password is encrypted).
             if let Some(credential) = text(f, "Credential Title") {
-                s.credential = Some(credential.to_string());
-                if !report.credentials.iter().any(|c| c.name == credential) {
-                    report.credentials.push(Credential {
-                        name: credential.to_string(),
-                        username: g.credentials.get(credential).cloned().unwrap_or_default(),
-                    });
+                report.credential_sessions += 1;
+                if s.username.is_none() {
+                    s.username = g
+                        .credentials
+                        .get(credential)
+                        .filter(|u| !u.is_empty())
+                        .cloned();
                 }
             }
             // A jump host is a "firewall" of type session: `Session:Folder/Name`.
@@ -788,15 +759,6 @@ pub fn parse_xml(xml: &str) -> Result<Report, String> {
                 .map(|c| c.text().unwrap_or("").to_string())
                 .collect();
             button_bar(name, &items, &mut report);
-        }
-    }
-    // Credentials the buttons type: vault entries too.
-    for name in report.credential_buttons.clone() {
-        if !report.credentials.iter().any(|c| c.name == name) {
-            report.credentials.push(Credential {
-                username: g.credentials.get(&name).cloned().unwrap_or_default(),
-                name,
-            });
         }
     }
     if let Some(files) = key(root, "Files") {
@@ -1593,7 +1555,8 @@ mod tests {
         let b = session(&r, "bastion");
         assert_eq!(b.port, None, "port 22 left to the default");
         assert_eq!(b.identity_file.as_deref(), Some("/home/lab/.ssh/id_lab"));
-        assert_eq!(b.credential.as_deref(), Some("LAB_ADMIN"));
+        assert_eq!(b.credential, None, "no vault entry is made");
+        assert_eq!(b.username.as_deref(), Some("labadmin"), "the credential's");
         assert_eq!(b.keywords, None, "<None> is no list");
         assert_eq!(b.auto_reconnect, None);
 
@@ -1663,22 +1626,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_credentials_and_falls_back_without_the_vault() {
-        let mut r = parse_xml(XML).unwrap();
-        assert_eq!(
-            r.credentials,
-            [Credential {
-                name: "LAB_ADMIN".into(),
-                username: "labadmin".into()
-            }],
-            "once, for the session and the button"
+    fn a_credential_gives_its_user_name() {
+        let r = parse_xml(XML).unwrap();
+        // The session's own user name stays.
+        let xml = XML.replace(
+            "<string name=\"Credential Title\">LAB_ADMIN</string>",
+            "<string name=\"Credential Title\">LAB_ADMIN</string><string name=\"Username\">own</string>",
         );
-        r.without_vault();
-        let b = session(&r, "bastion");
-        assert_eq!(b.credential, None);
-        assert_eq!(b.username.as_deref(), Some("labadmin"));
-        assert!(r.credentials.is_empty());
-        assert!(r.notes.iter().any(|n| n.contains("vault open")));
+        let own = parse_xml(&xml).unwrap();
+        assert_eq!(session(&own, "bastion").username.as_deref(), Some("own"));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 session(s) log in with a saved credential"))
+        );
     }
 
     #[test]
@@ -1812,7 +1773,6 @@ mod tests {
     fn writes_into_a_folder_and_renames_clashes() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = parse_xml(XML).unwrap();
-        r.without_vault();
         assert_eq!(write(dir.path(), "Imported", &r).unwrap(), 6);
         // A second import does not overwrite, and jump hosts follow renames.
         r.sessions.reverse();

@@ -988,8 +988,8 @@ the XML file of *File › Export Settings* in that program. **Back** in the
 next step returns to the window as it was left.
 
 A wizard then lists what the export holds, each with a box: sessions by
-folder, keyword sets, button groups, and under *Other* the saved
-credentials (as vault entries), the host keys and the options. It marks what
+folder, keyword sets, button groups, and under *Other* the host keys and
+the options. It marks what
 is already here; for those it skips them (the default: importing again adds
 nothing), replaces them or keeps both (` (2)` after the name). Sessions land
 in a folder named after the source, with the same sub-folders, or the folder
@@ -1007,11 +1007,8 @@ was chosen, the colours of its colour scheme, the cursor's shape, blinking
 and colour, what Backspace sends, the log (its file name pattern, the time
 on each line) and the description. Local shell sessions come in too.
 
-- **Credentials** become [vault](#passwords-keychain-and-vault) entries of
-  the same name with their user name, and the sessions use them; give each
-  entry its password in the vault. With the vault locked (or not made yet),
-  the wizard offers to unlock (or make) it; without it, the sessions get the
-  user name instead.
+- **Saved credentials**: a session that logs in with one gets its user
+  name; the password is asked at the first login.
 - **Host keys** go into PrzmTerm's `known_hosts`, so servers already trusted
   connect without asking.
 - **Options** (off until ticked) set the options PrzmTerm also has: copy on

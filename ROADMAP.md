@@ -244,7 +244,7 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   from Another Terminal…*): where from, the file, Next and Back; another
   terminal's whole XML export (sessions with font, colours, cursor and
   local tunnels,
-  keyword lists, button bars, credentials as vault entries, host keys,
+  keyword lists, button bars, host keys,
   options)
 
 **Gate:** the maintainer's own automation scripts in daily use and no open

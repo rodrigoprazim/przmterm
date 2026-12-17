@@ -331,9 +331,7 @@ fn import_securecrt(
     dry_run: bool,
 ) -> Result<()> {
     use przmterm_session::securecrt;
-    let mut report = securecrt::parse_file(file).map_err(anyhow::Error::msg)?;
-    // No vault here: sessions log in with the credential's user name.
-    report.without_vault();
+    let report = securecrt::parse_file(file).map_err(anyhow::Error::msg)?;
     for s in &report.sessions {
         let folder = std::iter::once(into)
             .filter(|f| !f.is_empty())

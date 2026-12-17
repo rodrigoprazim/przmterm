@@ -6439,12 +6439,8 @@ impl PrzmApp {
                     Some("Nothing to import was found in this file.".to_string())
                 }
                 Ok(report) => {
-                    self.import_wizard = Some(importwizard::ImportWizard::new(
-                        report,
-                        &dir,
-                        IMPORT_FOLDER,
-                        self.vault_state(),
-                    ));
+                    self.import_wizard =
+                        Some(importwizard::ImportWizard::new(report, &dir, IMPORT_FOLDER));
                     None
                 }
                 Err(e) => Some(format!("Cannot import the file: {e}")),
@@ -6460,21 +6456,6 @@ impl PrzmApp {
             self.import_start = Some(start);
         } else {
             self.import_back = Some(start);
-        }
-    }
-
-    /// The vault, for the import wizard.
-    fn vault_state(&self) -> importwizard::VaultState {
-        if self.vault.is_unlocked() {
-            importwizard::VaultState::Open
-        } else if self
-            .config_dir
-            .as_ref()
-            .is_some_and(|d| przmterm_session::vault::vault_path(d).exists())
-        {
-            importwizard::VaultState::Locked
-        } else {
-            importwizard::VaultState::Missing
         }
     }
 
@@ -6551,26 +6532,6 @@ impl PrzmApp {
             lines
         });
         let mut lines = result.unwrap_or_else(|e| vec![format!("Import failed: {e}")]);
-        if !report.credentials.is_empty() {
-            let entries: Vec<(String, String)> = report
-                .credentials
-                .iter()
-                .map(|c| (c.name.clone(), c.username.clone()))
-                .collect();
-            match self.vault.add_missing(&entries) {
-                Ok(0) => {}
-                Ok(n) => lines.insert(
-                    1.min(lines.len()),
-                    format!(
-                        "Added {n} vault entr{} with the user name: give {} the password \
-                         in the vault.",
-                        if n == 1 { "y" } else { "ies" },
-                        if n == 1 { "it" } else { "them" }
-                    ),
-                ),
-                Err(e) => lines.push(format!("The vault entries were not added: {e}.")),
-            }
-        }
         if !report.preferences.is_empty() {
             report.preferences.apply(&mut self.prefs);
             self.save_prefs();
@@ -7342,21 +7303,13 @@ impl PrzmApp {
                 self.vault.open_window();
             }
         }
-        // Looked at only while the wizard is shown.
-        let vault = self.import_wizard.as_ref().map(|_| self.vault_state());
-        if let (Some(wizard), Some(vault)) = (&mut self.import_wizard, vault) {
-            match wizard.show(ctx, vault) {
+        if let Some(wizard) = &mut self.import_wizard {
+            match wizard.show(ctx) {
                 importwizard::WizardResult::Open => {}
                 importwizard::WizardResult::Cancel => {
                     self.import_wizard = None;
                     self.import_back = None;
                 }
-                importwizard::WizardResult::UnlockVault => match vault {
-                    importwizard::VaultState::Missing => self.vault.open_window(),
-                    _ => self
-                        .vault
-                        .ask_unlock("Unlock the vault to add the imported credentials.".into()),
-                },
                 importwizard::WizardResult::Back => {
                     self.import_wizard = None;
                     self.import_go_back();

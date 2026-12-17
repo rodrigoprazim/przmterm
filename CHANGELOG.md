@@ -24,9 +24,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   font and size, the colours of its scheme, the cursor's shape, blinking
   and colour, what Backspace sends, the time on each log line, its local
   port forwards and local shell sessions; and from the rest of the file the keyword lists (older
-  exports' too), the button bars, the saved credentials as vault entries
-  (user name only; the wizard can unlock or make the vault), the host keys
-  for `known_hosts` and, when ticked, the options PrzmTerm also has (copy
+  exports' too), the button bars, the user name of saved credentials, the
+  host keys for `known_hosts` and, when ticked, the options PrzmTerm also has (copy
   on select, the paste button, Alt+number for tabs and others).
 
 ### Changed
