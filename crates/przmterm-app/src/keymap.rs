@@ -18,7 +18,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 35] = [
+pub const COMMANDS: [Command; 36] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -192,6 +192,11 @@ pub const COMMANDS: [Command; 35] = [
     Command {
         id: "receive_files",
         label: "Receive files (Zmodem, Ymodem, Xmodem)",
+        default: None,
+    },
+    Command {
+        id: "lock_tab",
+        label: "Lock the tab (asks for a password)",
         default: None,
     },
     Command {

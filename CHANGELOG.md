@@ -12,6 +12,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - A keyboard shortcut to quit PrzmTerm (*Quit PrzmTerm*): Ctrl+Shift+Q on
   Windows and Linux, which can be changed (to Ctrl+Q, for one); on macOS
   ⌘Q quits from the menu, as before.
+- A keyboard shortcut to lock the tab (*Lock the tab*), with no key until
+  one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
 
@@ -58,6 +60,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- When the system gives PrzmTerm the keys without telling it that its
+  window is in front (on Windows, when the installer opens it), the
+  password field showed no cursor and Enter did nothing until PrzmTerm
+  was switched away from and back. Keys arriving now count as the window
+  being in front, and Enter unlocks the vault from its password window
+  wherever the focus is. The log notes when the window comes to the
+  front or leaves it.
 - On Windows and Linux, Ctrl+Q no longer asks to quit PrzmTerm: it goes to
   the session, where it lets the output go on after Ctrl+S (most servers
   stop the output on Ctrl+S, and typing then seems to do nothing). Quit
