@@ -106,14 +106,28 @@ impl ImportStart {
             .show_fit(ctx, |ui| {
                 let width = crate::theme::dialog_width(ui, 460.0);
                 ui.set_width(width);
+                // The fields end where the buttons under them end.
+                let gap = 12.0;
+                let labels = ["Import from", "File"].map(|t| {
+                    egui::WidgetText::from(t)
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Body,
+                        )
+                        .size()
+                        .x
+                });
+                let field_width = width - labels[0].max(labels[1]) - gap;
                 egui::Grid::new("import-start-grid")
                     .num_columns(2)
-                    .spacing([12.0, 10.0])
+                    .spacing([gap, 10.0])
                     .show(ui, |ui| {
                         ui.label("Import from");
                         let before = self.source;
                         crate::theme::combo("import-source")
-                            .width(width - 110.0)
+                            .width(field_width)
                             .selected_text(self.source.label())
                             .show_ui(ui, |ui| {
                                 for source in Source::ALL {
@@ -136,7 +150,7 @@ impl ImportStart {
                                 Source::PrzmTerm => "backup.przm",
                                 Source::SecureCrt => "export.xml",
                             },
-                            width - 110.0,
+                            field_width,
                             None,
                             || {
                                 rfd::FileDialog::new()

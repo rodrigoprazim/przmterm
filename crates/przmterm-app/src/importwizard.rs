@@ -149,8 +149,10 @@ impl ImportWizard {
                 // are for every session.
                 if !self.report.sessions.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label("Put the sessions into the folder");
-                        crate::editor::name_field(ui, &mut self.into, "top level", f32::INFINITY);
+                        ui.label("Session folder")
+                            .on_hover_text("The folder the sessions go into; empty: the top level");
+                        let width = ui.available_width();
+                        crate::editor::name_field(ui, &mut self.into, "top level", width);
                     });
                     ui.add_space(6.0);
                 }
