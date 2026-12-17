@@ -409,10 +409,17 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `open_scp` | File browser (SCP) | — |
 | `send_files` | Send files (Zmodem, Ymodem, Xmodem) | — |
 | `receive_files` | Receive files (Zmodem, Ymodem, Xmodem) | — |
+| `lock_tab` | Lock the tab in front | — |
+| `quit` | Quit PrzmTerm (asks first while sessions are connected) | `Ctrl+Shift+Q` outside macOS; none on macOS, where ⌘Q quits from the menu |
 
 A `keymap.toml` that binds none of the three zoom commands, or not `find`
-(one written before they existed), gets their built-in keys, where no other
-shortcut uses them, unless it takes their key off with `keys = ""`.
+or `quit` (one written before they existed), gets their built-in keys,
+where no other shortcut uses them, unless it takes their key off with
+`keys = ""`.
+
+On Windows and Linux, Ctrl+Q goes to the session (on most servers it lets
+the output go on after Ctrl+S stopped it); bind it to `quit` to quit with
+it instead.
 
 ## Keyword highlighting: `keywords/<name>.toml`
 

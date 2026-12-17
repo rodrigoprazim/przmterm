@@ -169,6 +169,13 @@ fn main() -> eframe::Result {
             // ⌘+, ⌘− and ⌘0 zoom the terminal's font (shortcuts), not the
             // whole window.
             cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            // egui quits on ⌘Q, which is Ctrl+Q outside macOS: there it is
+            // the terminal's (it lets output go on after Ctrl+S). Quitting
+            // is a shortcut of its own there (Ctrl+Shift+Q, which can be
+            // changed); macOS keeps ⌘Q, which never reaches the terminal.
+            if !cfg!(target_os = "macos") {
+                cc.egui_ctx.options_mut(|o| o.quit_shortcuts.clear());
+            }
             app.look_shown = app.prefs.look;
             app.menu_bar = appmenu::install(&cc.egui_ctx);
             update::clean_up();
@@ -1248,6 +1255,8 @@ enum Action {
     StopScript(usize),
     /// Opens the script guide.
     ScriptGuide,
+    /// Quit PrzmTerm (asks first while sessions are connected).
+    Quit,
     /// Opens an SFTP browser on the active pane's connection of this tab.
     OpenSftp(usize),
     /// Opens an SCP browser on the active pane's connection of this tab,
@@ -1436,6 +1445,8 @@ struct PrzmApp {
     confirm_broadcast: bool,
     /// Asking before quitting with sessions open.
     confirm_quit: bool,
+    /// Whether the window is in front, keys arriving included.
+    in_front: InFront,
     /// What macOS was last told of the main window: see-through or not.
     window_clear: Option<bool>,
     /// Asking before closing connected tabs or panes.
@@ -1674,6 +1685,7 @@ impl PrzmApp {
             broadcast: false,
             confirm_broadcast: false,
             confirm_quit: false,
+            in_front: InFront::default(),
             window_clear: None,
             confirm_close: None,
             recent_tabs: Vec::new(),
@@ -4109,6 +4121,9 @@ impl PrzmApp {
                 }
             }
             Action::CancelTransfer(t) => self.tabs[t].pane_mut().cancel_transfer(),
+            Action::Quit => {
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            }
             Action::ScriptGuide => {
                 self.script_guide
                     .get_or_insert_with(scriptguide::ScriptGuide::new);
@@ -4459,6 +4474,9 @@ impl PrzmApp {
             "open_scp" => Action::OpenScp(t),
             "send_files" => Action::TransferDialog(t, true),
             "receive_files" => Action::TransferDialog(t, false),
+            "lock_tab" if self.tabs[t].lock.is_none() => Action::LockTab(t),
+            "lock_tab" => return None,
+            "quit" => Action::Quit,
             _ => return None,
         })
     }
@@ -7652,7 +7670,13 @@ fn tab_menu(
         "",
         Action::ResetTabName(i),
     );
-    item(ui, tab.lock.is_none(), "Lock", "", Action::LockTab(i));
+    item(
+        ui,
+        tab.lock.is_none(),
+        "Lock",
+        "lock_tab",
+        Action::LockTab(i),
+    );
     item(ui, true, "Font, Colors and Cursor", "", Action::FontTab(i));
     // Also here: with the right button pasting, the terminal has no menu.
     item(
@@ -8423,7 +8447,59 @@ fn folder_ui(
     }
 }
 
+/// Whether the window is in front. Windows can give the window the keys
+/// without telling it it is in front (opened by the installer, for one):
+/// egui then hides the text cursor and acts as if typing went elsewhere
+/// until the window is told, when it is switched away from and back. Keys
+/// arriving prove it is in front, so it is taken as such until the system
+/// says otherwise. Both are logged.
+#[derive(Default)]
+struct InFront {
+    /// What the system last said.
+    said: Option<bool>,
+    /// Keys arrived while it said not.
+    assumed: bool,
+}
+
+impl InFront {
+    fn fix(&mut self, raw: &mut egui::RawInput) {
+        let said = raw.focused;
+        if self.said != Some(said) {
+            if self.said.is_some() {
+                tracing::info!(
+                    "window {}",
+                    if said {
+                        "in front"
+                    } else {
+                        "no longer in front"
+                    }
+                );
+            }
+            self.said = Some(said);
+            self.assumed = false;
+        }
+        let typed = raw
+            .events
+            .iter()
+            .any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)));
+        if !said && typed && !self.assumed {
+            tracing::info!(
+                "keys arrived while the window was said not to be in front: taken as in front"
+            );
+            self.assumed = true;
+        }
+        if self.assumed {
+            raw.focused = true;
+        }
+    }
+}
+
 impl eframe::App for PrzmApp {
+    /// Keys arriving count as the window being in front (`InFront`).
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.in_front.fix(raw);
+    }
+
     /// Under everything drawn: nothing at all in a window seen through,
     /// whose backgrounds let the desktop through themselves (each only
     /// once, or it would be more solid than chosen).
@@ -9159,6 +9235,41 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::InFront;
+
+    #[test]
+    fn keys_arriving_count_as_the_window_in_front() {
+        let mut in_front = InFront::default();
+        let frame = |focused: bool, typed: bool| {
+            let mut raw = egui::RawInput {
+                focused,
+                ..Default::default()
+            };
+            if typed {
+                raw.events.push(egui::Event::Text("a".into()));
+            }
+            raw
+        };
+        // Said not in front, nothing typed: left as it is.
+        let mut raw = frame(false, false);
+        in_front.fix(&mut raw);
+        assert!(!raw.focused);
+        // Keys arrive: in front, and still on the frames after them.
+        let mut raw = frame(false, true);
+        in_front.fix(&mut raw);
+        assert!(raw.focused);
+        let mut raw = frame(false, false);
+        in_front.fix(&mut raw);
+        assert!(raw.focused);
+        // The system speaks again: it is believed.
+        let mut raw = frame(true, false);
+        in_front.fix(&mut raw);
+        assert!(raw.focused);
+        let mut raw = frame(false, false);
+        in_front.fix(&mut raw);
+        assert!(!raw.focused);
+    }
+
     use super::*;
 
     #[test]

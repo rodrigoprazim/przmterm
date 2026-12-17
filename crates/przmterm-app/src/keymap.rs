@@ -18,7 +18,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 34] = [
+pub const COMMANDS: [Command; 36] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -193,6 +193,22 @@ pub const COMMANDS: [Command; 34] = [
         id: "receive_files",
         label: "Receive files (Zmodem, Ymodem, Xmodem)",
         default: None,
+    },
+    Command {
+        id: "lock_tab",
+        label: "Lock the tab",
+        default: None,
+    },
+    Command {
+        id: "quit",
+        label: "Quit PrzmTerm",
+        // Ctrl+Q belongs to the terminal on Windows and Linux (it lets
+        // output go on after Ctrl+S); ⌘Q quits on macOS from its menu.
+        default: if cfg!(target_os = "macos") {
+            None
+        } else {
+            Some("Ctrl+Shift+Q")
+        },
     },
 ];
 
@@ -429,7 +445,7 @@ impl Shortcuts {
 /// Commands that came after keymap files were written, in the groups they
 /// came in: a file that binds none of a group gets its built-in keys,
 /// where those are free.
-const LATER: [&[&str]; 2] = [&["zoom_in", "zoom_out", "zoom_reset"], &["find"]];
+const LATER: [&[&str]; 3] = [&["zoom_in", "zoom_out", "zoom_reset"], &["find"], &["quit"]];
 
 /// `unbound`: commands the file takes the key off; a group with one of
 /// them is the user's choice, not an older file.
@@ -1660,7 +1676,16 @@ mod tests {
         });
         add_later_keys(&mut rows, &[]);
         let commands: Vec<&str> = rows.iter().map(|(_, b)| b.command.as_str()).collect();
-        assert_eq!(commands, ["", "zoom_in", "zoom_out", "find"]);
+        // Quit has a key outside macOS only (⌘Q is the menu's there).
+        let quit: &[&str] = if cfg!(target_os = "macos") {
+            &[]
+        } else {
+            &["quit"]
+        };
+        assert_eq!(
+            commands,
+            [&["", "zoom_in", "zoom_out", "find"][..], quit].concat()
+        );
         // A file that binds one of them keeps its own choice.
         let before = rows.len();
         add_later_keys(&mut rows, &[]);

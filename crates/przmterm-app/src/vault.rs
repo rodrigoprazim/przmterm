@@ -251,8 +251,10 @@ impl VaultUi {
                 .show_fit(ctx, |ui| {
                     ui.set_width(crate::theme::DIALOG_WIDTH);
                     ui.label(&why);
-                    let field = self.master_field(ui, "Master password", f32::INFINITY);
-                    if field.lost_focus() && enter {
+                    self.master_field(ui, "Master password", f32::INFINITY);
+                    // Enter unlocks whatever has the focus: the field may
+                    // not have it if the window was not told it is in front.
+                    if enter && !self.master.is_empty() {
                         done = Some(true);
                     }
                     if let Some(err) = &self.error {
@@ -328,8 +330,9 @@ impl VaultUi {
                     "The vault is locked",
                     "Its master password opens it until PrzmTerm closes or it is locked again.",
                 );
-                let field = self.master_field(ui, "Master password", crate::theme::DIALOG_WIDTH);
-                let mut go = field.lost_focus() && enter;
+                self.master_field(ui, "Master password", crate::theme::DIALOG_WIDTH);
+                // As in the prompt: Enter unlocks wherever the focus is.
+                let mut go = enter && !self.master.is_empty();
                 if let Some(err) = &self.error {
                     ui.colored_label(crate::theme::p().danger_text, err);
                 }
