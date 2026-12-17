@@ -170,8 +170,9 @@ fn main() -> eframe::Result {
             // whole window.
             cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
             // egui quits on ⌘Q, which is Ctrl+Q outside macOS: there it is
-            // the terminal's (it lets output go on after Ctrl+S). macOS
-            // keeps ⌘Q, which never reaches the terminal.
+            // the terminal's (it lets output go on after Ctrl+S). Quitting
+            // is a shortcut of its own there (Ctrl+Shift+Q, which can be
+            // changed); macOS keeps ⌘Q, which never reaches the terminal.
             if !cfg!(target_os = "macos") {
                 cc.egui_ctx.options_mut(|o| o.quit_shortcuts.clear());
             }
@@ -1254,6 +1255,8 @@ enum Action {
     StopScript(usize),
     /// Opens the script guide.
     ScriptGuide,
+    /// Quit PrzmTerm (asks first while sessions are connected).
+    Quit,
     /// Opens an SFTP browser on the active pane's connection of this tab.
     OpenSftp(usize),
     /// Opens an SCP browser on the active pane's connection of this tab,
@@ -4115,6 +4118,9 @@ impl PrzmApp {
                 }
             }
             Action::CancelTransfer(t) => self.tabs[t].pane_mut().cancel_transfer(),
+            Action::Quit => {
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            }
             Action::ScriptGuide => {
                 self.script_guide
                     .get_or_insert_with(scriptguide::ScriptGuide::new);
@@ -4465,6 +4471,7 @@ impl PrzmApp {
             "open_scp" => Action::OpenScp(t),
             "send_files" => Action::TransferDialog(t, true),
             "receive_files" => Action::TransferDialog(t, false),
+            "quit" => Action::Quit,
             _ => return None,
         })
     }
@@ -8736,7 +8743,6 @@ impl eframe::App for PrzmApp {
         };
         let mut open_update = false;
         let mut reset_zoom = false;
-        let mut resume_output = false;
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let pane = self.tab().pane();
@@ -8762,30 +8768,6 @@ impl eframe::App for PrzmApp {
                 }
                 if pane.transport.is_closed() && pane.origin.is_some() {
                     ui.weak("(closed)");
-                }
-                // Ctrl+S went out: most servers stop sending output until
-                // Ctrl+Q, so typing seems to do nothing. Says so, and how
-                // to go on (a click sends Ctrl+Q).
-                if pane.paused && !pane.transport.is_closed() {
-                    ui.separator();
-                    let pal = theme::p();
-                    if icons::icon_text_button(
-                        ui,
-                        icons::Icon::Pause,
-                        pal.warning,
-                        "Output paused (Ctrl+S)",
-                        None,
-                        None,
-                    )
-                    .on_hover_text(
-                        "Ctrl+S was sent: the server stops showing output, \
-                         including what you type, until Ctrl+Q.\n\
-                         Press Ctrl+Q, or click here to send it.",
-                    )
-                    .clicked()
-                    {
-                        resume_output = true;
-                    }
                 }
                 ui.separator();
                 ui.label(format!("{}×{}", s.cols(), s.rows()))
@@ -8990,9 +8972,6 @@ impl eframe::App for PrzmApp {
         });
         if open_update {
             self.update_window = true;
-        }
-        if resume_output {
-            self.tab_mut().pane_mut().send(&[0x11]);
         }
         if reset_zoom {
             self.tab_mut().pane_mut().view.reset_zoom();

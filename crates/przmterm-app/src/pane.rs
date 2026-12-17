@@ -228,10 +228,6 @@ pub struct Pane {
     /// A highlight set to alert turned up while the pane was not on
     /// screen: its colour. Cleared when it is.
     pub alert: Option<[u8; 3]>,
-    /// Ctrl+S was sent and nothing since that lets the output go on: most
-    /// servers stop sending output (what is typed no longer shows) until
-    /// Ctrl+Q. The status bar says so.
-    pub paused: bool,
     /// Watches the output for those highlights.
     watch: crate::marks::Watch,
     /// Watches the output for the session's triggers.
@@ -365,7 +361,6 @@ impl Pane {
             last_output: None,
             unseen: false,
             alert: None,
-            paused: false,
             watch: crate::marks::Watch::default(),
             triggers: None,
             queue: VecDeque::new(),
@@ -1313,27 +1308,12 @@ impl Pane {
             }
             return;
         }
-        if let Some(paused) = pauses_output(bytes) {
-            self.paused = paused;
-        }
         match self.transport.write(bytes) {
             Ok(()) => self.last_sent = std::time::Instant::now(),
             Err(TransportError::Closed) => {}
             Err(e) => tracing::warn!("transport write failed: {e}"),
         }
     }
-}
-
-/// Whether `bytes` leave the far end's output paused: Ctrl+S (XOFF) stops
-/// it; Ctrl+Q (XON) lets it go on, and so does a key that interrupts or
-/// suspends (Ctrl+C, Ctrl+Z, Ctrl+\), as a Unix terminal does. The last
-/// of them decides; `None` when there is none.
-fn pauses_output(bytes: &[u8]) -> Option<bool> {
-    bytes.iter().rev().find_map(|b| match b {
-        0x13 => Some(true),
-        0x11 | 0x03 | 0x1a | 0x1c => Some(false),
-        _ => None,
-    })
 }
 
 impl Pane {
@@ -1416,18 +1396,6 @@ fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn ctrl_s_pauses_until_a_key_lets_output_go_on() {
-        use super::pauses_output;
-        assert_eq!(pauses_output(b"ls"), None);
-        assert_eq!(pauses_output(b"\x13"), Some(true));
-        assert_eq!(pauses_output(b"ab\x13cd"), Some(true));
-        assert_eq!(pauses_output(b"\x11"), Some(false));
-        assert_eq!(pauses_output(b"\x03"), Some(false));
-        assert_eq!(pauses_output(b"\x13\x11"), Some(false));
-        assert_eq!(pauses_output(b"\x11\x13"), Some(true));
-    }
-
     #[test]
     fn pasted_lines_go_one_at_a_time() {
         let pause = std::time::Duration::from_millis(5);

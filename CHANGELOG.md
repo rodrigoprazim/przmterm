@@ -9,9 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
-- After Ctrl+S, which on most servers stops the output until Ctrl+Q (what
-  is typed no longer shows), the status bar says *Output paused (Ctrl+S)*;
-  a click on it sends Ctrl+Q. It goes away with Ctrl+Q, Ctrl+C or Ctrl+Z.
+- A keyboard shortcut to quit PrzmTerm (*Quit PrzmTerm*): Ctrl+Shift+Q on
+  Windows and Linux, which can be changed (to Ctrl+Q, for one); on macOS
+  ⌘Q quits from the menu, as before.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
 
@@ -59,8 +59,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Fixed
 
 - On Windows and Linux, Ctrl+Q no longer asks to quit PrzmTerm: it goes to
-  the session, where it lets the output go on after Ctrl+S. On macOS, ⌘Q
-  still quits.
+  the session, where it lets the output go on after Ctrl+S (most servers
+  stop the output on Ctrl+S, and typing then seems to do nothing). Quit
+  with Ctrl+Shift+Q; on macOS, ⌘Q still quits.
 - A session's settings: a long choice in a list (a log file name made
   from a long host name) no longer widens the page and the window; the
   list keeps a field's width, cuts the choice with "…" and shows it whole

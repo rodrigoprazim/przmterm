@@ -76,7 +76,6 @@ ICONS = [
     "dot",
     "ungroup",
     "radio-tower",
-    "pause",
 ]
 
 
