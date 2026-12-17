@@ -196,7 +196,7 @@ pub const COMMANDS: [Command; 36] = [
     },
     Command {
         id: "lock_tab",
-        label: "Lock the tab (asks for a password)",
+        label: "Lock the tab",
         default: None,
     },
     Command {

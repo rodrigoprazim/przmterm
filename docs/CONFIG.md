@@ -409,7 +409,7 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `open_scp` | File browser (SCP) | — |
 | `send_files` | Send files (Zmodem, Ymodem, Xmodem) | — |
 | `receive_files` | Receive files (Zmodem, Ymodem, Xmodem) | — |
-| `lock_tab` | Lock the tab in front (asks for a password first) | — |
+| `lock_tab` | Lock the tab in front | — |
 | `quit` | Quit PrzmTerm (asks first while sessions are connected) | `Ctrl+Shift+Q` outside macOS; none on macOS, where ⌘Q quits from the menu |
 
 A `keymap.toml` that binds none of the three zoom commands, or not `find`
