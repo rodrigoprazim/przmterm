@@ -340,8 +340,10 @@ fn logfont(b: &[u8]) -> Option<(String, u16)> {
     let height = i32::from_le_bytes(b.get(0..4)?.try_into().ok()?);
     let face: Vec<u16> = b
         .get(28..92)?
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
         .take_while(|&c| c != 0)
         .collect();
     let face = String::from_utf16(&face).ok()?.trim().to_string();
