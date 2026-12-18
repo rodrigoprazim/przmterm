@@ -586,7 +586,16 @@ impl SessionSettings {
                     "none".to_string()
                 } else {
                     f.iter()
-                        .map(|f| f.to_string())
+                        .map(|f| {
+                            let mut text = f.to_string();
+                            if !f.description.is_empty() {
+                                text.push_str(&format!(" ({})", f.description));
+                            }
+                            if !f.enabled {
+                                text.push_str(" [off]");
+                            }
+                            text
+                        })
                         .collect::<Vec<_>>()
                         .join("; ")
                 }
@@ -951,6 +960,7 @@ impl Session {
                 .forwards
                 .iter()
                 .flatten()
+                .filter(|f| f.enabled)
                 .enumerate()
                 .map(|(i, f)| {
                     f.tunnel()
@@ -2973,7 +2983,8 @@ mod tests {
         )
         .unwrap();
         let own = SessionSettings::from_toml(
-            "host = 'db'\n[[forward]]\nlisten = '5432'\ntarget = 'localhost:5432'",
+            "host = 'db'\n[[forward]]\nlisten = '5432'\ntarget = 'localhost:5432'\n\
+             [[forward]]\nlisten = '5432'\ntarget = 'other:5432'\nenabled = false",
         )
         .unwrap();
         // The session's list replaces the folder's; the jump host is inherited.

@@ -39,14 +39,75 @@ impl ForwardKind {
 /// type = "local"
 /// listen = "8080"            # or "127.0.0.1:8080", "0.0.0.0:8080"
 /// target = "10.0.0.5:80"     # not used by dynamic forwards
+/// enabled = false            # kept, but not opened (default: true)
+/// description = "web admin"
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Forward {
     #[serde(rename = "type", default)]
     pub kind: ForwardKind,
     pub listen: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target: String,
+    /// Off: kept in the session, not opened when it connects.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+fn on() -> bool {
+    true
+}
+
+fn is_on(b: &bool) -> bool {
+    *b
+}
+
+impl Default for Forward {
+    fn default() -> Self {
+        Self {
+            kind: ForwardKind::default(),
+            listen: String::new(),
+            target: String::new(),
+            enabled: true,
+            description: String::new(),
+        }
+    }
+}
+
+/// Where a tunnel takes its port: on this computer (local and SOCKS) or
+/// on the server (remote).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Here,
+    Server,
+}
+
+impl Forward {
+    /// The side and port it listens on; `None` while the port is not one.
+    pub fn port(&self) -> Option<(Side, u16)> {
+        let side = match self.kind {
+            ForwardKind::Remote => Side::Server,
+            ForwardKind::Local | ForwardKind::Dynamic => Side::Here,
+        };
+        let port = HostPort::parse(&self.listen, "127.0.0.1").ok()?.port;
+        Some((side, port))
+    }
+}
+
+/// The other switched-on tunnels of `list` that take the same port, on the
+/// same side, as `list[at]` (whatever the addresses: `127.0.0.1:8080` and
+/// `0.0.0.0:8080` clash).
+pub fn clashes(list: &[Forward], at: usize) -> Vec<usize> {
+    let Some(port) = list.get(at).filter(|f| f.enabled).and_then(Forward::port) else {
+        return Vec::new();
+    };
+    list.iter()
+        .enumerate()
+        .filter(|(i, f)| *i != at && f.enabled && f.port() == Some(port))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// A `host:port` pair. IPv6 hosts are written in brackets: `[::1]:22`.
@@ -172,7 +233,31 @@ mod tests {
             kind,
             listen: listen.into(),
             target: target.into(),
+            ..Forward::default()
         }
+    }
+
+    #[test]
+    fn two_switched_on_cannot_take_one_port() {
+        let mut list = vec![
+            fwd(ForwardKind::Local, "8080", "a:80"),
+            fwd(ForwardKind::Dynamic, "0.0.0.0:8080", ""),
+            fwd(ForwardKind::Remote, "8080", "b:80"),
+            fwd(ForwardKind::Local, "127.0.0.1:8080", "c:80"),
+            fwd(ForwardKind::Local, "9090", "d:80"),
+        ];
+        // Here: local and SOCKS on 8080, whatever the address; the remote
+        // one takes the server's 8080.
+        assert_eq!(clashes(&list, 0), [1, 3]);
+        assert_eq!(clashes(&list, 2), Vec::<usize>::new());
+        assert_eq!(clashes(&list, 4), Vec::<usize>::new());
+        list[1].enabled = false;
+        assert_eq!(clashes(&list, 0), [3]);
+        list[0].enabled = false;
+        assert!(clashes(&list, 0).is_empty(), "an off one takes nothing");
+        list[0].listen = "not a port".into();
+        list[0].enabled = true;
+        assert!(clashes(&list, 0).is_empty());
     }
 
     #[test]
@@ -214,5 +299,18 @@ mod tests {
         .unwrap();
         assert_eq!(f.forward[0].kind, ForwardKind::Dynamic);
         assert_eq!(f.forward[1].kind, ForwardKind::Local);
+        assert!(f.forward[0].enabled, "on unless said");
+        let off: File = toml::from_str(
+            "[[forward]]\nlisten = '1'\ntarget = 'a:1'\nenabled = false\ndescription = 'lab'",
+        )
+        .unwrap();
+        assert!(!off.forward[0].enabled);
+        assert_eq!(off.forward[0].description, "lab");
+        // Written back: the defaults are left out.
+        let text = toml::to_string(&f.forward[1]).unwrap();
+        assert!(
+            !text.contains("enabled") && !text.contains("description"),
+            "{text}"
+        );
     }
 }

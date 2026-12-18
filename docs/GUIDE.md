@@ -322,11 +322,21 @@ target = "localhost:22"      # …reaches this, from here
 [[forward]]                  # ssh -D
 type = "dynamic"
 listen = "1080"              # SOCKS 4/5 proxy here
+enabled = false              # kept, not opened
+description = "lab proxy"
 ```
 
 The editor has the same under *Jump host* and *Tunnels*. A jump host's own
 `jump_host` is followed too, so chains work. Tunnels open after login and
 close with the session.
+
+Each tunnel in the editor has a box that switches it on or off and a
+description under it. Several can be kept for one port, but only one of
+them on: switching one on, or typing a port another switched-on tunnel
+takes, switches the other off and says which. Local and SOCKS tunnels take
+their port on this computer, remote ones on the server, so a local and a
+remote tunnel on the same port can both be on. Tunnels imported from
+another terminal bring their names as descriptions.
 
 ### X11 forwarding
 

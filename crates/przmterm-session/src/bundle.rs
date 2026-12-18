@@ -456,6 +456,27 @@ mod tests {
     }
 
     #[test]
+    fn tunnels_switched_off_and_described_go_through_a_backup() {
+        let here = tempfile::tempdir().unwrap();
+        let text = "host = 'db'\n\
+                    [[forward]]\nlisten = '5432'\ntarget = 'a:5432'\ndescription = 'main'\n\
+                    [[forward]]\nlisten = '5432'\ntarget = 'b:5432'\nenabled = false\n";
+        write(here.path(), "sessions/db.toml", text);
+        let bundle = Bundle::from_text(&backup(here.path()).unwrap().to_text()).unwrap();
+        let there = tempfile::tempdir().unwrap();
+        restore_parts(there.path(), &bundle, &Part::ALL).unwrap();
+        let back = crate::read_session_settings(&there.path().join("sessions/db.toml")).unwrap();
+        let forwards = back.forwards.clone().unwrap();
+        assert_eq!(forwards.len(), 2);
+        assert_eq!(forwards[0].description, "main");
+        assert!(forwards[0].enabled);
+        assert!(!forwards[1].enabled, "still off");
+        // Only the one switched on opens.
+        let s = crate::Session::resolve("db", Vec::new(), "db.toml", &back).unwrap();
+        assert_eq!(s.tunnels.len(), 1);
+    }
+
+    #[test]
     fn backup_and_restore_on_another_machine() {
         let here = tempfile::tempdir().unwrap();
         sample(here.path());

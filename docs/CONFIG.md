@@ -194,6 +194,8 @@ Used when `protocol = "serial"`.
 | `type` | `"local"`, `"remote"` or `"dynamic"` | `"local"` | `local` is `ssh -L` (a port here reaches `target` from the server). `remote` is `ssh -R` (a port on the server reaches `target` from here). `dynamic` is `ssh -D` (a SOCKS proxy here). |
 | `listen` | text | — | Required. A port (`8080`) or `address:port` (`127.0.0.1:8080`, `0.0.0.0:8080`). |
 | `target` | text | — | `host:port`, required for `local` and `remote`. IPv6 hosts go in brackets: `[::1]:22`. |
+| `enabled` | `true` or `false` | `true` | `false` keeps the tunnel in the session without opening it. Two switched-on tunnels cannot take the same port on the same side (here for `local` and `dynamic`, the server for `remote`), whatever their addresses. |
+| `description` | text | `""` | What the tunnel is for, shown under it in the editor. |
 
 ### `[[trigger]]`: automatic answers
 
