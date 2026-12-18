@@ -22,6 +22,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   them all.
 - Session and script lists: the row whose right-click menu is open stays
   lit while the menu is.
+- Deleting a session no longer removes the saved password that another
+  session to the same user, host and port still uses; the passwords that
+  do go are removed without holding up the window (the system may ask
+  about each).
 - Deleting a folder but keeping its sessions no longer stops at a name
   already in the folder above: that session or folder takes ` (2)`, and
   the notice says which.

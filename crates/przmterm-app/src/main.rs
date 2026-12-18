@@ -1856,6 +1856,18 @@ impl PrzmApp {
         }
     }
 
+    /// The saved passwords that go with the sessions `deletion` deletes:
+    /// those no other session uses (the keychain keeps one per
+    /// user@host:port, shared by sessions to the same place).
+    fn passwords_to_forget(&self, deletion: &Deletion) -> Vec<String> {
+        let leaving: Vec<&Session> = match deletion {
+            Deletion::Session(s) => vec![s.as_ref()],
+            Deletion::Many { sessions, .. } => sessions.iter().collect(),
+            Deletion::Folder { .. } => Vec::new(),
+        };
+        unused_accounts(&leaving, &self.sessions.root.all_sessions())
+    }
+
     /// The deletion of what is picked in the session list (what is inside
     /// a picked folder goes with it).
     fn picks_deletion(&self) -> Option<Deletion> {
@@ -7710,15 +7722,11 @@ impl PrzmApp {
                             keep_open = false;
                         }
                         if answer == Some(true) {
+                            let forget = self.passwords_to_forget(&deletion);
                             let result = match &deletion {
-                                Deletion::Session(s) => {
-                                    if let Some(account) = s.password_account() {
-                                        Keychain.delete(&account);
-                                    }
-                                    std::fs::remove_file(&s.path)
-                                        .map(|_| s.name.clone())
-                                        .map_err(|e| e.to_string())
-                                }
+                                Deletion::Session(s) => std::fs::remove_file(&s.path)
+                                    .map(|_| s.name.clone())
+                                    .map_err(|e| e.to_string()),
                                 Deletion::Folder {
                                     dir,
                                     name,
@@ -7745,6 +7753,9 @@ impl PrzmApp {
                                     keep,
                                 } => delete_many(sessions, folders, *keep),
                             };
+                            if result.is_ok() {
+                                forget_passwords(forget);
+                            }
                             self.notice = Some(match result {
                                 Ok(name) => format!("Deleted {name}."),
                                 Err(e) => format!("Cannot delete: {e}"),
@@ -8411,6 +8422,41 @@ fn drag_item(ui: &egui::Ui, response: &egui::Response, path: &std::path::Path, n
     }
 }
 
+/// The password accounts of `leaving` that no other session of `all` uses,
+/// each once.
+fn unused_accounts(leaving: &[&Session], all: &[&Session]) -> Vec<String> {
+    let gone: std::collections::HashSet<&std::path::Path> =
+        leaving.iter().map(|s| s.path.as_path()).collect();
+    let in_use: std::collections::HashSet<String> = all
+        .iter()
+        .filter(|s| !gone.contains(s.path.as_path()))
+        .filter_map(|s| s.password_account())
+        .collect();
+    let mut accounts: Vec<String> = leaving
+        .iter()
+        .filter_map(|s| s.password_account())
+        .filter(|a| !in_use.contains(a))
+        .collect();
+    accounts.sort();
+    accounts.dedup();
+    accounts
+}
+
+/// Removes saved passwords from the keychain, on a thread of its own: the
+/// system may ask about each one (a build other than the one that saved
+/// it), and the window keeps drawing meanwhile.
+fn forget_passwords(accounts: Vec<String>) {
+    if accounts.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for account in &accounts {
+            Keychain.delete(account);
+        }
+        tracing::info!("forgot {} saved password(s)", accounts.len());
+    });
+}
+
 /// Deletes several sessions and folders: what was deleted, or what could
 /// not be.
 fn delete_many(
@@ -8422,9 +8468,6 @@ fn delete_many(
     let mut errors = Vec::new();
     let mut renames = String::new();
     for s in sessions {
-        if let Some(account) = s.password_account() {
-            Keychain.delete(&account);
-        }
         match std::fs::remove_file(&s.path) {
             Ok(()) => done += 1,
             Err(e) => errors.push(format!("{}: {e}", s.name)),
@@ -9568,7 +9611,33 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::InFront;
+    use super::{InFront, Session, unused_accounts};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_password_shared_with_a_session_that_stays_is_kept() {
+        let at = |path: &str, address: &str| {
+            let mut s = Session::quick_connect(address).unwrap();
+            s.path = PathBuf::from(path);
+            s
+        };
+        let root = at("10.0.0.1.toml", "ops@10.0.0.1");
+        let copy = at("Old/10.0.0.1.toml", "ops@10.0.0.1");
+        let alone = at("Old/r2.toml", "ops@10.0.0.2");
+        let twice = at("Old/r2 (2).toml", "ops@10.0.0.2");
+        let all = [&root, &copy, &alone, &twice];
+        assert_eq!(
+            unused_accounts(&[&copy, &alone, &twice], &all),
+            ["ops@10.0.0.2:22"],
+            "10.0.0.1's is still used at the top; 10.0.0.2's once"
+        );
+        assert_eq!(unused_accounts(&[&root, &copy], &all), ["ops@10.0.0.1:22"]);
+        let none = Session::quick_connect("10.0.0.3").unwrap();
+        assert!(
+            unused_accounts(&[&none], &[&none]).is_empty(),
+            "no user, no password"
+        );
+    }
 
     #[test]
     fn keys_arriving_count_as_the_window_in_front() {
