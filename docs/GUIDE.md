@@ -133,7 +133,8 @@ folder at the top level, *Expand all*, *Collapse all*, *Reload*, the
 session defaults and the settings folder. Folders closed stay closed the next
 time PrzmTerm starts. Deleting a folder can keep what is in
 it: its sessions and subfolders move up a level and keep the folder's
-settings (written into each), so they connect as before.
+settings (written into each), so they connect as before. One whose name is
+already in the folder above takes ` (2)` (or the next free number).
 
 ### The settings windows
 

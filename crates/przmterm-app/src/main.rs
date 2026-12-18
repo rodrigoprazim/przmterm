@@ -7726,7 +7726,12 @@ impl PrzmApp {
                                     sessions,
                                 } if *keep && *sessions > 0 => {
                                     przmterm_session::dissolve_folder(dir)
-                                        .map(|_| format!("{name}; its sessions moved up"))
+                                        .map(|done| {
+                                            format!(
+                                                "{name}; its sessions moved up{}",
+                                                done.renames()
+                                            )
+                                        })
                                         .map_err(|e| e.to_string())
                                 }
                                 Deletion::Folder { dir, name, .. } => {
@@ -8415,6 +8420,7 @@ fn delete_many(
 ) -> Result<String, String> {
     let mut done = 0;
     let mut errors = Vec::new();
+    let mut renames = String::new();
     for s in sessions {
         if let Some(account) = s.password_account() {
             Keychain.delete(&account);
@@ -8426,7 +8432,7 @@ fn delete_many(
     }
     for (dir, name, inside) in folders {
         let result = if keep && *inside > 0 {
-            przmterm_session::dissolve_folder(dir).map(|_| ())
+            przmterm_session::dissolve_folder(dir).map(|d| renames.push_str(&d.renames()))
         } else {
             przmterm_session::delete_folder(dir)
         };
@@ -8442,9 +8448,12 @@ fn delete_many(
         format!("{done} items")
     };
     if errors.is_empty() {
-        Ok(what)
+        Ok(format!("{what}{renames}"))
     } else {
-        Err(format!("deleted {what}; not {}", errors.join("; ")))
+        Err(format!(
+            "deleted {what}{renames}; not {}",
+            errors.join("; ")
+        ))
     }
 }
 

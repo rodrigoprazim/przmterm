@@ -22,6 +22,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   them all.
 - Session and script lists: the row whose right-click menu is open stays
   lit while the menu is.
+- Deleting a folder but keeping its sessions no longer stops at a name
+  already in the folder above: that session or folder takes ` (2)`, and
+  the notice says which.
 - Import: one window for every source. *File* › *Restore or Import…* and
   *Import from Another Terminal…* (also in **+** by the session list) open
   it: choose where from, pick the file and **Next**; **Back** in the next
