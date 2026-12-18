@@ -1621,7 +1621,7 @@ pub fn delete_folder(dir: &Path) -> Result<(), SessionError> {
 /// settings, written into each of them where they set nothing of their own,
 /// so they connect as before. Nothing moves if a name is taken above.
 /// Returns how many sessions and folders moved.
-pub fn dissolve_folder(dir: &Path) -> Result<usize, SessionError> {
+pub fn dissolve_folder(dir: &Path) -> Result<Dissolved, SessionError> {
     let invalid = |path: &Path, reason: String| SessionError::Invalid {
         path: path.to_path_buf(),
         reason,
@@ -1638,25 +1638,40 @@ pub fn dissolve_folder(dir: &Path) -> Result<usize, SessionError> {
     own.color = None;
     own.description = None;
     let mut items = Vec::new();
+    let mut renamed = Vec::new();
+    let mut taken = std::collections::HashSet::new();
     for entry in fs::read_dir(dir).map_err(io(dir))?.flatten() {
         let name = entry.file_name();
         if name == FOLDER_FILE {
             continue;
         }
-        let target = parent.join(&name);
-        if target.exists() {
-            return Err(invalid(
-                &target,
-                format!(
-                    "“{}” is already in the folder above",
-                    Path::new(&name)
-                        .file_stem()
-                        .unwrap_or(&name)
-                        .to_string_lossy()
-                ),
-            ));
+        let from = entry.path();
+        // A name already above: this one takes " (2)", " (3)"…
+        let (stem, ext) = if from.is_dir() {
+            (name.to_string_lossy().into_owned(), String::new())
+        } else {
+            let path = Path::new(&name);
+            (
+                path.file_stem()
+                    .unwrap_or(&name)
+                    .to_string_lossy()
+                    .into_owned(),
+                path.extension()
+                    .map(|e| format!(".{}", e.to_string_lossy()))
+                    .unwrap_or_default(),
+            )
+        };
+        let mut target = parent.join(&name);
+        let mut n = 2;
+        while target.exists() || taken.contains(&target) {
+            target = parent.join(format!("{stem} ({n}){ext}"));
+            n += 1;
         }
-        items.push((entry.path(), target));
+        if n > 2 {
+            renamed.push((stem.clone(), format!("{stem} ({})", n - 1)));
+        }
+        taken.insert(target.clone());
+        items.push((from, target));
     }
     let keep_settings = own != SessionSettings::default();
     for (from, to) in &items {
@@ -1672,7 +1687,34 @@ pub fn dissolve_folder(dir: &Path) -> Result<usize, SessionError> {
         fs::rename(from, to).map_err(io(from))?;
     }
     fs::remove_dir_all(dir).map_err(io(dir))?;
-    Ok(items.len())
+    Ok(Dissolved {
+        moved: items.len(),
+        renamed,
+    })
+}
+
+/// What [`dissolve_folder`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dissolved {
+    /// Sessions and folders moved up.
+    pub moved: usize,
+    /// Those whose name was taken above: old and new name.
+    pub renamed: Vec<(String, String)>,
+}
+
+impl Dissolved {
+    /// "; X became X (2)" for a notice, empty when nothing was renamed.
+    pub fn renames(&self) -> String {
+        if self.renamed.is_empty() {
+            return String::new();
+        }
+        let list: Vec<String> = self
+            .renamed
+            .iter()
+            .map(|(old, new)| format!("“{old}” became “{new}”"))
+            .collect();
+        format!("; names taken above: {}", list.join(", "))
+    }
 }
 
 /// Sets the colour of the folder `dir` in the session list (`#rrggbb`), or
@@ -2484,7 +2526,9 @@ mod tests {
         write(dir, "sessions/Lab/Core/folder.toml", "port = 22");
         write(dir, "sessions/Lab/Core/c1.toml", "host = 'c1'");
         let sessions = dir.join(SESSIONS_DIR);
-        assert_eq!(dissolve_folder(&sessions.join("Lab")).unwrap(), 3);
+        let done = dissolve_folder(&sessions.join("Lab")).unwrap();
+        assert_eq!((done.moved, done.renamed.len()), (3, 0));
+        assert_eq!(done.renames(), "");
         assert!(!sessions.join("Lab").exists());
         let r1 = read_session_settings(&sessions.join("r1.toml")).unwrap();
         assert_eq!(
@@ -2500,12 +2544,38 @@ mod tests {
         );
         assert!(sessions.join("Core/c1.toml").is_file());
 
-        // A name taken above: nothing moves.
+        // Names taken above: renamed, the ones there kept.
         write(dir, "sessions/Edge/r1.toml", "host = 'other'");
+        write(dir, "sessions/Edge/10.0.0.1.toml", "host = '10.0.0.1'");
+        write(dir, "sessions/10.0.0.1.toml", "host = 'mine'");
+        write(dir, "sessions/10.0.0.1 (2).toml", "host = 'mine too'");
+        write(dir, "sessions/Edge/Core/folder.toml", "");
         write(dir, "sessions/Edge/e1.toml", "host = 'e1'");
-        assert!(dissolve_folder(&sessions.join("Edge")).is_err());
-        assert!(sessions.join("Edge/e1.toml").is_file());
-        assert!(!sessions.join("e1.toml").exists());
+        let done = dissolve_folder(&sessions.join("Edge")).unwrap();
+        assert_eq!(done.moved, 4);
+        let mut renamed = done.renamed.clone();
+        renamed.sort();
+        assert_eq!(
+            renamed,
+            [
+                ("10.0.0.1".to_string(), "10.0.0.1 (3)".to_string()),
+                ("Core".to_string(), "Core (2)".to_string()),
+                ("r1".to_string(), "r1 (2)".to_string()),
+            ]
+        );
+        assert!(done.renames().contains("“r1” became “r1 (2)”"));
+        let host = |f: &str| read_session_settings(&sessions.join(f)).unwrap().host;
+        assert_eq!(
+            host("r1.toml").as_deref(),
+            Some("r1"),
+            "the one above stays"
+        );
+        assert_eq!(host("r1 (2).toml").as_deref(), Some("other"));
+        assert_eq!(host("10.0.0.1.toml").as_deref(), Some("mine"));
+        assert_eq!(host("10.0.0.1 (3).toml").as_deref(), Some("10.0.0.1"));
+        assert!(sessions.join("Core (2)").is_dir());
+        assert!(sessions.join("e1.toml").is_file());
+        assert!(!sessions.join("Edge").exists());
     }
 
     #[test]

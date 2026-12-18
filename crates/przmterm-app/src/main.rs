@@ -27,6 +27,7 @@ mod menubar;
 mod opener;
 mod openpgp;
 mod pane;
+mod picks;
 mod problems;
 mod scripteditor;
 mod scriptguide;
@@ -1397,6 +1398,11 @@ struct PrzmApp {
     side_search_focus: bool,
     /// The arrows and Enter in the session list and in the script list.
     session_nav: treenav::TreeNav,
+    /// Sessions and folders picked in the unlocked list.
+    session_picks: picks::Picks,
+    /// The search the picks were last checked against: what it hides
+    /// leaves the picks.
+    picks_filter: String,
     script_nav: treenav::TreeNav,
     /// How wide the list is, pinned or opened over the terminal.
     sessions_width: f32,
@@ -1579,6 +1585,10 @@ enum TreeAction {
     FolderOpen(String, bool),
     /// Read the sessions again.
     Reload,
+    /// A row clicked while the list is unlocked: picked as said.
+    Pick(PathBuf, picks::How),
+    /// Delete what is picked.
+    DeletePicks,
     GlobalSettings,
     /// Show the settings folder in the file manager.
     ShowSettingsFolder,
@@ -1621,6 +1631,14 @@ enum CloseRequest {
 #[derive(Clone)]
 enum Deletion {
     Session(Box<Session>),
+    /// Several sessions and folders picked in the list.
+    Many {
+        sessions: Vec<Session>,
+        /// Folders: path, name and how many sessions are in them.
+        folders: Vec<(PathBuf, String, usize)>,
+        /// The folders' sessions move up a level instead of going too.
+        keep: bool,
+    },
     Folder {
         dir: PathBuf,
         name: String,
@@ -1667,6 +1685,8 @@ impl PrzmApp {
             side_held: false,
             side_search_focus: false,
             session_nav: treenav::TreeNav::default(),
+            session_picks: picks::Picks::default(),
+            picks_filter: String::new(),
             script_nav: treenav::TreeNav::default(),
             sessions_width: (prefs.session_list.width as f32).max(SESSIONS_NARROWEST),
             sessions_pinnings: 0,
@@ -1836,7 +1856,76 @@ impl PrzmApp {
         }
     }
 
+    /// The saved passwords that go with the sessions `deletion` deletes:
+    /// those no other session uses (the keychain keeps one per
+    /// user@host:port, shared by sessions to the same place).
+    fn passwords_to_forget(&self, deletion: &Deletion) -> Vec<String> {
+        let leaving: Vec<&Session> = match deletion {
+            Deletion::Session(s) => vec![s.as_ref()],
+            Deletion::Many { sessions, .. } => sessions.iter().collect(),
+            Deletion::Folder { .. } => Vec::new(),
+        };
+        unused_accounts(&leaving, &self.sessions.root.all_sessions())
+    }
+
+    /// The deletion of what is picked in the session list (what is inside
+    /// a picked folder goes with it).
+    fn picks_deletion(&self) -> Option<Deletion> {
+        let mut sessions = Vec::new();
+        let mut folders = Vec::new();
+        let all = self.sessions.root.all_sessions();
+        for path in self.session_picks.top() {
+            if let Some(f) = find_folder(&self.sessions.root, &path) {
+                folders.push((f.dir.clone(), f.name.clone(), f.session_count()));
+            } else if let Some(s) = all.iter().find(|s| s.path == path) {
+                sessions.push((*s).clone());
+            }
+        }
+        (sessions.len() + folders.len() > 0).then_some(Deletion::Many {
+            sessions,
+            folders,
+            keep: false,
+        })
+    }
+
+    /// Moves what is picked into `dir` (not a folder into itself or inside
+    /// itself).
+    fn move_picks(&mut self, dir: &std::path::Path) {
+        let mut moved = 0;
+        let mut errors = Vec::new();
+        for path in self.session_picks.top() {
+            if path == dir || dir.starts_with(&path) || path.parent() == Some(dir) {
+                continue;
+            }
+            let result = if path.is_dir() {
+                przmterm_session::move_folder(&path, dir)
+            } else {
+                przmterm_session::move_session(&path, dir)
+            };
+            match result {
+                Ok(_) => moved += 1,
+                Err(e) => errors.push(format!(
+                    "{}: {e}",
+                    path.file_stem().unwrap_or_default().to_string_lossy()
+                )),
+            }
+        }
+        self.notice = Some(if errors.is_empty() {
+            match moved {
+                0 => "Already there.".to_string(),
+                1 => "Moved 1 item.".to_string(),
+                n => format!("Moved {n} items."),
+            }
+        } else {
+            format!("Moved {moved}; cannot move {}", errors.join("; "))
+        });
+        // The picks moved: their paths are gone.
+        self.session_picks.clear();
+        self.reload_sessions();
+    }
+
     fn reload_sessions(&mut self) -> Vec<String> {
+        self.session_picks.retain(|p| p.exists());
         if let Some(dir) = &self.config_dir {
             self.sessions = SessionTree::load(dir);
             tracing::debug!(
@@ -2875,6 +2964,7 @@ impl PrzmApp {
             .clicked()
         {
             self.drag_unlocked = !self.drag_unlocked;
+            self.session_picks.clear();
         }
     }
 
@@ -3035,9 +3125,27 @@ impl PrzmApp {
                         self.tree_expand.take(),
                         &self.prefs.closed_folders,
                         &mut self.session_nav,
+                        &self.session_picks,
                     );
                 }
                 self.session_nav.end();
+                // A new search: what it hides leaves the picks.
+                let filter = self.session_filter.trim().to_lowercase();
+                if filter != self.picks_filter {
+                    if !filter.is_empty() {
+                        let shown = self.session_nav.order_paths();
+                        self.session_picks
+                            .retain(|p| shown.contains(&p.to_path_buf()));
+                    }
+                    self.picks_filter = filter;
+                }
+                // Esc with the pointer on the list lets the picks go.
+                if !self.session_picks.is_empty()
+                    && ui.rect_contains_pointer(ui.max_rect())
+                    && ui.input(|i| i.key_pressed(Key::Escape))
+                {
+                    self.session_picks.clear();
+                }
                 if !self.sessions.errors.is_empty() {
                     ui.separator();
                     let n = self.sessions.errors.len();
@@ -3066,6 +3174,9 @@ impl PrzmApp {
                 if self.config_dir.is_some() {
                     let room = ui.available_size().max(egui::vec2(0.0, 40.0));
                     let (_, rest) = ui.allocate_exact_size(room, egui::Sense::click());
+                    if rest.clicked() {
+                        self.session_picks.clear();
+                    }
                     rest.context_menu(|ui| list_menu(ui, &mut picked));
                 }
                 {
@@ -3079,6 +3190,20 @@ impl PrzmApp {
                             TreeAction::Duplicate(s) => self.editor = Some(Editor::duplicate(&s)),
                             TreeAction::Delete(s) => {
                                 self.confirm_delete = Some(Deletion::Session(Box::new(s)))
+                            }
+                            TreeAction::Pick(path, how) => {
+                                let order = self.session_nav.order_paths();
+                                self.session_picks.click(&path, how, &order);
+                            }
+                            TreeAction::DeletePicks => {
+                                self.confirm_delete = self.picks_deletion();
+                            }
+                            // Dragging one of several picked: all of them go.
+                            TreeAction::Move(path, dir)
+                                if self.session_picks.len() > 1
+                                    && self.session_picks.contains(&path) =>
+                            {
+                                self.move_picks(&dir);
                             }
                             TreeAction::Move(path, dir) => {
                                 let moved = if path.is_dir() {
@@ -7500,6 +7625,29 @@ impl PrzmApp {
                         }
                     },
                 ),
+                Deletion::Many {
+                    sessions, folders, ..
+                } => {
+                    let names: Vec<String> = folders
+                        .iter()
+                        .map(|(_, name, _)| format!("“{name}” (folder)"))
+                        .chain(sessions.iter().map(|s| format!("“{}”", s.name)))
+                        .collect();
+                    const SHOWN: usize = 10;
+                    let mut list = names
+                        .iter()
+                        .take(SHOWN)
+                        .map(|n| format!("  {n}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if names.len() > SHOWN {
+                        list.push_str(&format!("\n  and {} more", names.len() - SHOWN));
+                    }
+                    (
+                        "Delete items",
+                        format!("Delete these {} items?\n{list}", names.len()),
+                    )
+                }
             };
             // Where kept sessions go: the folder above, or the top level.
             let above = match &deletion {
@@ -7514,7 +7662,7 @@ impl PrzmApp {
                     .map_or("the top level".to_string(), |n| {
                         format!("“{}”", n.to_string_lossy())
                     }),
-                Deletion::Session(_) => String::new(),
+                Deletion::Session(_) | Deletion::Many { .. } => String::new(),
             };
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
@@ -7543,6 +7691,25 @@ impl PrzmApp {
                         });
                         ui.add_space(4.0);
                     }
+                    if let Some(Deletion::Many { folders, keep, .. }) = &mut self.confirm_delete {
+                        let inside: usize = folders.iter().map(|(_, _, n)| n).sum();
+                        if inside > 0 {
+                            ui.add_space(4.0);
+                            let what = if inside == 1 {
+                                "Keep the session in the folders".to_string()
+                            } else {
+                                format!("Keep the {inside} sessions in the folders")
+                            };
+                            theme::checkbox(ui, keep, what);
+                            ui.weak(if *keep {
+                                "They move up a level, with their folder's settings, \
+                                 and its subfolders with them."
+                            } else {
+                                "They are deleted with the folders."
+                            });
+                            ui.add_space(4.0);
+                        }
+                    }
                     ui.horizontal(|ui| {
                         // It deletes: the keyboard starts on Cancel.
                         let answer = crate::widgets::question_buttons(
@@ -7555,15 +7722,11 @@ impl PrzmApp {
                             keep_open = false;
                         }
                         if answer == Some(true) {
+                            let forget = self.passwords_to_forget(&deletion);
                             let result = match &deletion {
-                                Deletion::Session(s) => {
-                                    if let Some(account) = s.password_account() {
-                                        Keychain.delete(&account);
-                                    }
-                                    std::fs::remove_file(&s.path)
-                                        .map(|_| s.name.clone())
-                                        .map_err(|e| e.to_string())
-                                }
+                                Deletion::Session(s) => std::fs::remove_file(&s.path)
+                                    .map(|_| s.name.clone())
+                                    .map_err(|e| e.to_string()),
                                 Deletion::Folder {
                                     dir,
                                     name,
@@ -7571,7 +7734,12 @@ impl PrzmApp {
                                     sessions,
                                 } if *keep && *sessions > 0 => {
                                     przmterm_session::dissolve_folder(dir)
-                                        .map(|_| format!("{name}; its sessions moved up"))
+                                        .map(|done| {
+                                            format!(
+                                                "{name}; its sessions moved up{}",
+                                                done.renames()
+                                            )
+                                        })
                                         .map_err(|e| e.to_string())
                                 }
                                 Deletion::Folder { dir, name, .. } => {
@@ -7579,7 +7747,15 @@ impl PrzmApp {
                                         .map(|_| name.clone())
                                         .map_err(|e| e.to_string())
                                 }
+                                Deletion::Many {
+                                    sessions,
+                                    folders,
+                                    keep,
+                                } => delete_many(sessions, folders, *keep),
                             };
+                            if result.is_ok() {
+                                forget_passwords(forget);
+                            }
                             self.notice = Some(match result {
                                 Ok(name) => format!("Deleted {name}."),
                                 Err(e) => format!("Cannot delete: {e}"),
@@ -8000,6 +8176,7 @@ enum RowKind {
 fn tree_row(
     ui: &mut egui::Ui,
     drag: bool,
+    picked: bool,
     kind: RowKind,
     text: egui::WidgetText,
 ) -> egui::Response {
@@ -8030,14 +8207,32 @@ fn tree_row(
     if ui.is_rect_visible(rect) {
         // Lit while the pointer is anywhere on the row, its buttons too (a
         // script's run, edit and delete): name and all, without flickering.
-        let lit = response.hovered() || response.dragged() || ui.rect_contains_pointer(rect);
+        // Its right-click menu open: lit too, to show whose menu it is.
+        let lit = response.hovered()
+            || response.dragged()
+            || ui.rect_contains_pointer(rect)
+            || response.context_menu_opened();
         let visuals = if lit {
             ui.visuals().widgets.hovered
         } else {
             ui.style().interact_selectable(&response, false)
         };
         let painter = ui.painter();
-        if lit {
+        if picked {
+            painter.rect_filled(
+                rect,
+                visuals.corner_radius,
+                ui.visuals().selection.bg_fill.gamma_multiply(0.75),
+            );
+            if lit {
+                painter.rect_stroke(
+                    rect,
+                    visuals.corner_radius,
+                    egui::Stroke::new(1.0, ui.visuals().selection.bg_fill),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        } else if lit {
             painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
         }
         let color = match kind {
@@ -8227,6 +8422,113 @@ fn drag_item(ui: &egui::Ui, response: &egui::Response, path: &std::path::Path, n
     }
 }
 
+/// The password accounts of `leaving` that no other session of `all` uses,
+/// each once.
+fn unused_accounts(leaving: &[&Session], all: &[&Session]) -> Vec<String> {
+    let gone: std::collections::HashSet<&std::path::Path> =
+        leaving.iter().map(|s| s.path.as_path()).collect();
+    let in_use: std::collections::HashSet<String> = all
+        .iter()
+        .filter(|s| !gone.contains(s.path.as_path()))
+        .filter_map(|s| s.password_account())
+        .collect();
+    let mut accounts: Vec<String> = leaving
+        .iter()
+        .filter_map(|s| s.password_account())
+        .filter(|a| !in_use.contains(a))
+        .collect();
+    accounts.sort();
+    accounts.dedup();
+    accounts
+}
+
+/// Removes saved passwords from the keychain, on a thread of its own: the
+/// system may ask about each one (a build other than the one that saved
+/// it), and the window keeps drawing meanwhile.
+fn forget_passwords(accounts: Vec<String>) {
+    if accounts.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for account in &accounts {
+            Keychain.delete(account);
+        }
+        tracing::info!("forgot {} saved password(s)", accounts.len());
+    });
+}
+
+/// Deletes several sessions and folders: what was deleted, or what could
+/// not be.
+fn delete_many(
+    sessions: &[Session],
+    folders: &[(PathBuf, String, usize)],
+    keep: bool,
+) -> Result<String, String> {
+    let mut done = 0;
+    let mut errors = Vec::new();
+    let mut renames = String::new();
+    for s in sessions {
+        match std::fs::remove_file(&s.path) {
+            Ok(()) => done += 1,
+            Err(e) => errors.push(format!("{}: {e}", s.name)),
+        }
+    }
+    for (dir, name, inside) in folders {
+        let result = if keep && *inside > 0 {
+            przmterm_session::dissolve_folder(dir).map(|d| renames.push_str(&d.renames()))
+        } else {
+            przmterm_session::delete_folder(dir)
+        };
+        match result {
+            Ok(_) => done += 1,
+            Err(e) => errors.push(format!("{name}: {e}")),
+        }
+    }
+    tracing::info!("deleted {done} items from the session list");
+    let what = if done == 1 {
+        "1 item".to_string()
+    } else {
+        format!("{done} items")
+    };
+    if errors.is_empty() {
+        Ok(format!("{what}{renames}"))
+    } else {
+        Err(format!(
+            "deleted {what}{renames}; not {}",
+            errors.join("; ")
+        ))
+    }
+}
+
+/// The folder at `dir`, anywhere in the tree.
+fn find_folder<'a>(folder: &'a Folder, dir: &std::path::Path) -> Option<&'a Folder> {
+    folder.folders.iter().find_map(|f| {
+        if f.dir == dir {
+            Some(f)
+        } else {
+            find_folder(f, dir)
+        }
+    })
+}
+
+/// What a dragged row shows by the pointer: its name, or how many go when
+/// it is one of several picked.
+fn drag_label(picks: &picks::Picks, path: &std::path::Path, name: &str) -> String {
+    if picks.len() > 1 && picks.contains(path) {
+        format!("{} items", picks.top().len())
+    } else {
+        name.to_string()
+    }
+}
+
+/// The right-click menu of one of several picked rows.
+fn picks_menu(ui: &mut egui::Ui, n: usize, picked: &mut Vec<TreeAction>) {
+    if ui.button(format!("Delete {n} items…")).clicked() {
+        picked.push(TreeAction::DeletePicks);
+        ui.close();
+    }
+}
+
 /// The menu of the session list's free space: what the list as a whole
 /// can do.
 fn list_menu(ui: &mut egui::Ui, picked: &mut Vec<TreeAction>) {
@@ -8272,7 +8574,10 @@ fn folder_ui(
     expand: Option<bool>,
     closed: &std::collections::BTreeSet<String>,
     nav: &mut treenav::TreeNav,
+    picks: &picks::Picks,
 ) {
+    // Several picked, this one among them: its menu is for all of them.
+    let many = |path: &std::path::Path| drag && picks.len() > 1 && picks.contains(path);
     for f in &folder.folders {
         if !filter.is_empty() && !f.all_sessions().iter().any(|s| session_matches(s, filter)) {
             continue;
@@ -8299,16 +8604,30 @@ fn folder_ui(
             ui,
             |ui| {
                 let color = theme::folder_color(f.own.color.as_deref());
-                tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
+                tree_row(
+                    ui,
+                    drag,
+                    picks.contains(&f.dir),
+                    RowKind::Folder(color),
+                    f.name.clone().into(),
+                )
             },
             |ui| {
-                folder_ui(ui, f, picked, drag, filter, open, expand, closed, nav);
+                folder_ui(
+                    ui, f, picked, drag, filter, open, expand, closed, nav, picks,
+                );
             },
         );
         let r = header.inner;
         nav.drawn(ui, at, &r);
+        // Unlocked, a click picks it too; Ctrl or Shift only pick.
+        let how = picks::How::from(ui.input(|i| i.modifiers));
+        if drag && r.clicked() {
+            picked.push(TreeAction::Pick(f.dir.clone(), how));
+        }
         // A click on the name opens or closes it, like the arrow.
         if r.clicked()
+            && (!drag || how == picks::How::Only)
             && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
         {
             state.toggle(ui);
@@ -8321,7 +8640,7 @@ fn folder_ui(
             picked.push(TreeAction::FolderOpen(key, now_open));
         }
         if drag {
-            drag_item(ui, &r, &f.dir, &f.name);
+            drag_item(ui, &r, &f.dir, &drag_label(picks, &f.dir, &f.name));
             // Not onto itself (nor, as move_folder checks, inside itself).
             let dropped = |p: &DragItem| p.0 != f.dir;
             if r.dnd_hover_payload::<DragItem>()
@@ -8355,6 +8674,10 @@ fn folder_ui(
         })
         .context_menu(|ui| {
             crate::theme::compact_menu(ui);
+            if many(&f.dir) {
+                picks_menu(ui, picks.top().len(), picked);
+                return;
+            }
             if ui.button("New session here").clicked() {
                 picked.push(TreeAction::NewSession(f.trail.clone()));
                 ui.close();
@@ -8414,12 +8737,22 @@ fn folder_ui(
             open: is_open,
             color: theme::folder_color(s.color.as_deref()),
         };
-        let response = tree_row(ui, drag, kind, s.name.clone().into());
+        let response = tree_row(
+            ui,
+            drag,
+            picks.contains(&s.path),
+            kind,
+            s.name.clone().into(),
+        );
+        if drag && response.clicked() {
+            let how = picks::How::from(ui.input(|i| i.modifiers));
+            picked.push(TreeAction::Pick(s.path.clone(), how));
+        }
         if nav.row(ui, treenav::Row::Item(s.path.clone()), &response) {
             picked.push(TreeAction::Connect(s.clone()));
         }
         if drag {
-            drag_item(ui, &response, &s.path, &s.name);
+            drag_item(ui, &response, &s.path, &drag_label(picks, &s.path, &s.name));
         }
         let response = response.on_hover_text(if drag {
             "Drag onto a folder to move it".to_string()
@@ -8440,6 +8773,10 @@ fn folder_ui(
         }
         response.context_menu(|ui| {
             crate::theme::compact_menu(ui);
+            if many(&s.path) {
+                picks_menu(ui, picks.top().len(), picked);
+                return;
+            }
             if ui.button("Connect").clicked() {
                 picked.push(TreeAction::Connect(s.clone()));
                 ui.close();
@@ -9274,7 +9611,33 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::InFront;
+    use super::{InFront, Session, unused_accounts};
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_password_shared_with_a_session_that_stays_is_kept() {
+        let at = |path: &str, address: &str| {
+            let mut s = Session::quick_connect(address).unwrap();
+            s.path = PathBuf::from(path);
+            s
+        };
+        let root = at("10.0.0.1.toml", "ops@10.0.0.1");
+        let copy = at("Old/10.0.0.1.toml", "ops@10.0.0.1");
+        let alone = at("Old/r2.toml", "ops@10.0.0.2");
+        let twice = at("Old/r2 (2).toml", "ops@10.0.0.2");
+        let all = [&root, &copy, &alone, &twice];
+        assert_eq!(
+            unused_accounts(&[&copy, &alone, &twice], &all),
+            ["ops@10.0.0.2:22"],
+            "10.0.0.1's is still used at the top; 10.0.0.2's once"
+        );
+        assert_eq!(unused_accounts(&[&root, &copy], &all), ["ops@10.0.0.1:22"]);
+        let none = Session::quick_connect("10.0.0.3").unwrap();
+        assert!(
+            unused_accounts(&[&none], &[&none]).is_empty(),
+            "no user, no password"
+        );
+    }
 
     #[test]
     fn keys_arriving_count_as_the_window_in_front() {

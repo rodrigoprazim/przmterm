@@ -133,7 +133,8 @@ folder at the top level, *Expand all*, *Collapse all*, *Reload*, the
 session defaults and the settings folder. Folders closed stay closed the next
 time PrzmTerm starts. Deleting a folder can keep what is in
 it: its sessions and subfolders move up a level and keep the folder's
-settings (written into each), so they connect as before.
+settings (written into each), so they connect as before. One whose name is
+already in the folder above takes ` (2)` (or the next free number).
 
 ### The settings windows
 
@@ -185,6 +186,18 @@ use the default (sessions with their own value keep it), all of them
 
 Unlock the padlock next to *Sessions* to drag sessions and folders (by the
 dots before their names) onto another folder, or to the top level.
+
+While it is unlocked, a click picks a session or folder; Ctrl+click
+(⌘+click on macOS) adds or takes one away, and Shift+click picks the rows
+from the last one picked. Right-click one of several picked for
+**Delete N items…**, asked once for all of them (with the choice to keep
+the sessions of picked folders); drag one of them to move them all. What
+is inside a picked folder goes with it. Esc (with the pointer on the
+list), a click on the free space below or locking again lets the picks
+go; a search lets go of what it hides.
+
+The row whose right-click menu is open stays lit, so you can see whose
+menu it is.
 
 A sample tree is in [examples/config](../examples/config). Try it with
 `PRZMTERM_HOME=examples/config cargo run`.

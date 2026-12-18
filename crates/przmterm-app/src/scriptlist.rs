@@ -582,7 +582,13 @@ fn script_folder_ui(
             ui,
             |ui| {
                 let color = crate::theme::folder_color(f.color.as_deref());
-                tree_row(ui, drag, RowKind::Folder(color), f.name.clone().into())
+                tree_row(
+                    ui,
+                    drag,
+                    false,
+                    RowKind::Folder(color),
+                    f.name.clone().into(),
+                )
             },
             |ui| {
                 script_folder_ui(ui, f, picked, drag, filter, expand, closed, nav);
@@ -668,7 +674,13 @@ fn script_folder_ui(
             continue;
         }
         let color = crate::theme::folder_color(s.color.as_deref());
-        let response = tree_row(ui, drag, RowKind::Script(color), s.name.clone().into());
+        let response = tree_row(
+            ui,
+            drag,
+            false,
+            RowKind::Script(color),
+            s.name.clone().into(),
+        );
         if nav.row(ui, crate::treenav::Row::Item(s.path.clone()), &response) {
             picked.push(ScriptAction::Run(s.path.clone()));
         }
