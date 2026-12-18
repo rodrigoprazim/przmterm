@@ -603,6 +603,9 @@ fn local_forward(line: &str) -> Option<Forward> {
             port,
         }
         .to_string(),
+        // SecureCRT names its tunnels.
+        description: parts[1].to_string(),
+        ..Forward::default()
     };
     forward.tunnel().is_ok().then_some(forward)
 }
@@ -1541,6 +1544,8 @@ mod tests {
             ("8080", "localhost:80"),
             "the server itself"
         );
+        assert_eq!(forwards[0].description, "web", "its name");
+        assert!(forwards[0].enabled);
         assert_eq!(
             (forwards[1].listen.as_str(), forwards[1].target.as_str()),
             ("15432", "192.0.2.30:5432")

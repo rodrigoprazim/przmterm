@@ -190,6 +190,8 @@ pub struct Editor {
     flow_control: Option<FlowControl>,
     /// Serial ports found, listed when the port menu opens.
     ports: Option<Vec<PortInfo>>,
+    /// Which tunnel was switched off for taking another's port.
+    tunnel_note: Option<String>,
     term_type: Option<String>,
     scrollback: String,
     /// `Some("")` is the built-in font (over an inherited one).
@@ -445,6 +447,20 @@ impl Context {
     }
 }
 
+/// Two switched-on tunnels of `list` that take the same port, said.
+fn port_clash(list: &[Forward]) -> Option<String> {
+    let (i, j) = (0..list.len()).find_map(|i| {
+        przmterm_core::forward::clashes(list, i)
+            .first()
+            .map(|&j| (i, j))
+    })?;
+    Some(format!(
+        "Tunnels {} and {} take the same port: switch one off",
+        i + 1,
+        j + 1
+    ))
+}
+
 impl Editor {
     pub fn new_session(trail: &[String]) -> Self {
         Self::from_settings(
@@ -607,6 +623,7 @@ impl Editor {
             stop_bits: s.stop_bits,
             flow_control: s.flow_control,
             ports: None,
+            tunnel_note: None,
             term_type: s.terminal.term_type.clone(),
             scrollback: text(&s.terminal.scrollback),
             font: s.terminal.font.clone(),
@@ -767,6 +784,9 @@ impl Editor {
                         .collect();
                     for (i, f) in list.iter().enumerate() {
                         f.tunnel().map_err(|e| format!("Tunnel {}: {e}", i + 1))?;
+                    }
+                    if let Some(clash) = port_clash(&list) {
+                        return Err(clash);
                     }
                     Some(list)
                 }
@@ -1097,6 +1117,8 @@ impl Editor {
                 .find_map(|(i, f)| f.tunnel().err().map(|e| format!("Tunnel {}: {e}", i + 1)));
             if let Some(wrong) = wrong {
                 errors.insert("forward", wrong);
+            } else if let Some(clash) = port_clash(list) {
+                errors.insert("forward", clash);
             }
         }
         if let Some(format) = opt(&self.log_stamp_format)
@@ -1942,10 +1964,20 @@ impl Editor {
                 return;
             };
             let mut remove = None;
+            let mut changed = None;
             // Room kept at the end of each row for ×.
             let buttons = ui.spacing().interact_size.y + ui.spacing().item_spacing.x;
+            let mut indent = 0.0;
             for (i, f) in list.iter_mut().enumerate() {
+                let before = (f.enabled, f.kind);
+                // The port is checked once typed (the field left), not at
+                // each digit: "80" on the way to "8080" takes nothing.
+                let mut port_typed = false;
                 ui.horizontal(|ui| {
+                    let start = ui.cursor().min.x;
+                    crate::theme::checkbox(ui, &mut f.enabled, "")
+                        .on_hover_text("On: opened when the session connects");
+                    indent = ui.cursor().min.x - start;
                     crate::theme::combo(("tunnel-kind", i))
                         .width(90.0)
                         .selected_text(match f.kind {
@@ -1958,17 +1990,23 @@ impl Editor {
                                 ui.selectable_value(&mut f.kind, k, k.label());
                             }
                         });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut f.listen)
-                            .hint_text(match f.kind {
-                                ForwardKind::Remote => "server port",
-                                _ => "local port",
-                            })
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(90.0),
-                    );
+                    port_typed = ui
+                        .add(
+                            egui::TextEdit::singleline(&mut f.listen)
+                                .hint_text(match f.kind {
+                                    ForwardKind::Remote => "server port",
+                                    _ => "local port",
+                                })
+                                .font(egui::TextStyle::Monospace)
+                                .desired_width(90.0),
+                        )
+                        .lost_focus();
                     if f.kind == ForwardKind::Dynamic {
                         ui.weak("SOCKS proxy");
+                        // × at the end of the row, as on the others.
+                        ui.add_space(
+                            (ui.available_width() - buttons + ui.spacing().item_spacing.x).max(0.0),
+                        );
                     } else {
                         crate::icons::label(
                             ui,
@@ -1991,11 +2029,44 @@ impl Editor {
                         remove = Some(i);
                     }
                 });
+                // Under it, what it is for.
+                ui.horizontal(|ui| {
+                    ui.add_space(indent);
+                    let width = (ui.available_width() - buttons).max(110.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut f.description)
+                            .hint_text("description")
+                            .desired_width(width),
+                    );
+                });
+                ui.add_space(4.0);
+                if (f.enabled, f.kind) != before || port_typed {
+                    changed = Some(i);
+                }
+            }
+            // The one just switched on or changed keeps its port; others
+            // that take it are switched off.
+            if let Some(i) = changed.filter(|&i| list[i].enabled) {
+                let off = przmterm_core::forward::clashes(list, i);
+                for &j in &off {
+                    list[j].enabled = false;
+                }
+                if let (Some(&j), Some((_, port))) = (off.first(), list[i].port()) {
+                    self.tunnel_note = Some(format!(
+                        "Tunnel {} switched off: port {port} is tunnel {}'s",
+                        j + 1,
+                        i + 1
+                    ));
+                }
+            }
+            if let Some(note) = &self.tunnel_note {
+                ui.colored_label(ui.visuals().warn_fg_color, note);
             }
             // Under the last tunnel: a new one goes there.
             let add = add_below(ui, "Add tunnel");
             if let Some(i) = remove {
                 list.remove(i);
+                self.tunnel_note = None;
             }
             if add {
                 list.push(Forward::default());
@@ -3529,20 +3600,29 @@ mod tests {
                 kind: ForwardKind::Local,
                 listen: "5432".into(),
                 target: "localhost".into(),
+                ..Forward::default()
             },
             Forward::default(),
         ]);
         let err = e.save(tmp.path(), Scope::Inheriting).unwrap_err();
         assert!(err.contains("Tunnel 1"), "{err}");
         e.forwards.as_mut().unwrap()[0].target = "localhost:5432".into();
+        // Two switched on for one port: not saved.
+        let mut twin = e.forwards.as_ref().unwrap()[0].clone();
+        twin.listen = "0.0.0.0:5432".into();
+        e.forwards.as_mut().unwrap().push(twin);
+        let err = e.save(tmp.path(), Scope::Inheriting).unwrap_err();
+        assert!(err.contains("same port"), "{err}");
+        e.forwards.as_mut().unwrap()[2].enabled = false;
         e.save(tmp.path(), Scope::Inheriting).unwrap();
         let toml = std::fs::read_to_string(tmp.path().join("sessions/db.toml")).unwrap();
         assert!(toml.contains("jump_host = \"bastion\""), "{toml}");
         assert_eq!(
             toml.matches("[[forward]]").count(),
-            1,
+            2,
             "blank rows dropped: {toml}"
         );
+        assert_eq!(toml.matches("enabled = false").count(), 1, "{toml}");
     }
 
     #[test]

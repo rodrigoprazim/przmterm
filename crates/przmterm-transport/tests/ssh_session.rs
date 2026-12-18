@@ -696,6 +696,7 @@ fn tunnel(kind: ForwardKind, listen: &str, target: &str) -> przmterm_transport::
         kind,
         listen: listen.into(),
         target: target.into(),
+        ..Forward::default()
     }
     .tunnel()
     .unwrap()
