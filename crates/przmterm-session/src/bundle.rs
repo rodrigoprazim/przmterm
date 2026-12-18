@@ -466,7 +466,7 @@ mod tests {
         let there = tempfile::tempdir().unwrap();
         restore_parts(there.path(), &bundle, &Part::ALL).unwrap();
         let back = crate::read_session_settings(&there.path().join("sessions/db.toml")).unwrap();
-        let forwards = back.forwards.unwrap();
+        let forwards = back.forwards.clone().unwrap();
         assert_eq!(forwards.len(), 2);
         assert_eq!(forwards[0].description, "main");
         assert!(forwards[0].enabled);
