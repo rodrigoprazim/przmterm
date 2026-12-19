@@ -18,7 +18,7 @@ pub struct Command {
     pub default: Option<&'static str>,
 }
 
-pub const COMMANDS: [Command; 36] = [
+pub const COMMANDS: [Command; 39] = [
     Command {
         id: "new_tab",
         label: "New tab (same session)",
@@ -92,6 +92,21 @@ pub const COMMANDS: [Command; 36] = [
     Command {
         id: "reset_terminal",
         label: "Reset terminal",
+        default: None,
+    },
+    Command {
+        id: "clear_scrollback",
+        label: "Clear scrollback",
+        default: None,
+    },
+    Command {
+        id: "clear_screen",
+        label: "Clear screen",
+        default: None,
+    },
+    Command {
+        id: "clear_all",
+        label: "Clear screen and scrollback",
         default: None,
     },
     Command {

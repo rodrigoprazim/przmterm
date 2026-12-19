@@ -16,6 +16,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Terminal: **Clear scrollback**, **Clear screen** and **Clear screen and
+  scrollback** in its right-click menu, the *Edit* menu and *Keyboard
+  Shortcuts* (no key). They empty PrzmTerm's copy only: nothing is sent
+  and the log keeps everything. *Clear screen* keeps the line being typed,
+  at the top; the two that empty the screen wait while a full-screen
+  program draws.
 - Tunnels: each can be switched off (kept in the session, not opened) and
   has a description under it. Several can be kept for one port with one
   of them on: switching one on, or typing a port another takes, switches

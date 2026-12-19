@@ -375,9 +375,18 @@ size it had. To keep a size, set it in *Font, Colors and Cursor*.
 
 Drag to select, double-click selects a word, triple-click a line. Right-click
 opens Copy / Paste, Find and Highlight (the text selected, when there is
-one), Select all and Reset terminal. Text with line breaks is shown before
-it is pasted, to check or edit it (*Settings* › *Mouse* › *Check pasted
-text* says from how many line breaks, or turns it off).
+one), Select all, the three Clear entries and Reset terminal. Text with
+line breaks is shown before it is pasted, to check or edit it (*Settings* ›
+*Mouse* › *Check pasted text* says from how many line breaks, or turns it
+off).
+
+**Clear scrollback**, **Clear screen** and **Clear screen and
+scrollback** (also in the *Edit* menu, with no key until you give one in
+*Keyboard Shortcuts*) empty PrzmTerm's own copy only: nothing is sent to
+the server and the session's log keeps everything. *Clear screen* keeps
+the line you are typing on, at the top. While a full-screen program (vim,
+less, top) is drawing, the two that empty the screen are greyed out: it
+would draw it all again at once; *Clear scrollback* still works.
 
 **Reset terminal** undoes what a program left set when it did not end
 cleanly (or a file of escape sequences was shown with `cat`): its screen

@@ -392,6 +392,9 @@ Each shortcut has `keys` and exactly one of `command`, `send`, `script` and
 | `disconnect` | Disconnect | — |
 | `send_break` | Send BREAK | `Cmd+Shift+B` |
 | `reset_terminal` | Reset terminal: the active pane's terminal modes back to their defaults, text kept | — |
+| `clear_scrollback` | Clear scrollback: the active pane's history above the screen, here only | — |
+| `clear_screen` | Clear screen: the active pane's screen but for the line being typed, here only (not while a full-screen program draws) | — |
+| `clear_all` | Clear screen and scrollback: both, here only | — |
 | `toggle_sessions` | Hide / show the session list | `Cmd+Shift+S` |
 | `toggle_scripts` | Hide / show the script list | — |
 | `open_sessions` | Open the session list | — |
