@@ -328,8 +328,8 @@ fn tabs_page(ui: &mut egui::Ui, tabs: &mut przmterm_session::preferences::TabOpt
                 ui,
                 &mut tabs.overflow,
                 &[
-                    (TabOverflow::Wrap, "More rows"),
                     (TabOverflow::Scroll, "One row"),
+                    (TabOverflow::Wrap, "More rows"),
                 ],
             )
         });

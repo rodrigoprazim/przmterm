@@ -263,7 +263,7 @@ impl Default for TabOptions {
             number_keys: cfg!(target_os = "macos"),
             reuse_disconnected: true,
             number_duplicates: true,
-            overflow: TabOverflow::Wrap,
+            overflow: TabOverflow::Scroll,
             active_color: None,
         }
     }
@@ -274,10 +274,10 @@ impl Default for TabOptions {
 #[serde(rename_all = "snake_case")]
 pub enum TabOverflow {
     /// The bar takes another row.
-    #[default]
     Wrap,
     /// The bar stays one row, scrolled with arrows, with a list of every
     /// tab.
+    #[default]
     Scroll,
 }
 
@@ -469,7 +469,7 @@ mod tests {
         assert_eq!(old.tabs.double_click, TabDoubleClick::Nothing);
         assert!(old.tabs.confirm_close && old.tabs.reuse_disconnected);
         assert!(old.tabs.number_duplicates && !old.tabs.recent_first);
-        assert_eq!(old.tabs.overflow, TabOverflow::Wrap);
+        assert_eq!(old.tabs.overflow, TabOverflow::Scroll, "one row");
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Preferences {
             tabs: TabOptions {
@@ -479,7 +479,7 @@ mod tests {
                 number_keys: true,
                 reuse_disconnected: false,
                 number_duplicates: false,
-                overflow: TabOverflow::Scroll,
+                overflow: TabOverflow::Wrap,
                 active_color: Some("#2563eb".into()),
             },
             ..Preferences::default()
@@ -488,7 +488,7 @@ mod tests {
         let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
         assert!(
             text.contains("double_click = \"clone_to_window\"")
-                && text.contains("overflow = \"scroll\"")
+                && text.contains("overflow = \"wrap\"")
                 && text.contains("active_color = \"#2563eb\""),
             "{text}"
         );

@@ -16,6 +16,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Tabs that do not fit stay in one row that scrolls by default
+  (*Settings* › *Tabs* › *One row*); *More rows* is still there.
 - Tabs in rows take the whole width: only the last row leaves room for
   +, and when that row is full every row leaves it, keeping as many tabs
   a row.

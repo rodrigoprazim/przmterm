@@ -530,7 +530,7 @@ unless chosen:
 | `number_keys` | `true` or `false` | `true` on a Mac, `false` elsewhere | Alt+1 to Alt+9 (⌘1 to ⌘9 on a Mac) go to that tab. Off on Windows and Linux by default: there Alt+number also reaches the shell. |
 | `reuse_disconnected` | `true` or `false` | `true` | Opening a session that has a disconnected tab reconnects in that tab. |
 | `number_duplicates` | `true` or `false` | `true` | While a session is open in more than one tab, they are "router (1)", "router (2)"…, each keeping its number when tabs move, are grouped or others close; a new one takes the lowest free number. |
-| `overflow` | `"wrap"` or `"scroll"` | `"wrap"` | Tabs that do not fit: `wrap` gives the bar another row; `scroll` keeps it one row, with arrows and a list of every tab. |
+| `overflow` | `"wrap"` or `"scroll"` | `"scroll"` | Tabs that do not fit: `wrap` gives the bar another row; `scroll` keeps it one row, with arrows and a list of every tab. |
 | `active_color` | `#rrggbb` | none | The active tab's colour; none, its terminal's background. |
 
 `[session_list]`, the session list as it was left (kept as it is pinned,

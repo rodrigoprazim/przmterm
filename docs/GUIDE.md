@@ -475,12 +475,13 @@ right-click the caption to move it left or right.
 
 *Settings* › *Tabs* decides:
 
-- what the bar does with **tabs that do not fit**: *More rows* (the
-  default) gives it more rows, where every tab takes the same width so
+- what the bar does with **tabs that do not fit**: *One row* (the
+  default) keeps it to a row that scrolls, with the mouse wheel or the
+  **‹ ›** arrows at its end, and a **⌄** list of every tab beside them,
+  with their connection icons; the tab you go to is scrolled into sight.
+  *More rows* gives it more rows, where every tab takes the same width so
   the rows line up, long titles end in **…**, and the active tab on an
-  upper row is a box outlined in the accent colour; *One row* keeps it to a row that scrolls,
-  with the mouse wheel or the **‹ ›** arrows at its end, and a **⌄** list of
-  every tab beside them, with their connection icons. The tab you go to is scrolled into sight;
+  upper row is a box outlined in the accent colour;
 - the **active tab's colour**: *Default* is its terminal's background, so
   the tab and the terminal read as one; *Custom* takes a colour of your
   own, its title black or white to read on it, and its icons darker or
