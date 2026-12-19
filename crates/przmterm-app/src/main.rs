@@ -5804,8 +5804,9 @@ impl PrzmApp {
                 self.tab_revealed = None;
                 ui.horizontal_wrapped(|ui| {
                     let gap = 2.0;
-                    // Each row keeps room for + at its end.
-                    let room = ui.available_width() - icons::BUTTON.x - gap;
+                    // Rows take the whole width; + goes at the end of the
+                    // last one (grid_width leaves it room there).
+                    let room = ui.available_width();
                     self.tab_grid = self.grid_width(ui, room, gap);
                     let between_rows = if self.tab_grid.is_some() { 3.0 } else { 0.0 };
                     ui.spacing_mut().item_spacing = egui::vec2(gap, between_rows);
@@ -5824,11 +5825,14 @@ impl PrzmApp {
         }
     }
 
-    /// Once the tabs no longer fit in one row (`room` wide): the width each
-    /// takes, the same for all, so every row holds as many and fills it.
-    /// `None` while they fit, each as wide as its title.
+    /// Once the tabs and + no longer fit in one row (`room` wide): the width
+    /// each tab takes, the same for all, so every row holds as many and
+    /// fills it, with + at the end of the last row (when that row is full,
+    /// the rows leave room for + at their end). `None` while they fit, each
+    /// as wide as its title.
     fn grid_width(&self, ui: &egui::Ui, room: f32, gap: f32) -> Option<f32> {
         const LEAST: f32 = 240.0;
+        let plus = icons::BUTTON.x;
         let font = egui::TextStyle::Button.resolve(ui.style());
         let measure = |text: String| {
             ui.painter()
@@ -5838,23 +5842,35 @@ impl PrzmApp {
         };
         let mut wide = 0.0;
         let mut last_group = None;
+        // In order: the group labels' widths (Some) and the tabs (None).
+        let mut items = Vec::new();
         for tab in self.tabs.iter().filter(|t| t.window == self.cur_window) {
             if tab.group != last_group
                 && let Some(group) = tab
                     .group
                     .and_then(|g| self.groups.iter().find(|x| x.id == g))
             {
-                wide += group_label_width(ui, &group.name) + gap;
+                let label = group_label_width(ui, &group.name);
+                wide += label + gap;
+                items.push(Some(label));
             }
             last_group = tab.group;
             let (title, flags, status) = tab_face(tab);
             wide += tab_base_width(flags, status) + measure(short_title(title)) + gap;
+            items.push(None);
         }
-        if wide - gap <= room {
+        if wide + plus <= room {
             return None;
         }
+        let width = |room: f32, n: f32| ((room - (n - 1.0) * gap) / n - 0.5).floor();
         let n = ((room + gap) / (LEAST + gap)).floor().max(1.0);
-        Some(((room - (n - 1.0) * gap) / n - 0.5).floor())
+        let w = width(room, n);
+        // The last row full: every row a little narrower, as many a row,
+        // for + to fit at the end of the last.
+        if last_row_used(&items, w, room, gap) + plus > room {
+            return Some(width(room - plus - gap, n));
+        }
+        Some(w)
     }
 
     /// The tabs in one row that scrolls: the arrows and the list of every
@@ -7859,6 +7875,26 @@ impl PrzmApp {
 /// The right-click menu of a tab.
 /// A group's label before its tabs: click or right-click for what the
 /// group can do.
+/// How much of the last row the tabs take when each is `w` wide in rows
+/// `room` wide, `items` being group labels' widths (Some) and tabs (None)
+/// in order, laid out as the tab bar does (a label goes to the next row
+/// with its first tab when they do not both fit).
+fn last_row_used(items: &[Option<f32>], w: f32, room: f32, gap: f32) -> f32 {
+    let mut x = 0.0;
+    for (i, item) in items.iter().enumerate() {
+        let size = item.unwrap_or(w);
+        let needed = match item {
+            Some(label) if items.get(i + 1).is_some_and(Option::is_none) => label + gap + w,
+            _ => size,
+        };
+        if x > 0.0 && x + needed > room {
+            x = 0.0;
+        }
+        x += size + gap;
+    }
+    x
+}
+
 /// How wide a group's label is.
 fn group_label_width(ui: &egui::Ui, name: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -9861,6 +9897,21 @@ mod tests {
         assert_eq!(shown, 1);
         assert_eq!(separate_panes(&mut tabs, 0, None), 0, "a single pane stays");
         assert_eq!(tabs.len(), 5);
+    }
+
+    #[test]
+    fn the_last_row_keeps_room_for_plus() {
+        use super::last_row_used;
+        // Rows 1000 wide, tabs 240, gap 2: four a row.
+        let tabs = |n: usize| vec![None; n];
+        assert_eq!(last_row_used(&tabs(4), 240.0, 1000.0, 2.0), 968.0);
+        assert_eq!(last_row_used(&tabs(5), 240.0, 1000.0, 2.0), 242.0);
+        assert_eq!(last_row_used(&tabs(8), 240.0, 1000.0, 2.0), 968.0);
+        // A label that fits but whose first tab does not: both go down.
+        let mut items = tabs(3);
+        items.push(Some(60.0));
+        items.push(None);
+        assert_eq!(last_row_used(&items, 240.0, 1000.0, 2.0), 304.0);
     }
 
     #[test]
