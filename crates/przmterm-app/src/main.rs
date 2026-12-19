@@ -501,8 +501,7 @@ fn tab_widget(
     let (pad, close_w, height) = (12.0, 22.0, 32.0);
     // Weak algorithms: Lucide's warning before the title; the log
     // button's icon after it while the tab's session is logged.
-    let (lock_w, weak_w, dot_w) = (
-        if locked { 18.0 } else { 0.0 },
+    let (weak_w, dot_w) = (
         if weak { 18.0 } else { 0.0 },
         if status.is_some() { 18.0 } else { 0.0 },
     );
@@ -546,13 +545,23 @@ fn tab_widget(
             painter.rect_filled(bar, 2, color);
         }
         let mut x = rect.left() + pad;
+        // The lock and log icons sit at the right, by the ×: in rows of
+        // equal tabs the room left goes between them and the title.
+        let mut right = close_rect.left() - 4.0;
+        if recording {
+            let at = egui::Rect::from_center_size(
+                egui::pos2(right - 7.0, rect.center().y),
+                egui::vec2(14.0, 14.0),
+            );
+            guarded_icon(painter, icons::Icon::Logging, at, theme::p().logging, fill);
+            right -= 20.0;
+        }
         if locked {
             let lock_rect = egui::Rect::from_center_size(
-                egui::pos2(x + 6.0, rect.center().y),
+                egui::pos2(right - 6.0, rect.center().y),
                 egui::vec2(12.0, 12.0),
             );
             icons::draw(painter, icons::Icon::Lock, lock_rect, text_color);
-            x += lock_w;
         }
         if let Some(status) = status {
             let icon = egui::Rect::from_center_size(
@@ -570,19 +579,11 @@ fn tab_widget(
             guarded_icon(painter, icons::Icon::Warning, at, theme::p().warning, fill);
             x += weak_w;
         }
-        let title_w = galley.size().x;
         painter.galley(
             egui::pos2(x, rect.center().y - galley.size().y / 2.0),
             galley,
             text_color,
         );
-        if recording {
-            let at = egui::Rect::from_center_size(
-                egui::pos2(x + title_w + 6.0 + 7.0, rect.center().y),
-                egui::vec2(14.0, 14.0),
-            );
-            guarded_icon(painter, icons::Icon::Logging, at, theme::p().logging, fill);
-        }
         if active || hovered {
             if close.hovered() {
                 painter.rect_filled(close_rect, 4, theme::p().bg_pressed);
@@ -5821,7 +5822,7 @@ impl PrzmApp {
                     .group
                     .and_then(|g| self.groups.iter().find(|x| x.id == g))
             {
-                wide += measure(group.name.clone()) + 2.0 * ui.spacing().button_padding.x + gap;
+                wide += group_label_width(ui, &group.name) + gap;
             }
             last_group = tab.group;
             let (title, flags, status) = tab_face(tab);
@@ -5957,16 +5958,39 @@ impl PrzmApp {
         let mut dropped = None;
         let mut hovered = None;
         let grid = self.tab_grid.map(|w| (w, self.tab_rows_bottom));
+        let wrapping = self.prefs.tabs.overflow == przmterm_session::preferences::TabOverflow::Wrap;
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.window != self.cur_window {
                 continue;
             }
-            // A group starts with its label.
+            // A group starts with its label, kept on one row with the
+            // group's first tab.
             if tab.group != last_group
                 && let Some(group) = tab
                     .group
                     .and_then(|g| self.groups.iter().find(|x| x.id == g))
             {
+                if wrapping {
+                    let gap = ui.spacing().item_spacing.x;
+                    let (title, flags, status) = tab_face(tab);
+                    let first = match grid {
+                        Some((width, _)) => width,
+                        None => {
+                            let font = egui::TextStyle::Button.resolve(ui.style());
+                            let text = ui
+                                .painter()
+                                .layout_no_wrap(short_title(title), font, egui::Color32::WHITE)
+                                .size()
+                                .x;
+                            tab_base_width(flags, status) + text
+                        }
+                    };
+                    let needed = group_label_width(ui, &group.name) + gap + first;
+                    let row_started = ui.cursor().min.x > ui.max_rect().left() + 0.5;
+                    if row_started && ui.available_size_before_wrap().x < needed {
+                        ui.end_row();
+                    }
+                }
                 group_label(ui, group, actions);
             }
             last_group = tab.group;
@@ -7813,18 +7837,40 @@ impl PrzmApp {
 /// The right-click menu of a tab.
 /// A group's label before its tabs: click or right-click for what the
 /// group can do.
+/// How wide a group's label is.
+fn group_label_width(ui: &egui::Ui, name: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_string(), font, egui::Color32::WHITE)
+        .size()
+        .x;
+    text + 2.0 * ui.spacing().button_padding.x
+}
+
+/// A group's label: a pill in its colour, as tall as a tab so it lines up
+/// with the tabs wherever it falls in a row.
 fn group_label(ui: &mut egui::Ui, group: &Group, actions: &mut Vec<Action>) {
-    let text = egui::RichText::new(&group.name)
-        .color(theme::p().on_warning)
-        .strong();
-    let response = ui
-        .add(
-            egui::Button::new(text)
-                .fill(group.color)
-                .corner_radius(9.0)
-                .min_size(egui::vec2(0.0, 20.0)),
-        )
-        .on_hover_text("Tab group: click for its commands");
+    let width = group_label_width(ui, &group.name);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let pill = egui::Rect::from_center_size(rect.center(), egui::vec2(width, 20.0));
+        let fill = if response.hovered() {
+            group.color.gamma_multiply(1.15)
+        } else {
+            group.color
+        };
+        ui.painter().rect_filled(pill, 9, fill);
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        ui.painter().text(
+            pill.center(),
+            egui::Align2::CENTER_CENTER,
+            &group.name,
+            font,
+            theme::p().on_warning,
+        );
+    }
+    let response = response.on_hover_text("Tab group: click for its commands");
     let mut menu = |ui: &mut egui::Ui| {
         let mut item = |ui: &mut egui::Ui, text: &str, action: Action| {
             if ui.button(text).clicked() {

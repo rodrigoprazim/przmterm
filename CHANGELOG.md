@@ -16,6 +16,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Tabs: a group's label lines up with the tabs at the start of a row too,
+  and goes to the next row with the group's first tab instead of staying
+  alone at the end of one. In rows of equal tabs the lock and log icons
+  sit by the ×, the room left between them and the title.
 - Terminal: **Clear scrollback**, **Clear screen** and **Clear screen and
   scrollback** in its right-click menu, the *Edit* menu and *Keyboard
   Shortcuts* (no key). They empty PrzmTerm's copy only: nothing is sent
