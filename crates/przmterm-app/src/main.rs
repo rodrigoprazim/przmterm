@@ -619,23 +619,44 @@ struct PasteConfirm {
     keys_here: bool,
 }
 
-/// The numbers of tabs of the same session (`keys`, in the tabs' order):
-/// 1, 2, 3… left to right while more than one is open, none for a session
-/// open once, for the PrzmTerm shell (`None` keys) or when `on` is off.
-fn copy_numbers<K: Eq + std::hash::Hash>(keys: &[Option<K>], on: bool) -> Vec<Option<u32>> {
-    let mut count: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
+/// The numbers of tabs of the same session (`keys`, in the tabs' order,
+/// with the numbers they have now): while more than one is open, each
+/// keeps its number wherever it is moved or grouped, and a tab without one
+/// takes the lowest that is free (left to right); none for a session open
+/// once, for the PrzmTerm shell (`None` keys) or when `on` is off.
+fn copy_numbers<K: Eq + std::hash::Hash>(
+    keys: &[Option<K>],
+    now: &[Option<u32>],
+    on: bool,
+) -> Vec<Option<u32>> {
+    use std::collections::{HashMap, HashSet};
+    let mut count: HashMap<&K, u32> = HashMap::new();
     for key in keys.iter().flatten() {
         *count.entry(key).or_default() += 1;
     }
-    let mut next: std::collections::HashMap<&K, u32> = std::collections::HashMap::new();
-    keys.iter()
-        .map(|key| {
+    // The numbers kept: each once per session.
+    let mut taken: HashMap<&K, HashSet<u32>> = HashMap::new();
+    let mut out: Vec<Option<u32>> = keys
+        .iter()
+        .zip(now.iter().copied().chain(std::iter::repeat(None)))
+        .map(|(key, n)| {
             let key = key.as_ref().filter(|k| on && count[k] > 1)?;
-            let n = next.entry(key).or_default();
-            *n += 1;
-            Some(*n)
+            let n = n?;
+            taken.entry(key).or_default().insert(n).then_some(n)
         })
-        .collect()
+        .collect();
+    for (i, key) in keys.iter().enumerate() {
+        let Some(key) = key.as_ref().filter(|k| on && count[k] > 1) else {
+            continue;
+        };
+        if out[i].is_none() {
+            let used = taken.entry(key).or_default();
+            let n = (1..).find(|n| !used.contains(n)).expect("a free number");
+            used.insert(n);
+            out[i] = Some(n);
+        }
+    }
+    out
 }
 
 /// `Cmd+key` on macOS, `Ctrl+key` elsewhere, for hints.
@@ -3683,7 +3704,8 @@ impl PrzmApp {
         self.recent_tabs.retain(|r| live.contains(r));
 
         let keys: Vec<_> = self.tabs.iter().map(Tab::session_key).collect();
-        let numbers = copy_numbers(&keys, self.prefs.tabs.number_duplicates);
+        let now: Vec<_> = self.tabs.iter().map(|t| t.copy).collect();
+        let numbers = copy_numbers(&keys, &now, self.prefs.tabs.number_duplicates);
         for (tab, copy) in self.tabs.iter_mut().zip(numbers) {
             tab.copy = copy;
         }
@@ -9842,29 +9864,51 @@ mod tests {
     }
 
     #[test]
-    fn tabs_of_one_session_are_numbered_left_to_right() {
+    fn tabs_of_one_session_keep_their_numbers() {
         let keys = |list: &[Option<&'static str>]| list.to_vec();
+        let none = [None; 5];
         // Open once: no number; the shell (None): never.
         assert_eq!(
-            copy_numbers(&keys(&[Some("a"), None, Some("b")]), true),
+            copy_numbers(&keys(&[Some("a"), None, Some("b")]), &none, true),
             vec![None, None, None]
         );
-        // Three tabs of a, one of b, in this order.
+        // Three tabs of a, one of b, numbered left to right at first.
+        let first = copy_numbers(
+            &keys(&[Some("a"), Some("b"), Some("a"), None, Some("a")]),
+            &none,
+            true,
+        );
+        assert_eq!(first, vec![Some(1), None, Some(2), None, Some(3)]);
+        // a (3) moved next to a (1), as into its group: it stays 3.
         assert_eq!(
             copy_numbers(
-                &keys(&[Some("a"), Some("b"), Some("a"), None, Some("a")]),
+                &keys(&[Some("a"), Some("a"), Some("b"), Some("a"), None]),
+                &[Some(1), Some(3), None, Some(2), None],
                 true
             ),
-            vec![Some(1), None, Some(2), None, Some(3)]
+            vec![Some(1), Some(3), None, Some(2), None]
         );
-        // The first closed: the other two are 1 and 2 again.
+        // a (1) closed: the others keep 2 and 3; a new one takes 1.
         assert_eq!(
-            copy_numbers(&keys(&[Some("b"), Some("a"), None, Some("a")]), true),
-            vec![None, Some(1), None, Some(2)]
+            copy_numbers(
+                &keys(&[Some("a"), Some("a"), Some("a")]),
+                &[Some(3), Some(2), None],
+                true
+            ),
+            vec![Some(3), Some(2), Some(1)]
+        );
+        // One left: no number; a second one: both numbered again.
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a")]), &[Some(2)], true),
+            vec![None]
+        );
+        assert_eq!(
+            copy_numbers(&keys(&[Some("a"), Some("a")]), &[None, None], true),
+            vec![Some(1), Some(2)]
         );
         // Turned off in Settings.
         assert_eq!(
-            copy_numbers(&keys(&[Some("a"), Some("a")]), false),
+            copy_numbers(&keys(&[Some("a"), Some("a")]), &[Some(1), Some(2)], false),
             vec![None, None]
         );
     }

@@ -16,6 +16,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Tabs of the same session keep their number, *router (9)* stays (9) when
+  it is moved or put in a group (it was numbered again by place, so it
+  looked as if another tab had moved); a new one takes the lowest free
+  number.
 - Tabs: a group's label lines up with the tabs at the start of a row too,
   and goes to the next row with the group's first tab instead of staying
   alone at the end of one. In rows of equal tabs the lock and log icons

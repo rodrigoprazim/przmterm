@@ -245,7 +245,7 @@ pub struct TabOptions {
     /// instead of opening another.
     pub reuse_disconnected: bool,
     /// Tabs of the same session are numbered while more than one is open,
-    /// left to right: "router (1)", "router (2)"…
+    /// "router (1)", "router (2)"…, each keeping its number.
     pub number_duplicates: bool,
     /// What the bar does with tabs that do not fit in it.
     pub overflow: TabOverflow,
