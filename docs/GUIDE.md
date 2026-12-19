@@ -1034,11 +1034,13 @@ przm import-securecrt export.xml --into Imported
 ```
 
 What comes along with each session: host, port, user name, key file, jump
-host, X11, local port forwards, the serial line, terminal type, scrollback (up to 100,000
-lines), keepalive, anti-idle, auto-reconnect, the font and its size when one
-was chosen, the colours of its colour scheme, the cursor's shape, blinking
-and colour, what Backspace sends, the log (its file name pattern, the time
-on each line) and the description. Local shell and RDP sessions are left
+host, X11, port forwards (local and remote, with the address they listen on
+when one was given; those that take a port another of the session takes
+come in switched off), the serial line, terminal type, scrollback (up to
+100,000 lines), keepalive, anti-idle, auto-reconnect, the font and its size
+when one was chosen, the colours of its colour scheme, the cursor's shape,
+blinking and colour, what Backspace sends, the log (its file name pattern,
+the time on each line) and the description. Local shell and RDP sessions are left
 out until PrzmTerm has them.
 
 - **Saved credentials**: a session that logs in with one gets its user
@@ -1057,8 +1059,8 @@ out until PrzmTerm has them.
 
 Passwords and logon actions are not imported: the export keeps them
 encrypted. PrzmTerm asks for a password at the first login and can save it
-in the system keychain or the vault. Remote port forwards and key files on
-the old machine are listed in the summary.
+in the system keychain or the vault. Key files on the old machine, and the
+port forwards of older exports, are listed in the summary.
 
 ## When something goes wrong
 
