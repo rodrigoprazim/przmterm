@@ -157,6 +157,8 @@ pub struct Report {
     pub notes: Vec<String>,
     passwords: usize,
     tunnels: usize,
+    /// Tunnels imported switched off: their port was taken by another.
+    tunnels_off: usize,
     capped: usize,
     /// Sessions that run logon actions (Expect/Send) after connecting.
     scripted: Vec<String>,
@@ -189,10 +191,18 @@ impl Report {
         }
         if self.tunnels > 0 {
             self.notes.push(format!(
-                "{} session(s) have port forwards that could not be read (remote ones, or \
-                 an older export's), which were not imported; add them under Tunnels in \
-                 the session editor.",
+                "{} session(s) have port forwards that could not be read (an older \
+                 export's), which were not imported; add them under Tunnels in the \
+                 session editor.",
                 self.tunnels
+            ));
+        }
+        if self.tunnels_off > 0 {
+            self.notes.push(format!(
+                "{} tunnel(s) take a port another tunnel of their session takes: they were \
+                 imported switched off, to switch on in the session editor instead of the \
+                 other.",
+                self.tunnels_off
             ));
         }
         if !self.scripted.is_empty() {
@@ -457,21 +467,31 @@ fn convert(name: &str, f: &Fields, g: &Globals, report: &mut Report) -> Option<S
             if number(f, "Forward X11") == Some(1) {
                 s.x11_forwarding = Some(true);
             }
-            let mut forwards = Vec::new();
+            let mut forwards: Vec<Forward> = Vec::new();
             let mut unread = false;
-            for line in list(f, "Port Forward Table V3") {
-                match local_forward(line) {
-                    Some(forward) => forwards.push(forward),
-                    None => unread = true,
+            let tables = [
+                ("Port Forward Table V3", ForwardKind::Local),
+                ("Reverse Forward Table V3", ForwardKind::Remote),
+            ];
+            for (table, kind) in tables {
+                for line in list(f, table) {
+                    match forward_line(line, kind) {
+                        Some(forward) => {
+                            forwards.push(forward);
+                            // A port an earlier one takes: kept, switched off.
+                            let at = forwards.len() - 1;
+                            if !przmterm_core::forward::clashes(&forwards, at).is_empty() {
+                                forwards[at].enabled = false;
+                                report.tunnels_off += 1;
+                            }
+                        }
+                        None => unread = true,
+                    }
                 }
             }
-            // Remote forwards and older exports' tables: not known yet.
-            let others = [
-                "Reverse Forward Table V3",
-                "Port Forward Table V2",
-                "Reverse Forward Table V2",
-            ];
-            if unread || others.iter().any(|t| !list(f, t).is_empty()) {
+            // Older exports' tables: not known.
+            let older = ["Port Forward Table V2", "Reverse Forward Table V2"];
+            if unread || older.iter().any(|t| !list(f, t).is_empty()) {
                 report.tunnels += 1;
             }
             if !forwards.is_empty() {
@@ -583,15 +603,24 @@ fn convert(name: &str, f: &Fields, g: &Globals, report: &mut Report) -> Option<S
     Some(s)
 }
 
-/// A local port forward: `1|name|local port|other host|host|port|…`. With
-/// "other host" 0 the destination is the SSH server itself (`localhost`
-/// from its side). `None` for what does not read so.
-fn local_forward(line: &str) -> Option<Forward> {
+/// A port forward: `1|name|listen|other host|host|port|…`, where `listen`
+/// is a port, or `address,port` to listen on one address only. With "other
+/// host" 0 the destination is `localhost` as the far end sees it: the SSH
+/// server for a local forward, this computer for a remote one. `None` for
+/// what does not read so.
+fn forward_line(line: &str, kind: ForwardKind) -> Option<Forward> {
     let parts: Vec<&str> = line.split('|').map(str::trim).collect();
     if parts.len() < 6 || parts[0] != "1" {
         return None;
     }
-    let listen: u16 = parts[2].parse().ok()?;
+    let listen = match parts[2].rsplit_once(',') {
+        Some((address, port)) if !address.trim().is_empty() => HostPort {
+            host: address.trim().to_string(),
+            port: port.trim().parse().ok()?,
+        }
+        .to_string(),
+        _ => parts[2].parse::<u16>().ok()?.to_string(),
+    };
     let port: u16 = parts[5].parse().ok()?;
     let host = if parts[3] == "1" && !parts[4].is_empty() {
         parts[4]
@@ -599,8 +628,8 @@ fn local_forward(line: &str) -> Option<Forward> {
         "localhost"
     };
     let forward = Forward {
-        kind: ForwardKind::Local,
-        listen: listen.to_string(),
+        kind,
+        listen,
         target: HostPort {
             host: host.to_string(),
             port,
@@ -1400,7 +1429,8 @@ mod tests {
           <array name="Login Script V4"><string>03:00</string></array>
           <dword name="Forward X11">1</dword>
           <array name="Port Forward Table V3"><string>1|web|8080|0||80||</string><string>1|db|15432|1|192.0.2.30|5432||</string></array>
-          <array name="Reverse Forward Table V3"><string>fictional</string></array>
+          <array name="Reverse Forward Table V3"><string>1|ops|192.0.2.5,9000|0||9000||</string><string>1|ops b|9000|1|192.0.2.6|9000||</string><string>1|any|8022|1|192.0.2.7|22||</string></array>
+          <array name="Port Forward Table V2"><string>fictional</string></array>
           <string name="Keyword Set">Alarms</string>
           <string name="Color Scheme">Lab Green</string>
           <binary name="Normal Font v2">f0 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 90 01 00 00 00 00 00 00 00 00 00 00 43 00 6f 00 6e 00 73 00 6f 00 6c 00 61 00 73 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 78 00 00 00</binary>
@@ -1542,7 +1572,24 @@ mod tests {
         assert_eq!(s.anti_idle_interval, Some(300));
         assert_eq!(s.x11_forwarding, Some(true));
         let forwards = s.forwards.as_deref().unwrap();
-        assert_eq!(forwards.len(), 2);
+        assert_eq!(forwards.len(), 5);
+        let remote: Vec<(&str, &str, bool)> = forwards[2..]
+            .iter()
+            .map(|f| {
+                assert_eq!(f.kind, ForwardKind::Remote);
+                (f.listen.as_str(), f.target.as_str(), f.enabled)
+            })
+            .collect();
+        assert_eq!(
+            remote,
+            [
+                ("192.0.2.5:9000", "localhost:9000", true),
+                ("9000", "192.0.2.6:9000", false),
+                ("8022", "192.0.2.7:22", true),
+            ],
+            "address,port; this computer; the second on 9000 switched off"
+        );
+        assert_eq!(forwards[3].description, "ops b");
         assert_eq!(forwards[0].kind, ForwardKind::Local);
         assert_eq!(
             (forwards[0].listen.as_str(), forwards[0].target.as_str()),
@@ -1555,8 +1602,15 @@ mod tests {
             (forwards[1].listen.as_str(), forwards[1].target.as_str()),
             ("15432", "192.0.2.30:5432")
         );
-        assert_eq!(local_forward("1|x|notaport|0||80||"), None);
-        assert_eq!(local_forward("2|x|80|0||80||"), None);
+        let local = |line| forward_line(line, ForwardKind::Local);
+        assert_eq!(local("1|x|notaport|0||80||"), None);
+        assert_eq!(local("2|x|80|0||80||"), None);
+        assert_eq!(
+            local("1|x|127.0.0.2,8080|1|192.0.2.20|8443||").map(|f| f.listen),
+            Some("127.0.0.2:8080".into()),
+            "a local address too"
+        );
+        assert_eq!(local("1|x|127.0.0.2,port|0||80||"), None);
         assert_eq!(s.keywords.as_deref(), Some("Alarms"));
         assert_eq!(s.auto_reconnect, Some(true), "2 is the global option");
         assert_eq!(s.log.enabled, Some(true));
@@ -1590,7 +1644,8 @@ mod tests {
         assert!(r.skipped.iter().all(|(n, _)| !n.starts_with("Default")));
         let notes = r.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
-        assert!(notes.contains("port forwards"), "{notes}");
+        assert!(notes.contains("port forwards"), "the older table: {notes}");
+        assert!(notes.contains("1 tunnel(s) take a port"), "{notes}");
         assert!(notes.contains("capped"), "{notes}");
         assert!(
             notes.contains("logon actions") && notes.contains("core-sw/01"),
