@@ -375,9 +375,18 @@ size it had. To keep a size, set it in *Font, Colors and Cursor*.
 
 Drag to select, double-click selects a word, triple-click a line. Right-click
 opens Copy / Paste, Find and Highlight (the text selected, when there is
-one), Select all and Reset terminal. Text with line breaks is shown before
-it is pasted, to check or edit it (*Settings* › *Mouse* › *Check pasted
-text* says from how many line breaks, or turns it off).
+one), Select all, the three Clear entries and Reset terminal. Text with
+line breaks is shown before it is pasted, to check or edit it (*Settings* ›
+*Mouse* › *Check pasted text* says from how many line breaks, or turns it
+off).
+
+**Clear scrollback**, **Clear screen** and **Clear screen and
+scrollback** (also in the *Edit* menu, with no key until you give one in
+*Keyboard Shortcuts*) empty PrzmTerm's own copy only: nothing is sent to
+the server and the session's log keeps everything. *Clear screen* keeps
+the line you are typing on, at the top. While a full-screen program (vim,
+less, top) is drawing, the two that empty the screen are greyed out: it
+would draw it all again at once; *Clear scrollback* still works.
 
 **Reset terminal** undoes what a program left set when it did not end
 cleanly (or a file of escape sequences was shown with `cat`): its screen
@@ -1028,7 +1037,8 @@ host, X11, local port forwards, the serial line, terminal type, scrollback (up t
 lines), keepalive, anti-idle, auto-reconnect, the font and its size when one
 was chosen, the colours of its colour scheme, the cursor's shape, blinking
 and colour, what Backspace sends, the log (its file name pattern, the time
-on each line) and the description. Local shell sessions come in too.
+on each line) and the description. Local shell and RDP sessions are left
+out until PrzmTerm has them.
 
 - **Saved credentials**: a session that logs in with one gets its user
   name; the password is asked at the first login.
@@ -1046,8 +1056,8 @@ on each line) and the description. Local shell sessions come in too.
 
 Passwords and logon actions are not imported: the export keeps them
 encrypted. PrzmTerm asks for a password at the first login and can save it
-in the system keychain or the vault. Remote port forwards, key files on the
-old machine and RDP sessions are listed in the summary.
+in the system keychain or the vault. Remote port forwards and key files on
+the old machine are listed in the summary.
 
 ## When something goes wrong
 

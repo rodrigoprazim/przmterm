@@ -385,6 +385,31 @@ impl Screen {
         self.display_offset = 0;
     }
 
+    /// *Clear Scrollback*: the history above the screen goes, as for
+    /// `ESC [ 3 J`; the screen stays.
+    pub fn clear_scrollback(&mut self) {
+        self.erase_display(3);
+    }
+
+    /// *Clear Screen*: the screen is emptied but for the cursor's line (the
+    /// prompt being typed), which goes to the top with the cursor where it
+    /// was in it; the history stays. Not while a full-screen program draws
+    /// on the alternate screen (it would draw it all again): false then.
+    pub fn clear_screen(&mut self) -> bool {
+        if self.in_alt_screen() {
+            return false;
+        }
+        let blank = self.blank_line();
+        let kept = std::mem::replace(&mut self.lines[self.cursor.row], blank.clone());
+        for line in &mut self.lines {
+            *line = blank.clone();
+        }
+        self.lines[0] = kept;
+        self.cursor.row = 0;
+        self.display_offset = 0;
+        true
+    }
+
     /// Cells of a viewport row, taking the display offset into account.
     pub fn view_line(&self, row: usize) -> &[Cell] {
         let off = self.display_offset;
@@ -1325,6 +1350,21 @@ impl Terminal {
         self.generation += 1;
     }
 
+    /// See [`Screen::clear_scrollback`]. Nothing is sent to the other side.
+    pub fn clear_scrollback(&mut self) {
+        self.screen.clear_scrollback();
+        self.generation += 1;
+    }
+
+    /// See [`Screen::clear_screen`]. Nothing is sent to the other side.
+    pub fn clear_screen(&mut self) -> bool {
+        let cleared = self.screen.clear_screen();
+        if cleared {
+            self.generation += 1;
+        }
+        cleared
+    }
+
     /// Bytes the terminal must send back to the remote side (DSR, DA replies).
     pub fn take_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.screen.output)
@@ -1713,6 +1753,51 @@ mod tests {
         let s = t.screen();
         assert_eq!(s.text_range((0, 0), (2, 3)), "abcdef\nxy");
         assert_eq!(s.text_range((2, 1), (0, 2)), "cdef\nxy");
+    }
+
+    #[test]
+    fn clear_scrollback_drops_the_history_and_keeps_the_screen() {
+        let mut t = Terminal::new(10, 3);
+        t.feed(b"a\r\nb\r\nc\r\nd\r\ne");
+        assert_eq!(t.screen().scrollback_len(), 2);
+        let base = t.screen().history_base();
+        let generation = t.generation();
+        t.clear_scrollback();
+        let s = t.screen();
+        assert_eq!(s.scrollback_len(), 0);
+        assert_eq!(s.history_base(), base + 2, "marks follow");
+        assert_eq!(s.text(), "c\nd\ne");
+        assert!(t.generation() > generation, "searches look again");
+    }
+
+    #[test]
+    fn clear_screen_keeps_the_cursor_line_at_the_top() {
+        let mut t = Terminal::new(12, 4);
+        t.feed(b"x\r\nout 1\r\nout 2\r\nout 3\r\n$ ls -l");
+        assert_eq!(t.screen().scrollback_len(), 1);
+        let col = t.screen().cursor().col;
+        assert!(t.clear_screen());
+        let s = t.screen();
+        assert_eq!(
+            s.text(),
+            "$ ls -l\n\n\n",
+            "the prompt on top, the rest empty"
+        );
+        assert_eq!((s.cursor().row, s.cursor().col), (0, col));
+        assert_eq!(s.scrollback_len(), 1, "the history stays");
+        // Typing goes on where it was.
+        t.feed(b"a\r\nnext");
+        assert_eq!(t.screen().text(), "$ ls -la\nnext\n\n");
+
+        // Both: clear screen then scrollback.
+        t.clear_scrollback();
+        assert_eq!(t.screen().scrollback_len(), 0);
+
+        // A full-screen program draws over it: left alone.
+        t.feed(b"\x1b[?1049hvim");
+        let before = t.screen().text();
+        assert!(!t.clear_screen());
+        assert_eq!(t.screen().text(), before);
     }
 
     #[test]

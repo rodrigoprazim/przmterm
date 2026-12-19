@@ -252,6 +252,8 @@ pub struct ViewOutput {
     pub send_break: bool,
     /// "Reset terminal" was chosen in the context menu.
     pub reset_terminal: bool,
+    /// One of the Clear entries was chosen in the context menu.
+    pub clear: Option<Clear>,
     /// Pasted text with line breaks, to confirm before it is sent.
     pub paste: Option<String>,
     /// "Highlight" was chosen in the context menu: the text selected
@@ -486,6 +488,12 @@ impl TerminalView {
 
     /// After *Reset terminal*: no selection, nothing half-typed, the view
     /// at the bottom.
+    /// After a Clear entry: what was selected may be gone.
+    pub fn after_clear(&mut self) {
+        self.selection = None;
+        self.scroll_accum = 0.0;
+    }
+
     pub fn after_reset(&mut self) {
         self.selection = None;
         self.preedit.clear();
@@ -786,6 +794,7 @@ impl TerminalView {
             clicked,
             send_break: menu.send_break,
             reset_terminal: menu.reset_terminal,
+            clear: menu.clear,
             paste: self.pending_paste.take(),
             highlight: menu.highlight,
             find: menu.find,
@@ -1207,6 +1216,22 @@ impl TerminalView {
                 ui.close();
             }
             ui.separator();
+            // Only here: nothing is sent, the log keeps it all.
+            let full_screen = term.screen().in_alt_screen();
+            for what in Clear::ALL {
+                let enabled = !(full_screen && what.clears_screen());
+                let button = ui
+                    .add_enabled(enabled, egui::Button::new(what.label()))
+                    .on_hover_text(what.about())
+                    .on_disabled_hover_text(
+                        "A full-screen program is drawing: it would draw the screen again",
+                    );
+                if button.clicked() {
+                    choice.clear = Some(what);
+                    ui.close();
+                }
+            }
+            ui.separator();
             if ui
                 .button("Reset terminal")
                 .on_hover_text(
@@ -1234,11 +1259,46 @@ impl TerminalView {
     }
 }
 
+/// What a Clear entry empties, here only: nothing is sent to the other
+/// side and the session's log keeps everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clear {
+    Scrollback,
+    Screen,
+    All,
+}
+
+impl Clear {
+    pub const ALL: [Clear; 3] = [Clear::Scrollback, Clear::Screen, Clear::All];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Clear::Scrollback => "Clear scrollback",
+            Clear::Screen => "Clear screen",
+            Clear::All => "Clear screen and scrollback",
+        }
+    }
+
+    fn about(self) -> &'static str {
+        match self {
+            Clear::Scrollback => "The history above the screen goes; the screen stays",
+            Clear::Screen => "The screen empties but for the line being typed; the history stays",
+            Clear::All => "The screen and the history above it",
+        }
+    }
+
+    /// Empties the screen: nothing to do while a full-screen program draws.
+    pub fn clears_screen(self) -> bool {
+        self != Clear::Scrollback
+    }
+}
+
 /// What was chosen in the terminal's context menu.
 #[derive(Default)]
 struct MenuChoice {
     send_break: bool,
     reset_terminal: bool,
+    clear: Option<Clear>,
     highlight: Option<String>,
     find: Option<String>,
 }

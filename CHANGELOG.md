@@ -16,6 +16,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   one is chosen; the tab's menu shows it next to *Lock*.
 - Script editor: **Save and Close**; *Save*, which keeps the editor open,
   is now **Apply**.
+- Terminal: **Clear scrollback**, **Clear screen** and **Clear screen and
+  scrollback** in its right-click menu, the *Edit* menu and *Keyboard
+  Shortcuts* (no key). They empty PrzmTerm's copy only: nothing is sent
+  and the log keeps everything. *Clear screen* keeps the line being typed,
+  at the top; the two that empty the screen wait while a full-screen
+  program draws.
 - Tunnels: each can be switched off (kept in the session, not opened) and
   has a description under it. Several can be kept for one port with one
   of them on: switching one on, or typing a port another takes, switches
@@ -40,8 +46,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   step returns to it.
 - Importing another terminal's export now brings, with each session, its
   font and size, the colours of its scheme, the cursor's shape, blinking
-  and colour, what Backspace sends, the time on each log line, its local
-  port forwards and local shell sessions; and from the rest of the file the keyword lists (older
+  and colour, what Backspace sends, the time on each log line and its local
+  port forwards (local shell and RDP sessions are left out until PrzmTerm
+  has them); and from the rest of the file the keyword lists (older
   exports' too), the button bars, the user name of saved credentials, the
   host keys for `known_hosts` and, when ticked, the options PrzmTerm also has (copy
   on select, the paste button, Alt+number for tabs and others).

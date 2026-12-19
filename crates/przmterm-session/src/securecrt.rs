@@ -3,7 +3,8 @@
 //! The export holds the session tree (`<key name="Sessions">`), the keyword
 //! lists, the button bars, the saved credentials, the global options and the
 //! known host keys. What PrzmTerm can use is taken over: sessions (SSH,
-//! Telnet, serial and local shell) with their host, user, key file, jump
+//! Telnet and serial; local shells and RDP wait until PrzmTerm has them)
+//! with their host, user, key file, jump
 //! host, terminal, font, colours, cursor, logging, anti-idle and keyword
 //! list (a saved credential gives its user name); the keyword lists; the
 //! button bars; the host keys; and the global options
@@ -394,7 +395,9 @@ fn convert(name: &str, f: &Fields, g: &Globals, report: &mut Report) -> Option<S
         "SSH2" | "SSH1" => Protocol::Ssh,
         "Telnet" => Protocol::Telnet,
         "Serial" => Protocol::Serial,
-        "Local Shell" => Protocol::Local,
+        // PrzmTerm has neither yet: left out without a word, to be taken
+        // once it does.
+        "Local Shell" | "RDP" => return None,
         other => {
             report.skipped.push((
                 name.to_string(),
@@ -1428,6 +1431,7 @@ mod tests {
       <string name="Protocol Name">Telnet</string>
       <string name="Hostname">rtr.example</string>
       <dword name="Port">2327</dword>
+      <dword name="Map Backspace">1</dword>
       <array name="Description"><string>Core router</string><string>call the lab</string></array>
     </key>
     <key name="console">
@@ -1520,7 +1524,8 @@ mod tests {
         let names: Vec<&str> = r.sessions.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(
             names,
-            ["core-sw-01", "bastion", "rtr", "console", "here", "blank"]
+            ["core-sw-01", "bastion", "rtr", "console", "blank"],
+            "local shells and RDP left out"
         );
         assert_eq!(r.sessions[0].folder, ["Lab", "Core"]);
         let s = session(&r, "core-sw-01");
@@ -1577,16 +1582,11 @@ mod tests {
         assert_eq!(c.parity, Some(Parity::Even));
         assert_eq!(c.stop_bits, Some(2));
         assert_eq!(c.flow_control, Some(FlowControl::Hardware));
-        let l = session(&r, "here");
-        assert_eq!(l.protocol, Some(Protocol::Local));
-        assert_eq!(l.terminal.backspace, Some(Backspace::Delete));
+        assert_eq!(t.terminal.backspace, Some(Backspace::Delete));
 
-        assert_eq!(r.skipped.len(), 2, "{:?}", r.skipped);
-        assert!(
-            r.skipped
-                .iter()
-                .any(|(n, why)| n == "Remote desktop" && why.contains("RDP"))
-        );
+        // Only the menu button is listed: no word on local shells or RDP.
+        assert_eq!(r.skipped.len(), 1, "{:?}", r.skipped);
+        assert!(r.skipped[0].0.starts_with("button "));
         assert!(r.skipped.iter().all(|(n, _)| !n.starts_with("Default")));
         let notes = r.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
@@ -1780,7 +1780,7 @@ mod tests {
     fn writes_into_a_folder_and_renames_clashes() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = parse_xml(XML).unwrap();
-        assert_eq!(write(dir.path(), "Imported", &r).unwrap(), 6);
+        assert_eq!(write(dir.path(), "Imported", &r).unwrap(), 5);
         // A second import does not overwrite, and jump hosts follow renames.
         r.sessions.reverse();
         write(dir.path(), "Imported", &r).unwrap();
@@ -1796,20 +1796,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let r = parse_xml(XML).unwrap();
         let first = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
-        assert_eq!((first.sessions, first.kept), (6, 0));
+        assert_eq!((first.sessions, first.kept), (5, 0));
         assert!(
             r.sessions
                 .iter()
                 .all(|s| session_exists(dir.path(), "Imported", s))
         );
         let again = write_with(dir.path(), "Imported", &r, Existing::Skip).unwrap();
-        assert_eq!((again.sessions, again.kept), (0, 6), "nothing doubled");
+        assert_eq!((again.sessions, again.kept), (0, 5), "nothing doubled");
         let replaced = write_with(dir.path(), "Imported", &r, Existing::Replace).unwrap();
-        assert_eq!(replaced.sessions, 6);
+        assert_eq!(replaced.sessions, 5);
         let tree = crate::SessionTree::load(dir.path());
         assert_eq!(
             tree.root.all_sessions().len(),
-            5,
+            4,
             "the one without a host is not listed"
         );
     }
@@ -1819,7 +1819,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("export.xml");
         std::fs::write(&path, format!("\u{feff}{XML}")).unwrap();
-        assert_eq!(parse_file(&path).unwrap().sessions.len(), 6);
+        assert_eq!(parse_file(&path).unwrap().sessions.len(), 5);
         assert!(parse_file(&dir.path().join("none.xml")).is_err());
     }
 }

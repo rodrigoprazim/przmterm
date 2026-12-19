@@ -1295,6 +1295,8 @@ enum Action {
     /// A tab's terminal back to its defaults (*Reset terminal*): one pane,
     /// or all of the tab's (from the tab's menu).
     ResetTerminal(usize, Option<usize>),
+    /// Clear the scrollback, the screen or both of a tab's pane.
+    Clear(usize, usize, view::Clear),
     Macro(buttonbar::Press),
     ToggleBroadcast,
     ToggleButtons,
@@ -2684,6 +2686,8 @@ impl PrzmApp {
             "act-separate-pane" | "separate_panes" | "act-broadcast" => tab.panes.len() > 1,
             "stop_script" => pane.script_name().is_some(),
             "zoom_reset" => pane.view.zoom_base.is_some(),
+            // A full-screen program would draw the screen again.
+            "clear_screen" | "clear_all" => !pane.term.screen().in_alt_screen(),
             _ => true,
         }
     }
@@ -4288,6 +4292,32 @@ impl PrzmApp {
                     }
                 }
             }
+            Action::Clear(t, p, what) => {
+                if let Some(pane) = self.tabs.get_mut(t).and_then(|tab| tab.panes.get_mut(p)) {
+                    let done = match what {
+                        view::Clear::Scrollback => {
+                            pane.term.clear_scrollback();
+                            true
+                        }
+                        view::Clear::Screen => pane.term.clear_screen(),
+                        view::Clear::All => {
+                            let screen = pane.term.clear_screen();
+                            pane.term.clear_scrollback();
+                            screen
+                        }
+                    };
+                    if done || what == view::Clear::All {
+                        pane.view.after_clear();
+                        tracing::info!("{}: {}", pane.title(), what.label().to_lowercase());
+                    }
+                    if !done {
+                        self.notice = Some(
+                            "A full-screen program is drawing: the screen was left as it is."
+                                .into(),
+                        );
+                    }
+                }
+            }
             Action::ResetTerminal(t, only) => {
                 if let Some(tab) = self.tabs.get_mut(t) {
                     for (i, pane) in tab.panes.iter_mut().enumerate() {
@@ -4559,6 +4589,9 @@ impl PrzmApp {
             "disconnect" => Action::DisconnectTab(t),
             "send_break" => Action::SendBreak,
             "reset_terminal" => Action::ResetTerminal(t, Some(self.tabs[t].active)),
+            "clear_scrollback" => Action::Clear(t, self.tabs[t].active, view::Clear::Scrollback),
+            "clear_screen" => Action::Clear(t, self.tabs[t].active, view::Clear::Screen),
+            "clear_all" => Action::Clear(t, self.tabs[t].active, view::Clear::All),
             "toggle_sessions" => Action::ToggleSessions,
             "toggle_scripts" => Action::ToggleScripts,
             // Only while the page is on the panel (View).
@@ -6268,6 +6301,9 @@ impl PrzmApp {
                 }
                 if out.reset_terminal {
                     actions.push(Action::ResetTerminal(self.active_tab, Some(i)));
+                }
+                if let Some(what) = out.clear {
+                    actions.push(Action::Clear(self.active_tab, i, what));
                 }
                 if out.resized.is_some() {
                     let size = pane.size();
