@@ -46,8 +46,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   step returns to it.
 - Importing another terminal's export now brings, with each session, its
   font and size, the colours of its scheme, the cursor's shape, blinking
-  and colour, what Backspace sends, the time on each log line, its local
-  port forwards and local shell sessions; and from the rest of the file the keyword lists (older
+  and colour, what Backspace sends, the time on each log line and its local
+  port forwards (local shell and RDP sessions are left out until PrzmTerm
+  has them); and from the rest of the file the keyword lists (older
   exports' too), the button bars, the user name of saved credentials, the
   host keys for `known_hosts` and, when ticked, the options PrzmTerm also has (copy
   on select, the paste button, Alt+number for tabs and others).
