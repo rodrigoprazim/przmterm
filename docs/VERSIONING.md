@@ -75,8 +75,14 @@ from the app. Only binaries built by the release workflow (which sets
 
 ## Signing
 
-The release workflow signs what it can with free services, each step only
-when its secret is set, so a release still builds without them:
+The release workflow signs what it can with free services. Windows signing
+runs only when its secret is set, so a release still builds without it; the
+GPG signature of the checksums is required: without `RELEASE_GPG_KEY` the
+publish job stops before anything is published, since the updater installs
+only signed releases. The key reaches the signing step alone (not the other
+actions of the job) in a keyring deleted after it, every action is pinned
+to a commit (the tag in a comment beside it), and the workflows' token can
+only read except in the publish job.
 
 | What | How | Secrets and variables (repository settings) |
 | --- | --- | --- |
