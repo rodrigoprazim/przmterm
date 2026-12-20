@@ -5250,12 +5250,15 @@ impl PrzmApp {
                 }
                 theme::set_look(ctx, self.prefs.look);
                 tracing::info!(
-                    "settings: look {:?}, mouse {:?}, tabs {:?}, updates {}, detailed log {}",
+                    "settings: look {:?}, mouse {:?}, tabs {:?}, updates {}, detailed log {}, \
+                     zmodem {:?}, side panel opens {:?}",
                     self.prefs.look,
                     self.prefs.mouse,
                     self.prefs.tabs,
                     self.prefs.check_for_updates,
-                    self.prefs.debug_log
+                    self.prefs.debug_log,
+                    self.prefs.zmodem_receive,
+                    self.prefs.session_list.open
                 );
                 self.save_prefs();
                 self.notice = Some(match sessions {
