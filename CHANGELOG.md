@@ -44,6 +44,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   them before the master password can be checked.
 - X11 forwarding says it is for servers you trust (it works like `ssh -Y`,
   not `ssh -X` as the session settings said).
+- `SECURITY.md`: how to report a vulnerability privately, which versions
+  get fixes, and what is in scope.
 - Releases: the GPG key that signs the checksums reaches only the signing
   step, in a keyring deleted after it; a release without the key is not
   published (it went out unsigned before); every GitHub action is pinned to
