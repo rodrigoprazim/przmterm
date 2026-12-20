@@ -28,6 +28,123 @@ struct Open {
     conn: Conn,
     wait: Box<dyn Fn(Duration)>,
     prompt: Regex,
+    /// The line being typed, as sent since the last Enter.
+    line: Typed,
+}
+
+/// What was typed on the current line, so that a command sent in pieces
+/// (or a letter at a time by a script) is checked whole.
+#[derive(Default)]
+struct Typed {
+    /// The text, with Backspace, Ctrl+U and Ctrl+W applied.
+    text: String,
+    /// The cursor's row before the first key of the line: the prompt.
+    before: Option<String>,
+    /// Keys that edit the line on the device (arrows, history, Tab
+    /// completion, Backspace…) were sent: only the screen shows what the
+    /// line has become.
+    edited: bool,
+}
+
+impl Typed {
+    /// `typed` after `keys` (no line breaks).
+    fn after(&self, keys: &str) -> (String, bool) {
+        let mut text = self.text.clone();
+        let mut edited = self.edited;
+        for c in keys.chars() {
+            match c {
+                '\u{7f}' | '\u{8}' => {
+                    text.pop();
+                    edited = true;
+                }
+                // Ctrl+U and Ctrl+C start the line over.
+                '\u{15}' | '\u{3}' => text.clear(),
+                // Ctrl+W: the last word.
+                '\u{17}' => {
+                    let keep = text
+                        .trim_end()
+                        .rfind(char::is_whitespace)
+                        .map_or(0, |i| i + 1);
+                    text.truncate(keep);
+                    edited = true;
+                }
+                c if c.is_control() => edited = true,
+                c => text.push(c),
+            }
+        }
+        (text, edited)
+    }
+}
+
+/// How long the device's echo is waited for before Enter, after editing
+/// keys.
+const ECHO_WAIT: Duration = Duration::from_secs(2);
+
+impl Open {
+    /// Types `text` as the assistant gave it, refusing it (nothing more is
+    /// sent, and the line is erased with Ctrl+U) when the line it makes
+    /// matches the block list: checked as typed, across calls, and before
+    /// each Enter, after editing keys, as the screen shows it.
+    fn type_text(&mut self, text: &str) -> Result<()> {
+        for piece in text.split_inclusive(['\r', '\n']) {
+            let (keys, enter) = match piece.strip_suffix(['\r', '\n']) {
+                Some(keys) => (keys, Some(&piece[keys.len()..])),
+                None => (piece, None),
+            };
+            if !keys.is_empty() {
+                if self.line.text.is_empty() && !self.line.edited {
+                    self.conn.pump(None)?;
+                    self.line.before = Some(self.conn.cursor_row());
+                }
+                let (typed, edited) = self.line.after(keys);
+                self.refuse_if_blocked(&typed)?;
+                self.conn.send(keys)?;
+                self.line.text = typed;
+                self.line.edited = edited;
+            }
+            let Some(enter) = enter else {
+                continue;
+            };
+            if self.line.edited {
+                // The device's echo is the line it will run.
+                let start = Instant::now();
+                loop {
+                    self.conn.pump(None)?;
+                    if self.conn.quiet_for() >= Duration::from_millis(200)
+                        || start.elapsed() >= ECHO_WAIT
+                    {
+                        break;
+                    }
+                    (self.wait)(Duration::from_millis(50));
+                }
+                let row = self.conn.cursor_row();
+                let shown = self
+                    .line
+                    .before
+                    .as_deref()
+                    .and_then(|before| row.strip_prefix(before))
+                    .unwrap_or(&row)
+                    .to_string();
+                self.refuse_if_blocked(&shown)?;
+                self.refuse_if_blocked(&row)?;
+            }
+            self.conn.send(enter)?;
+            self.line = Typed::default();
+        }
+        Ok(())
+    }
+
+    /// Fails when `line` matches the block list, erasing what was typed.
+    fn refuse_if_blocked(&mut self, line: &str) -> Result<()> {
+        if let Some((line, pattern)) = blocked(line, &self.session.mcp_block)? {
+            if !self.line.text.is_empty() || self.line.edited {
+                let _ = self.conn.send("\u{15}");
+            }
+            self.line = Typed::default();
+            bail!("refused: `{line}` matches the block list (`{pattern}`)");
+        }
+        Ok(())
+    }
 }
 
 pub struct Server {
@@ -343,6 +460,7 @@ impl Server {
                 conn,
                 wait: Box::new(wait),
                 prompt,
+                line: Typed::default(),
             },
         );
         Ok(format!(
@@ -378,6 +496,7 @@ impl Server {
         timeout: Duration,
     ) -> Result<String> {
         let open = self.get(id, true)?;
+        // Every line first, so nothing of a refused text is sent.
         if let Some((line, pattern)) = blocked(text, &open.session.mcp_block)? {
             bail!("refused: `{line}` matches the block list (`{pattern}`)");
         }
@@ -390,7 +509,7 @@ impl Server {
         for line in lines {
             open.conn.pump(None)?;
             open.conn.take_text();
-            open.conn.send(&if enter {
+            open.type_text(&if enter {
                 format!("{line}\r")
             } else {
                 line.into()
@@ -503,14 +622,11 @@ impl Server {
             for request in script.poll() {
                 match request {
                     Request::Send(text) => {
-                        if let Some((line, pattern)) = blocked(&text, &open.session.mcp_block)? {
+                        if let Err(e) = open.type_text(&text) {
                             script.cancel();
-                            done = Some(Outcome::Failed(format!(
-                                "refused: `{line}` matches the block list (`{pattern}`)"
-                            )));
+                            done = Some(Outcome::Failed(e.to_string()));
                             break;
                         }
-                        open.conn.send(&text)?;
                     }
                     Request::Log(line) => log.push(line),
                     // Only a test run makes notes.
@@ -597,6 +713,7 @@ mod tests {
                 conn,
                 wait: Box::new(wait),
                 prompt: Regex::new(DEFAULT_PROMPT).unwrap(),
+                line: Typed::default(),
             },
         );
         id
@@ -718,6 +835,43 @@ mod tests {
             json!({"id": id, "source": "session.send(\"reboot\\r\");"}),
         );
         assert!(err && out.contains("block list"), "{out}");
+        // A letter at a time is still the line `reboot`.
+        let (err, out) = tool(
+            &mut server,
+            "run_script",
+            json!({"id": id, "source": "for c in [\"r\",\"e\",\"b\",\"o\",\"o\",\"t\",\"\\r\"] { session.send(c); }"}),
+        );
+        assert!(err && out.contains("block list"), "{out}");
+    }
+
+    #[test]
+    fn a_command_sent_in_pieces_or_edited_is_checked_whole() {
+        let mut server = Server::new(None);
+        let id = opened(&mut server, McpAccess::Full, Script::new("r1# ", &[]));
+        let (err, out) = tool(
+            &mut server,
+            "send",
+            json!({"id": id, "text": "re", "enter": false, "wait": false}),
+        );
+        assert!(!err, "{out}");
+        let (err, out) = tool(&mut server, "send", json!({"id": id, "text": "load"}));
+        assert!(err && out.contains("`reload`"), "{out}");
+
+        // Up arrow brings back `reload` from the history: the screen shows
+        // the line Enter would run.
+        let id = opened(
+            &mut server,
+            McpAccess::Full,
+            Script::new("r1# ", &[("\x1b[A", "reload")]),
+        );
+        let (err, out) = tool(&mut server, "send", json!({"id": id, "text": "\u{1b}[A"}));
+        assert!(err && out.contains("reload"), "{out}");
+
+        let mut typed = Typed::default();
+        (typed.text, typed.edited) = typed.after("rebooX\u{7f}t");
+        assert_eq!((typed.text.as_str(), typed.edited), ("reboot", true));
+        assert_eq!(typed.after("x\u{15}ls").0, "ls");
+        assert_eq!(typed.after(" -la\u{17}").0, "reboot ");
     }
 
     #[test]
@@ -747,6 +901,16 @@ mod tests {
             "true && poweroff",
             "systemctl reboot",
             "sudo erase nvram:",
+            "relo",
+            "wr er",
+            "req sys reb",
+            "request system power-off",
+            "sudo -u root reboot",
+            "su -c 'reboot'",
+            "rm --recursive x",
+            "del flash:x",
+            "echo x; relo",
+            "$(reboot)",
         ] {
             assert!(blocked(bad, &block).unwrap().is_some(), "{bad}");
         }
@@ -761,6 +925,12 @@ mod tests {
             "sudo systemctl status sshd",
             "show interfaces | include shutdown",
             "echo rebooted",
+            "wr",
+            "write memory",
+            "release notes",
+            "dir flash:",
+            "sudo vim /etc/shutdown.conf",
+            "request system software add x",
         ] {
             assert!(blocked(fine, &block).unwrap().is_none(), "{fine}");
         }

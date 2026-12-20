@@ -250,6 +250,11 @@ the global settings; a change reaches open sessions at once. SecureCRT's
 Accepted host keys go to `known_hosts` in the configuration directory (OpenSSH
 format). `~/.ssh/known_hosts` is also consulted, read-only. If a host's key
 changes, PrzmTerm refuses to connect and shows the old and new fingerprints.
+The kind of key already recorded for a host is asked for first. If the host
+offers a key of a kind not recorded while another is (an ECDSA key where an
+Ed25519 one is known), PrzmTerm warns that the keys changed or someone may be
+in between, and asks *Trust the new key anyway?*: check its fingerprint
+first. `przm run --accept-host-key` does not answer that question.
 
 ## Passwords: keychain and vault
 
@@ -340,12 +345,17 @@ another terminal bring their names as descriptions.
 
 ### X11 forwarding
 
-**X11 forwarding** (`x11_forwarding = true`) works like `ssh -X`: programs
+**X11 forwarding** (`x11_forwarding = true`) works like `ssh -Y`: programs
 started on the server (`xclock`, `wireshark`, installers) open on this
 computer. It needs a local X server: XQuartz on macOS (log out and in once
 after installing it), VcXsrv or similar on Windows; Linux desktops have one.
 PrzmTerm uses `$DISPLAY` (default `:0`, or `localhost:0` on Windows) and the
 display's cookie from `xauth`; the server only ever sees a random stand-in.
+
+Turn it on only for servers you trust. Programs that reach this computer's
+X server this way are trusted by it: one on a compromised server could read
+what you type in other X windows or take pictures of them, as with
+`ssh -Y`.
 
 ## Working in the terminal
 
@@ -384,7 +394,8 @@ opens Copy / Paste, Find and Highlight (the text selected, when there is
 one), Select all, the three Clear entries and Reset terminal. Text with
 line breaks is shown before it is pasted, to check or edit it (*Settings* ›
 *Mouse* › *Check pasted text* says from how many line breaks, or turns it
-off).
+off). Control characters in pasted text (Esc, Ctrl+C and the like) are left
+out; Tab and line breaks stay. Buttons and shortcuts still send them.
 
 **Clear scrollback**, **Clear screen** and **Clear screen and
 scrollback** (also in the *Edit* menu, with no key until you give one in
@@ -784,8 +795,11 @@ switches with an SCP server work too.
 ### Xmodem, Ymodem and Zmodem
 
 For serial consoles and hosts without SFTP. Run `sz file` on a Unix host and
-the file arrives in your Downloads folder; run `rz` and PrzmTerm asks which
-files to send. `rz` and `sz` come from the lrzsz package (`dnf install
+PrzmTerm asks where to save it (Downloads first; *Cancel* refuses the
+files); run `rz` and PrzmTerm asks which files to send. Since a host, or a
+file shown with `cat`, can start Zmodem too, *Settings* › *General* ›
+*Zmodem downloads* can also save them straight in Downloads or refuse them
+all. Files asked for from **Transfer** go where you chose, without asking. `rz` and `sz` come from the lrzsz package (`dnf install
 lrzsz`, `apt install lrzsz`); without it, use SFTP. Routers, switches and
 OLTs do not have it. For a device (a bootloader waiting for firmware, say) use
 **Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and
@@ -914,8 +928,19 @@ folder's, or the global) settings:
 Even with full access, lines matching the **Blocked** list (regular
 expressions, case ignored) are refused: by default restarts and shutdowns
 (`reload`, `reboot`, `sudo shutdown`…), `write erase`, `erase`, `format`,
-`delete`, `rm -r`, `mkfs` and `dd` onto a disk. New host keys are never
-accepted from there: connect once in the app first.
+`delete`, `rm -r`, `mkfs` and `dd` onto a disk, with the abbreviations
+network equipment takes (`relo`, `wr er`, `req sys reb`). The line is
+checked as it is typed, whether it comes in one piece, in several or a
+letter at a time from a script; after keys that edit it on the device
+(arrows, history, Tab), PrzmTerm checks the line the screen shows before
+pressing Enter. A refused line is erased with Ctrl+U. New host keys are
+never accepted from there: connect once in the app first.
+
+The list guards against mistakes; it is not a security boundary. A command
+can be written in more ways than a list can know (an alias, a script on the
+device, a menu). For a session an assistant must not change, give it
+**read** access, or log it in with an account that has only the rights it
+needs on the device.
 
 Claude Desktop (`claude_desktop_config.json`):
 

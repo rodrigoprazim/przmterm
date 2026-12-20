@@ -37,7 +37,11 @@ const OLD_DIR_NAME: &str = "przmterm";
 pub fn standard_dir() -> Option<PathBuf> {
     let parent = dirs::config_dir()?;
     rename_old(&parent, OLD_DIR_NAME, DIR_NAME);
-    Some(parent.join(DIR_NAME))
+    let dir = parent.join(DIR_NAME);
+    // PrzmTerm's own folder in the system's settings: its user's alone.
+    // A folder chosen elsewhere keeps its permissions (it may be shared).
+    przmterm_core::private::tighten(&dir);
+    Some(dir)
 }
 
 /// Renames `parent/old` to `parent/new` when only `old` is there. On the

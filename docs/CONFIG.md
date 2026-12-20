@@ -159,7 +159,7 @@ send = ' '
 | `auto_reconnect` | `true` or `false` | `false` | Reconnect when the connection drops or cannot be made. |
 | `jump_host` | text | none | SSH: connect through this server first. Either the name of another session or `user@host:port`. That session's own jump host is used too. |
 | `legacy_algorithms` | `true` or `false` | `true` | SSH: also offer old algorithms (SHA-1 key exchange, CBC, HMAC-SHA1, DSA) for old equipment, after the modern ones. `false` offers only modern ones. |
-| `x11_forwarding` | `true` or `false` | `false` | SSH: show remote graphical programs on this screen (`ssh -X`). |
+| `x11_forwarding` | `true` or `false` | `false` | SSH: show remote graphical programs on this screen (like `ssh -Y`: for servers you trust). |
 | `color` | `#rrggbb` | none | In `folder.toml`, the folder's colour in the session list (its icon and name); in a session's file, its icon's colour. Not passed down to what is inside. |
 | `description` | text | none | What the session or folder is (several lines are fine); shown in the session list. Not passed down to what is inside. |
 | `debug` | `true` or `false` | `false` | SSH: show each step of the connection and login (like `ssh -v`). |
@@ -262,7 +262,7 @@ What an AI assistant connected through `przm mcp` may do with the session.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `access` | `"none"`, `"read"` or `"full"` | `"none"` | `none`: not listed and cannot be opened. `read`: opened and read, nothing typed. `full`: commands and scripts too, except the blocked ones. |
-| `block` | list of regular expressions | a built-in list | Lines matching any of them are never sent (case ignored). The built-in list stops restarts, erasing configuration or disks and deleting files. `[]` blocks nothing. |
+| `block` | list of regular expressions | a built-in list | Lines matching any of them are never sent (case ignored). The built-in list stops restarts, erasing configuration or disks and deleting files, abbreviations included. The whole line being typed is checked, across sends. A guard against mistakes, not a security boundary. `[]` blocks nothing. |
 
 ### Escapes in `send`
 
@@ -465,6 +465,7 @@ The app's own settings, not those of sessions.
 check_for_updates = true
 look = "dark"
 skipped_version = "1.0.0-rc.2"
+zmodem_receive = "ask"
 
 [mouse]
 copy_on_select = true
@@ -502,6 +503,7 @@ unfocused = "keep"
 | `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
 | `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
+| `zmodem_receive` | `"ask"`, `"downloads"` or `"refuse"` | `"ask"` | Files the other side sends with Zmodem (`sz`) that were not asked for in PrzmTerm: ask where to save them, save them in Downloads, or refuse them (*Settings* › *General* › *Zmodem downloads*). |
 | `closed_folders` | list of folder paths | `[]` | Folders of the session list left closed, by their path from the sessions folder (`"Data Center/Network"`); kept as they are opened and closed. |
 | `quick_connect_history` | list of text | `[]` | What was opened with Quick connect, newest first (at most 20); the arrow beside the field lists them. |
 

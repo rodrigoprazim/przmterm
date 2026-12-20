@@ -561,6 +561,43 @@ fn changed_host_key_is_refused() {
 }
 
 #[test]
+fn a_host_key_of_another_type_is_warned_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let known_hosts = dir.path().join("known_hosts");
+    let ecdsa = PrivateKey::random(
+        &mut rand::rng(),
+        Algorithm::Ecdsa {
+            curve: russh::keys::EcdsaCurve::NistP256,
+        },
+    )
+    .unwrap();
+    let port = start_server(ecdsa, 2);
+    // The host is known by an Ed25519 key; it now offers an ECDSA one.
+    russh::keys::known_hosts::learn_known_hosts_path(
+        "127.0.0.1",
+        port,
+        host_key().public_key(),
+        &known_hosts,
+    )
+    .unwrap();
+
+    let mut s = Screen::connect(config(port, &known_hosts));
+    s.wait_for("Trust the new key anyway (yes/no)? ");
+    assert!(s.text.contains("A KEY OF ANOTHER TYPE"), "{}", s.text);
+    assert!(s.text.contains("known by a ssh-ed25519 key"), "{}", s.text);
+    assert!(!s.text.contains("continue connecting"), "{}", s.text);
+    s.send("no\r");
+    s.wait_closed();
+    assert!(!s.text.contains("password"));
+
+    let mut s = Screen::connect(config(port, &known_hosts));
+    s.wait_for("(yes/no)? ");
+    s.send("yes\r");
+    s.wait_for("password: ");
+    s.transport.close().unwrap();
+}
+
+#[test]
 fn ctrl_c_at_the_host_key_question_cancels() {
     let dir = tempfile::tempdir().unwrap();
     let port = start_server(host_key(), 1);

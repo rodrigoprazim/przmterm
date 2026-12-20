@@ -1802,8 +1802,10 @@ impl Editor {
             settings_row_help(
                 ui,
                 "X11 forwarding",
-                "Remote graphical programs on this computer, like ssh -X",
-                "Needs an X server here: XQuartz on macOS, VcXsrv or similar on Windows",
+                "Remote graphical programs on this computer, like ssh -Y; for servers you trust",
+                "Needs an X server here: XQuartz on macOS, VcXsrv or similar on Windows. \
+                 Programs from the server are trusted by it: one on a compromised server \
+                 could read keys typed in other X windows",
                 |ui| {
                     bool_pick(
                         ui,

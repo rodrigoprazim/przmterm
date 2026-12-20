@@ -102,12 +102,13 @@ fn level(detailed: bool) -> EnvFilter {
 
 fn open_log() -> Option<File> {
     let dir = log_dir()?;
-    std::fs::create_dir_all(&dir).ok()?;
+    przmterm_core::private::create_dir(&dir).ok()?;
     let path = dir.join(LOG_NAME);
     if path.exists() {
         let _ = std::fs::rename(&path, dir.join(PREVIOUS_NAME));
+        przmterm_core::private::tighten(&dir.join(PREVIOUS_NAME));
     }
-    let file = File::create(&path).ok()?;
+    let file = przmterm_core::private::create(&path).ok()?;
     let _ = LOG_PATH.set(path);
     Some(file)
 }

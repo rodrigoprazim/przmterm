@@ -7,6 +7,49 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Downloads (SFTP, SCP, Zmodem, Xmodem, Ymodem) refuse a name from the
+  other side that would leave the folder chosen (`../x`, `/Users/…`) or, on
+  Windows, name a drive, a stream or a device (`C:x`, `NUL`): a malicious
+  server could otherwise write files anywhere the user can.
+- Zmodem files the other side sends unasked (`sz`, or a file shown with
+  `cat`) are no longer saved on their own: PrzmTerm asks where to save them,
+  and *Cancel* refuses them. *Settings* › *General* › *Zmodem downloads* can
+  save them in Downloads (as before) or refuse them all.
+- Pasting leaves out control characters other than Tab and line breaks: an
+  Esc in copied text could end bracketed paste early (`ESC[201~`) and run
+  the rest as if typed.
+- AI access: the Blocked list checks the whole line being typed, so a
+  command sent in pieces, a letter at a time by a script, or brought back
+  from the history is still caught (a refused line is erased with Ctrl+U);
+  the default list also stops the abbreviations network equipment takes
+  (`relo`, `wr er`, `req sys reb`), `sudo -u root reboot` and
+  `rm --recursive`. The guide says plainly that the list guards against
+  mistakes and is not a security boundary.
+- SSH: a host that offers a host key of a kind not recorded, while one of
+  another kind is (ECDSA where Ed25519 is known), gets a warning instead of
+  the first-visit question, and `--accept-host-key` does not accept it. The
+  kind of key already recorded is asked for first, as OpenSSH does.
+- Session logs, the diagnostic log, backups and restored files are made
+  readable by their owner alone on macOS and Linux (`0600`; new log folders
+  `0700`), and PrzmTerm's folder in the system settings is closed to other
+  users. A settings folder chosen elsewhere keeps its permissions.
+- Scripts have limits on the size of their values (text 64 MiB, arrays a
+  million items, maps 100 000 entries), so a script, or an assistant
+  through `przm mcp`, cannot make PrzmTerm run out of memory that way.
+- The vault refuses a file asking for key-derivation costs beyond what
+  PrzmTerm makes (over 1 GiB of memory or 20 passes), instead of trying
+  them before the master password can be checked.
+- X11 forwarding says it is for servers you trust (it works like `ssh -Y`,
+  not `ssh -X` as the session settings said).
+- `SECURITY.md`: how to report a vulnerability privately, which versions
+  get fixes, and what is in scope.
+- Releases: the GPG key that signs the checksums reaches only the signing
+  step, in a keyring deleted after it; a release without the key is not
+  published (it went out unsigned before); every GitHub action is pinned to
+  a commit; the workflows' token only reads, except to publish.
+
 ### Added
 
 - Selecting long output: typing with the mouse button down while dragging

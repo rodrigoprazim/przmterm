@@ -49,6 +49,21 @@ impl Default for KdfCost {
 }
 
 impl KdfCost {
+    /// The most a vault file may ask for: its costs are read before the
+    /// master password can be checked, so a file edited to ask for more
+    /// would make opening it take all the memory or time.
+    const MAX: KdfCost = KdfCost {
+        memory: 1024 * 1024,
+        iterations: 20,
+        parallelism: 16,
+    };
+
+    fn within_limits(&self) -> bool {
+        self.memory <= Self::MAX.memory
+            && self.iterations <= Self::MAX.iterations
+            && self.parallelism <= Self::MAX.parallelism
+    }
+
     /// Cheap costs for tests only.
     #[doc(hidden)]
     pub fn for_tests() -> Self {
@@ -248,6 +263,9 @@ impl Vault {
         }
         if env.kdf != "argon2id" {
             return Err(bad("unknown key derivation"));
+        }
+        if !env.cost.within_limits() {
+            return Err(bad("key derivation costs beyond what PrzmTerm makes"));
         }
         let salt: [u8; SALT_LEN] = B64
             .decode(&env.salt)
@@ -532,6 +550,16 @@ mod tests {
             Vault::open(&path, "correct horse"),
             Err(VaultError::WrongPassword)
         ));
+        // Costs beyond PrzmTerm's own are refused before any work: a
+        // terabyte of memory would otherwise be asked for.
+        let huge = text.replace("memory = 64", "memory = 4294967295");
+        assert_ne!(huge, text);
+        std::fs::write(&path, huge).unwrap();
+        match Vault::open(&path, "correct horse") {
+            Err(VaultError::Format(_, why)) => assert!(why.contains("costs"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(KdfCost::default().within_limits());
         std::fs::write(&path, "format = 'something else'\n").unwrap();
         assert!(matches!(
             Vault::open(&path, "correct horse"),

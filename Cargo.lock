@@ -4347,6 +4347,7 @@ name = "przmterm-core"
 version = "1.0.0-rc.23"
 dependencies = [
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "toml",
 ]

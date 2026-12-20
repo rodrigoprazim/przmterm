@@ -327,6 +327,11 @@ impl Screen {
         self.cursor
     }
 
+    /// The cursor's whole row, as shown.
+    pub fn cursor_row_text(&self) -> String {
+        cells_text(&self.lines[self.cursor.row])
+    }
+
     /// The cursor's row up to the cursor: the prompt that typing answers.
     pub fn text_before_cursor(&self) -> String {
         let line = &self.lines[self.cursor.row];

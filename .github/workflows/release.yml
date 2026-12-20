@@ -7,8 +7,9 @@ on:
   # the run › Artifacts), no release published.
   workflow_dispatch:
 
+# Read only; the publish job alone may write (it makes the release).
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,7 +25,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - id: v
         run: |
           manifest=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
@@ -72,16 +73,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Windows binaries are signed through the SignPath Foundation when its
-      # token is set (docs/VERSIONING.md, "Signing").
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # token is set (docs/VERSIONING.md, "Signing"). Only whether it is set:
+      # the token itself goes to the signing step alone.
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
       # What About shows as the version: a test build's number and commit.
       PRZMTERM_BUILD: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}${{ matrix.extra_target && format(',{0}', matrix.extra_target) || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.name }}
 
@@ -104,8 +106,8 @@ jobs:
 
       - name: Upload the Windows binaries for signing
         id: unsigned
-        if: startsWith(matrix.name, 'windows') && env.SIGNPATH_API_TOKEN != ''
-        uses: actions/upload-artifact@v7
+        if: startsWith(matrix.name, 'windows') && env.HAS_SIGNPATH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-unsigned
           path: windows-bin/
@@ -113,7 +115,7 @@ jobs:
       # Waits for the maintainer to approve the request on SignPath.
       - name: Sign the Windows binaries (SignPath)
         if: steps.unsigned.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -177,18 +179,18 @@ jobs:
           scripts/windows-msi.ps1 -Version $version -BinDir windows-bin -Output $msi
           "MSI=$msi" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.name }}
           path: ${{ env.ASSET }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'windows')
         with:
           name: release-${{ matrix.name }}-msi
           path: ${{ env.MSI }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'linux')
         with:
           name: release-${{ matrix.name }}-deb
@@ -203,24 +205,36 @@ jobs:
     # environment requires it and holds the key (docs/VERSIONING.md,
     # "Release key"). Test builds never get here.
     environment: release
-    env:
-      # The checksums are signed when the release key is set
-      # (docs/VERSIONING.md, "Signing").
-      RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
+      # The updater installs only releases whose checksums the release key
+      # signed: a release without the key would go out unsigned.
+      - name: The release key is set
+        env:
+          HAS_KEY: ${{ secrets.RELEASE_GPG_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::RELEASE_GPG_KEY is not set in the release environment; nothing is published unsigned."
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
           pattern: release-*
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt
+      # The private key reaches this step only, never the other actions of
+      # the job, and is deleted with its keyring once it has signed.
       - name: Sign the checksums (GPG)
-        if: env.RELEASE_GPG_KEY != ''
         env:
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
           RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
         run: |
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
           echo "$RELEASE_GPG_KEY" | gpg --batch --import
           gpg --batch --yes --pinentry-mode loopback --passphrase "$RELEASE_GPG_PASSPHRASE" \
             --armor --detach-sign dist/SHA256SUMS.txt
@@ -232,7 +246,7 @@ jobs:
             on && /^## \[/ { exit }
             on { print }
           ' CHANGELOG.md > notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: PrzmTerm ${{ needs.verify.outputs.version }}
           body_path: notes.md

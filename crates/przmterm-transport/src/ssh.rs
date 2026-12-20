@@ -117,7 +117,7 @@ pub struct SshConfig {
     /// Also offer old algorithms (SHA-1 key exchange, CBC and 3DES ciphers,
     /// HMAC-SHA1, DSA host keys) for equipment that knows nothing newer.
     pub legacy_algorithms: bool,
-    /// Forward X11 to this local display (`ssh -X`).
+    /// Forward X11 to this local display (trusted, like `ssh -Y`).
     pub x11: Option<X11Display>,
     /// Old algorithms the connection ended up using, for the "legacy" badge.
     pub(crate) weak: WeakAlgorithms,
@@ -180,6 +180,14 @@ fn preferred(legacy: bool) -> russh::Preferred {
         key: keys.into(),
         ..base
     }
+}
+
+/// The same kind of key: RSA whatever the hash it signs with.
+fn same_kind(a: &keys::Algorithm, b: &keys::Algorithm) -> bool {
+    matches!(
+        (a, b),
+        (keys::Algorithm::Rsa { .. }, keys::Algorithm::Rsa { .. })
+    ) || a == b
 }
 
 /// Explains a failed algorithm negotiation: whether "legacy algorithms"
@@ -502,6 +510,35 @@ pub enum HostKeyStatus {
         path: PathBuf,
         line: usize,
     },
+    /// No key of this type is recorded, but one of another type is (at
+    /// `path`, line `line`): the server's keys changed, or someone is in
+    /// between offering a key of a type not recorded.
+    OtherType {
+        path: PathBuf,
+        line: usize,
+        recorded: String,
+    },
+}
+
+/// The kinds of key recorded for `host:port` in `own` and `extra`, in the
+/// order found.
+pub fn recorded_algorithms(
+    host: &str,
+    port: u16,
+    own: &Path,
+    extra: &[PathBuf],
+) -> Vec<keys::Algorithm> {
+    let mut found = Vec::new();
+    for path in std::iter::once(own).chain(extra.iter().map(PathBuf::as_path)) {
+        for (_, key) in
+            keys::known_hosts::known_host_keys_path(host, port, path).unwrap_or_default()
+        {
+            if !found.contains(&key.algorithm()) {
+                found.push(key.algorithm());
+            }
+        }
+    }
+    found
 }
 
 /// Checks `key` for `host:port` in `own`, then in each of `extra`.
@@ -537,6 +574,24 @@ fn lookup_host_key(
                 );
             }
             _ => {}
+        }
+    }
+    // Not recorded with this type: is it recorded with another?
+    for path in std::iter::once(own).chain(extra.iter().map(PathBuf::as_path)) {
+        if let Some((line, recorded)) = keys::known_hosts::known_host_keys_path(host, port, path)
+            .unwrap_or_default()
+            .into_iter()
+            .next()
+        {
+            let path = path.to_path_buf();
+            return (
+                HostKeyStatus::OtherType {
+                    path: path.clone(),
+                    line,
+                    recorded: recorded.algorithm().to_string(),
+                },
+                Some(path),
+            );
         }
     }
     (HostKeyStatus::Unknown, None)
@@ -631,17 +686,45 @@ impl ClientHandler {
         ));
     }
 
-    async fn ask_unknown(&self, key: &PublicKey) -> bool {
-        self.out.lines(&format!(
-            "The authenticity of host '{}' (port {}) can't be established.\n\
-             Key fingerprint: {}\n",
-            self.host,
-            self.port,
-            fingerprint(key)
-        ));
-        let mut input = self.input.lock().await;
+    fn warn_other_type(&self, offered: &PublicKey, path: &Path, line: usize, recorded: &str) {
+        let bar = "@".repeat(59);
+        self.out.error(&bar);
         self.out
-            .text("Are you sure you want to continue connecting (yes/no)? ");
+            .error("@    WARNING: THE HOST OFFERS A KEY OF ANOTHER TYPE!      @");
+        self.out.error(&bar);
+        self.out.lines(&format!(
+            "{} is known by a {recorded} key ({}:{}), but now offers a {} key,\n\
+             which is not recorded. The server's keys may have changed, or someone\n\
+             could be intercepting this connection and offering a key of a type you\n\
+             do not have. Check the new key's fingerprint with the server's admin.\n\
+             Offered: {}\n",
+            self.host,
+            path.display(),
+            line,
+            offered.algorithm(),
+            fingerprint(offered),
+        ));
+    }
+
+    async fn ask_unknown(&self, key: &PublicKey, other_type: bool) -> bool {
+        if !other_type {
+            self.out.lines(&format!(
+                "The authenticity of host '{}' (port {}) can't be established.\n\
+                 Key fingerprint: {}\n",
+                self.host,
+                self.port,
+                fingerprint(key)
+            ));
+        }
+        let mut input = self.input.lock().await;
+        // A key of another type is not a first visit: worded so that
+        // `--accept-host-key` (which answers the first-visit question) does
+        // not take it.
+        self.out.text(if other_type {
+            "Trust the new key anyway (yes/no)? "
+        } else {
+            "Are you sure you want to continue connecting (yes/no)? "
+        });
         loop {
             match input.read_line(&self.out, true).await {
                 Ok(answer) => match answer.trim().to_ascii_lowercase().as_str() {
@@ -709,7 +792,15 @@ impl client::Handler for ClientHandler {
                 self.warn_changed(&key, &path, line);
                 Ok(false)
             }
-            HostKeyStatus::Unknown => Ok(self.ask_unknown(&key).await),
+            HostKeyStatus::OtherType {
+                path,
+                line,
+                recorded,
+            } => {
+                self.warn_other_type(&key, &path, line, &recorded);
+                Ok(self.ask_unknown(&key, true).await)
+            }
+            HostKeyStatus::Unknown => Ok(self.ask_unknown(&key, false).await),
         }
     }
 
@@ -1074,8 +1165,23 @@ fn login<'a>(
         if config.legacy_algorithms {
             out.debug("Old algorithms are offered too (legacy algorithms on)");
         }
+        // The kind of host key already recorded first, as OpenSSH does: a
+        // server with several keys shows the one that is known, and a key
+        // of another type means something changed.
+        let mut preferred = preferred(config.legacy_algorithms);
+        let recorded = recorded_algorithms(
+            &config.host,
+            config.port,
+            &config.known_hosts,
+            &config.extra_known_hosts,
+        );
+        if !recorded.is_empty() {
+            let mut keys = preferred.key.to_vec();
+            keys.sort_by_key(|k| !recorded.iter().any(|r| same_kind(r, k)));
+            preferred.key = keys.into();
+        }
         let ssh_config = Arc::new(client::Config {
-            preferred: preferred(config.legacy_algorithms),
+            preferred,
             keepalive_interval: config.keepalive,
             keepalive_max: 3,
             inactivity_timeout: None,
@@ -1957,6 +2063,44 @@ mod tests {
             check_host_key("h", 2222, &k2, &own, std::slice::from_ref(&extra)),
             HostKeyStatus::Changed { .. }
         ));
+
+        // Known by Ed25519; an ECDSA key is not a first visit.
+        let ecdsa = PrivateKey::random(
+            &mut rand::rng(),
+            keys::Algorithm::Ecdsa {
+                curve: keys::EcdsaCurve::NistP256,
+            },
+        )
+        .unwrap()
+        .public_key()
+        .clone();
+        match check_host_key("h", 2222, &ecdsa, &own, std::slice::from_ref(&extra)) {
+            HostKeyStatus::OtherType { path, recorded, .. } => {
+                assert_eq!(path, extra);
+                assert_eq!(recorded, "ssh-ed25519");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            recorded_algorithms("h", 2222, &own, std::slice::from_ref(&extra)),
+            [keys::Algorithm::Ed25519]
+        );
+    }
+
+    #[test]
+    fn rsa_is_one_kind_whatever_its_hash() {
+        use keys::{Algorithm, HashAlg};
+        assert!(same_kind(
+            &Algorithm::Rsa { hash: None },
+            &Algorithm::Rsa {
+                hash: Some(HashAlg::Sha512)
+            }
+        ));
+        assert!(!same_kind(
+            &Algorithm::Ed25519,
+            &Algorithm::Rsa { hash: None }
+        ));
+        assert!(same_kind(&Algorithm::Ed25519, &Algorithm::Ed25519));
     }
 
     #[test]

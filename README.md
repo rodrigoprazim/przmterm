@@ -179,6 +179,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). PrzmTerm is a clean-room project: it
 reproduces workflows from public documentation and everyday use, never from
 another vendor's code or assets.
 
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md): privately,
+through GitHub's *Report a vulnerability*, not in a public issue.
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or

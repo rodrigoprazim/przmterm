@@ -34,6 +34,9 @@ pub struct Preferences {
     /// The log file has PrzmTerm's steps in detail (*Diagnostics…*).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub debug_log: bool,
+    /// Files the other side sends with Zmodem (`sz`) that were not asked
+    /// for here.
+    pub zmodem_receive: ZmodemReceive,
     /// Folders of the session list left closed, as their path from the
     /// sessions folder (`"Data Center/Network"`); the others open.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -269,6 +272,20 @@ impl Default for TabOptions {
     }
 }
 
+/// Files sent from the other side with Zmodem (`sz`) without being asked
+/// for here: a host, or a file shown with `cat`, can start a transfer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZmodemReceive {
+    /// Ask where to save them (Cancel refuses them).
+    #[default]
+    Ask,
+    /// Save them in the Downloads folder.
+    Downloads,
+    /// Refuse them.
+    Refuse,
+}
+
 /// What the tab bar does with tabs that do not fit in it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -368,6 +385,7 @@ impl Default for Preferences {
             session_list: SessionList::default(),
             transparency: Transparency::default(),
             debug_log: false,
+            zmodem_receive: ZmodemReceive::default(),
             closed_folders: Default::default(),
             closed_script_folders: Default::default(),
             quick_connect_history: Vec::new(),
@@ -461,6 +479,16 @@ mod tests {
     }
 
     #[test]
+    fn zmodem_files_nobody_asked_for_are_asked_about() {
+        let old: Preferences = toml::from_str("look = \"light\"\n").unwrap();
+        assert_eq!(old.zmodem_receive, ZmodemReceive::Ask);
+        let set: Preferences = toml::from_str("zmodem_receive = \"refuse\"\n").unwrap();
+        assert_eq!(set.zmodem_receive, ZmodemReceive::Refuse);
+        let text = toml::to_string(&Preferences::default()).unwrap();
+        assert!(text.contains("zmodem_receive = \"ask\""), "{text}");
+    }
+
+    #[test]
     fn tab_options_default_and_read_back() {
         // A file from before has no [tabs]: what tabs did then, plus the
         // new defaults.
@@ -546,6 +574,7 @@ mod tests {
             session_list: SessionList::default(),
             transparency: Transparency::default(),
             debug_log: true,
+            zmodem_receive: ZmodemReceive::Refuse,
             closed_folders: ["Data Center/Network".to_string()].into(),
             closed_script_folders: ["Nokia".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],

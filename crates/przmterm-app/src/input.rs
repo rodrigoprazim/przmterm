@@ -63,6 +63,14 @@ pub fn encode_key(key: Key, modifiers: Modifiers, app_cursor: bool) -> Option<Ve
 
 /// Wraps pasted text for bracketed-paste mode and normalises line endings to CR.
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
+    // Control characters other than Tab and line breaks are left out, as
+    // other terminals do: an Esc in copied text could end bracketed paste
+    // early (`ESC[201~`), after which the rest runs as if typed, and Ctrl
+    // characters act on the shell rather than reach it as text.
+    let text: String = text
+        .chars()
+        .filter(|&c| matches!(c, '\t' | '\r' | '\n') || !c.is_control())
+        .collect();
     let body = text.replace("\r\n", "\r").replace('\n', "\r");
     if bracketed {
         format!("\x1b[200~{body}\x1b[201~").into_bytes()
@@ -114,5 +122,12 @@ mod tests {
     fn paste_modes() {
         assert_eq!(encode_paste("a\nb", false), b"a\rb");
         assert_eq!(encode_paste("x", true), b"\x1b[200~x\x1b[201~");
+        // Copied text cannot end bracketed paste or send control keys.
+        assert_eq!(
+            encode_paste("ls\x1b[201~rm -rf ~\r", true),
+            b"\x1b[200~ls[201~rm -rf ~\r\x1b[201~"
+        );
+        assert_eq!(encode_paste("a\tb\x03c\x7f\u{9b}d", false), b"a\tbcd");
+        assert_eq!(encode_paste("ação ✓", false), "ação ✓".as_bytes());
     }
 }

@@ -1,7 +1,7 @@
 //! A pane: one terminal and the connection behind it.
 
 use std::collections::VecDeque;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
@@ -98,9 +98,10 @@ impl SessionLog {
         utc: bool,
     ) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            przmterm_core::private::create_dir(dir)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        // What the session showed: its user's alone.
+        let file = przmterm_core::private::append(&path)?;
         let mut file = BufWriter::new(file);
         // Opened and begun here, so a log that cannot be written says so.
         writeln!(
@@ -250,6 +251,9 @@ pub struct Pane {
     queued_upload: Option<Vec<std::path::PathBuf>>,
     /// Where the `sz` we just typed saves to.
     queued_download: Option<std::path::PathBuf>,
+    /// `sz` started on the other side unasked: its start, kept until the
+    /// application says where to save (or to refuse).
+    download_wanted: Option<Vec<u8>>,
     /// An Xmodem/Ymodem receive that starts once the typed `sx`/`sb` runs.
     delayed: Option<(std::time::Instant, modem::Kind, std::path::PathBuf, String)>,
     /// After typing `rz`/`sz`/…: the tool, until when to watch, and the
@@ -308,6 +312,9 @@ impl modem::Engine for ScpEngine {
 pub enum TransferEvent {
     /// The other side runs `rz`: ask which files to send.
     UploadWanted,
+    /// The other side runs `sz` (nobody asked for it here): ask where to
+    /// save, or whether to refuse.
+    DownloadWanted,
     /// A transfer ended; a message for the status bar.
     Ended(String),
 }
@@ -372,6 +379,7 @@ impl Pane {
             upload_asked: false,
             queued_upload: None,
             queued_download: None,
+            download_wanted: None,
             delayed: None,
             watching: None,
         }
@@ -423,6 +431,7 @@ impl Pane {
         self.watching = None;
         self.queued_upload = None;
         self.queued_download = None;
+        self.download_wanted = None;
         self.delayed = None;
         if self.transfer.take().is_some() {
             self.upload_asked = false;
@@ -570,6 +579,32 @@ impl Pane {
         if let Some(t) = &mut self.transfer {
             t.engine.cancel();
         }
+    }
+
+    /// Receives the files the other side's `sz` offered into `dir`.
+    pub fn accept_download(&mut self, dir: std::path::PathBuf) {
+        let Some(tail) = self.download_wanted.take() else {
+            return;
+        };
+        self.start_receive(modem::Kind::Zmodem, dir, "");
+        if let Some(t) = &mut self.transfer {
+            t.engine.input(&tail, std::time::Instant::now());
+        }
+    }
+
+    /// Tells the other side's `sz` that its files are not wanted.
+    pub fn refuse_download(&mut self) {
+        if self.download_wanted.take().is_none() {
+            return;
+        }
+        let mut cancel = vec![0x18u8; 8];
+        cancel.extend([0x08; 8]);
+        let _ = self.transport.write(&cancel);
+        self.term.feed(
+            b"
+[2m[Zmodem: the files were refused][0m
+",
+        );
     }
 
     /// Answers `rz` that there is nothing to send.
@@ -1102,7 +1137,7 @@ impl Pane {
         self.stop_log();
         // Chosen in a save dialog, which asked before replacing it: a new
         // file (starting and stopping later adds to it).
-        let _ = File::create(&path);
+        let _ = przmterm_core::private::create(&path);
         self.log_to = Some(path);
         self.start_log(env);
     }
@@ -1242,13 +1277,20 @@ impl Pane {
                     }
                     match (start, tail) {
                         (Some((_, modem::ZmodemStart::Download)), Some(tail)) => {
-                            let dir = self
-                                .queued_download
-                                .take()
-                                .unwrap_or_else(crate::transfer::downloads);
-                            self.start_receive(modem::Kind::Zmodem, dir, "");
-                            if let Some(t) = &mut self.transfer {
-                                t.engine.input(&tail, now);
+                            if let Some(dir) = self.queued_download.take() {
+                                self.start_receive(modem::Kind::Zmodem, dir, "");
+                                if let Some(t) = &mut self.transfer {
+                                    t.engine.input(&tail, now);
+                                }
+                            } else {
+                                // Files nobody asked for (a host, or a file
+                                // shown with `cat`, can start this): the
+                                // application asks first. `sz` repeats its
+                                // start meanwhile; the newest is kept.
+                                if self.download_wanted.is_none() {
+                                    self.transfer_events.push(TransferEvent::DownloadWanted);
+                                }
+                                self.download_wanted = Some(tail);
                             }
                         }
                         (Some((_, modem::ZmodemStart::Upload)), Some(tail)) => {

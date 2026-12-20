@@ -4524,6 +4524,21 @@ impl PrzmApp {
             for event in pane.take_transfer_events() {
                 match event {
                     pane::TransferEvent::Ended(message) => self.notice = Some(message),
+                    pane::TransferEvent::DownloadWanted => {
+                        use przmterm_session::preferences::ZmodemReceive;
+                        let dir = match self.prefs.zmodem_receive {
+                            ZmodemReceive::Downloads => Some(crate::transfer::downloads()),
+                            ZmodemReceive::Refuse => None,
+                            ZmodemReceive::Ask => rfd::FileDialog::new()
+                                .set_title("Zmodem: the other side sends files. Save them in…")
+                                .set_directory(crate::transfer::downloads())
+                                .pick_folder(),
+                        };
+                        match dir {
+                            Some(dir) => pane.accept_download(dir),
+                            None => pane.refuse_download(),
+                        }
+                    }
                     pane::TransferEvent::UploadWanted => {
                         let files = rfd::FileDialog::new()
                             .set_title("Zmodem: files to send")

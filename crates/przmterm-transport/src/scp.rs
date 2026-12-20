@@ -689,11 +689,7 @@ async fn send<L: Link>(
 
 /// A received name that is safe to create in a local folder.
 fn safe_name(name: &str) -> Result<&str, String> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
-        Err(format!("the other side sent an unsafe name: {name:?}"))
-    } else {
-        Ok(name)
-    }
+    crate::names::check_name(name)
 }
 
 /// `C0644 1234 name` or `D0755 0 name`: the size and the name.
