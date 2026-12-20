@@ -137,7 +137,28 @@ pub struct SessionList {
     pub sessions_tab: bool,
     /// The Scripts tab is on its edge (*View › Script List*).
     pub scripts_tab: bool,
+    /// Unpinned, what opens it from the tabs on its edge (a click and its
+    /// shortcut always do, at once).
+    pub open: SideOpen,
 }
+
+/// What opens the unpinned side panel from the tabs on its edge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SideOpen {
+    /// The pointer resting on a tab a moment ([`SIDE_OPEN_DELAY`]): passing
+    /// over it on the way to the start of a line does not.
+    #[default]
+    Delayed,
+    /// The pointer on a tab, at once.
+    Hover,
+    /// Only a click (or the shortcut).
+    Click,
+}
+
+/// How long the pointer rests on a tab before [`SideOpen::Delayed`] opens
+/// the panel, in seconds.
+pub const SIDE_OPEN_DELAY: f64 = 0.4;
 
 impl SessionList {
     /// Whether the tab of `page` is on the edge.
@@ -176,6 +197,7 @@ impl Default for SessionList {
             page: SidePage::Sessions,
             sessions_tab: true,
             scripts_tab: true,
+            open: SideOpen::Delayed,
         }
     }
 }
@@ -529,6 +551,7 @@ mod tests {
         assert!(old.session_list.pinned);
         assert_eq!(old.session_list.width, 220);
         assert!(old.session_list.sessions_tab && old.session_list.scripts_tab);
+        assert_eq!(old.session_list.open, SideOpen::Delayed, "after a moment");
         // The page shown falls back to the tab that is on, or none.
         let mut list = SessionList {
             page: SidePage::Scripts,
@@ -546,12 +569,14 @@ mod tests {
                 page: SidePage::Scripts,
                 sessions_tab: true,
                 scripts_tab: false,
+                open: SideOpen::Click,
             },
             ..Preferences::default()
         };
         prefs.save(tmp.path()).unwrap();
         let text = std::fs::read_to_string(tmp.path().join(PREFERENCES_FILE)).unwrap();
         assert!(text.contains("[session_list]"), "{text}");
+        assert!(text.contains("open = \"click\""), "{text}");
         assert_eq!(Preferences::load(tmp.path()), prefs);
     }
 

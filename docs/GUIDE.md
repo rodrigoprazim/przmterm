@@ -32,9 +32,14 @@ edge has a tab for each, *Sessions* above *Scripts*, and a click on a tab
 shows it. *View › Session List* and *Script List* take a tab off the edge
 or put it back, as *Button Bar* does the button bar; with both off there is
 no side panel. The pin above the panel (lit while pinned) lets it hide: it
-folds to its edge, opens over the terminal while the pointer is on a tab,
-and folds again a moment after the pointer leaves (the terminal keeps its
-size); its pin pins it again. Drag its right edge, pinned or open over the
+folds to its edge, opens over the terminal when the pointer rests on a tab
+a moment (or at once on a click), and folds again a moment after the
+pointer leaves (the terminal keeps its size); its pin pins it again. The
+pause keeps it shut when the pointer only passes over the edge on its way
+to the start of a line, and a mouse button held (a selection being dragged)
+never opens it. *Settings* › *Appearance* › *Open the side panel* makes it
+open at once instead, or only on a click (the shortcuts below always open
+it at once). Drag its right edge, pinned or open over the
 terminal, to make it wider or narrower; PrzmTerm opens with it as it was
 left, pinned or not and as wide. Two keyboard shortcuts, with no key until
 you give them one in *Tools › Keyboard Shortcuts*, open the session list

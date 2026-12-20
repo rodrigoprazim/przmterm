@@ -118,6 +118,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The unpinned side panel opens when the pointer rests on its tab a moment
+  (0.4 s), so passing over the edge on the way to the start of a line no
+  longer covers the text; a click or its shortcut opens it at once, and a
+  mouse button held never does. *Settings* › *Appearance* › *Open the side
+  panel* can make it open at once, as before, or only on a click.
 - Another terminal's settings are imported from its XML export only: the
   folder of session files and single `.ini` files are no longer read, and
   `przm import-securecrt` takes the one export file.

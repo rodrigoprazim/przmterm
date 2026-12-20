@@ -310,6 +310,14 @@ pub fn apply_saved(prefs: &mut Preferences, saved: &Preferences, before: &Prefer
     if saved.transparency != before.transparency {
         prefs.transparency = saved.transparency;
     }
+    if saved.zmodem_receive != before.zmodem_receive {
+        prefs.zmodem_receive = saved.zmodem_receive;
+    }
+    // Only the option set here: the list's width, page and pin change
+    // outside the window and are kept as they are now.
+    if saved.session_list.open != before.session_list.open {
+        prefs.session_list.open = saved.session_list.open;
+    }
 }
 
 /// Updates, the settings folder, the vault, shortcuts and the detailed log.
@@ -530,6 +538,25 @@ fn appearance_page(ui: &mut egui::Ui, prefs: &mut Preferences) -> bool {
             "System follows the computer's dark or light mode",
             |ui| segmented_control(ui, &mut prefs.look, &Look::ALL.map(|l| (l, l.label()))),
         );
+        use przmterm_session::preferences::SideOpen;
+        // Short, and close in length: the window keeps its size whichever
+        // is chosen.
+        let why = match prefs.session_list.open {
+            SideOpen::Delayed => "Unpinned: opens when the pointer rests on a tab",
+            SideOpen::Hover => "Unpinned: opens when the pointer is on a tab",
+            SideOpen::Click => "Unpinned: opens on a click or its shortcut",
+        };
+        settings_row(ui, "Open the side panel", why, |ui| {
+            segmented_control(
+                ui,
+                &mut prefs.session_list.open,
+                &[
+                    (SideOpen::Delayed, "After a moment"),
+                    (SideOpen::Hover, "At once"),
+                    (SideOpen::Click, "On click"),
+                ],
+            )
+        });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.weak("The terminal's colours are in ");
@@ -701,12 +728,16 @@ mod tests {
         saved.debug_log = true;
         saved.transparency.enabled = true;
         saved.transparency.opacity = 70;
+        saved.zmodem_receive = przmterm_session::preferences::ZmodemReceive::Refuse;
+        saved.session_list.open = przmterm_session::preferences::SideOpen::Click;
         // Changed elsewhere while the window was open.
         let mut prefs = before.clone();
         prefs.quick_connect_history = vec!["10.0.0.1".into()];
+        prefs.session_list.width = 300;
         apply_saved(&mut prefs, &saved, &before);
         let mut expected = saved.clone();
         expected.quick_connect_history = vec!["10.0.0.1".into()];
+        expected.session_list.width = 300;
         assert_eq!(prefs, expected);
     }
 }

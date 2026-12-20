@@ -49,7 +49,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::{self, Key};
-use przmterm_session::preferences::SidePage;
+use przmterm_session::preferences::{SIDE_OPEN_DELAY, SideOpen, SidePage};
 use przmterm_session::{Folder, Session, SessionTree};
 use przmterm_transport::ssh::PasswordStore;
 use przmterm_transport::{TransportError, Waker};
@@ -1414,6 +1414,9 @@ struct PrzmApp {
     /// Unpinned, the list is open over the terminal; with when the pointer
     /// left it, while it is away.
     sessions_peek: Option<Option<f64>>,
+    /// The rail's tab the pointer rests on, and since when (unpinned, to
+    /// open its page after [`SIDE_OPEN_DELAY`]).
+    side_hover: Option<(SidePage, f64)>,
     /// The unpinned list was opened by its shortcut: it stays open, the
     /// pointer away or not, until Escape, the shortcut again, or a session
     /// or script is opened from it.
@@ -1706,6 +1709,7 @@ impl PrzmApp {
             drag_unlocked: false,
             sessions_hidden: !prefs.session_list.pinned,
             sessions_peek: None,
+            side_hover: None,
             side_held: false,
             side_search_focus: false,
             session_nav: treenav::TreeNav::default(),
@@ -3368,6 +3372,11 @@ impl PrzmApp {
                 let rect = ui.max_rect();
                 ui.allocate_rect(rect, egui::Sense::hover());
                 let pal = theme::p();
+                let now = ui.input(|i| i.time);
+                // A button held: something is being dragged (a selection),
+                // not the pointer coming to open the panel.
+                let pressed = ui.input(|i| i.pointer.any_down());
+                let mut resting = None;
                 // The tabs one under the other, touching.
                 let mut top = rect.top();
                 let tabs = [
@@ -3442,17 +3451,54 @@ impl PrzmApp {
                     let response = response.on_hover_text(if pinned {
                         format!("{label}{hint}")
                     } else {
-                        format!("{label}: they open while the pointer is here{hint}")
+                        match self.prefs.session_list.open {
+                            SideOpen::Delayed => {
+                                format!("{label}: opens when the pointer rests here{hint}")
+                            }
+                            SideOpen::Hover => {
+                                format!("{label}: opens while the pointer is here{hint}")
+                            }
+                            SideOpen::Click => format!("{label}: click to open{hint}"),
+                        }
                     });
-                    let choose = response.clicked() || (!pinned && response.hovered());
+                    // Unpinned, the pointer opens the page: at once, after
+                    // resting a moment, or not at all, as chosen. Once the
+                    // panel is open, moving to the other tab switches at once.
+                    let hovered = !pinned && response.hovered() && !pressed;
+                    if hovered {
+                        let since = match self.side_hover {
+                            Some((p, since)) if p == page => since,
+                            _ => now,
+                        };
+                        resting = Some((page, since));
+                    }
+                    let by_pointer = hovered
+                        && (self.sessions_peek.is_some()
+                            || match self.prefs.session_list.open {
+                                SideOpen::Hover => true,
+                                SideOpen::Delayed => {
+                                    let rested = now - resting.map_or(now, |(_, s)| s);
+                                    if rested < SIDE_OPEN_DELAY {
+                                        ui.ctx().request_repaint_after(
+                                            std::time::Duration::from_secs_f64(
+                                                SIDE_OPEN_DELAY - rested,
+                                            ),
+                                        );
+                                    }
+                                    rested >= SIDE_OPEN_DELAY
+                                }
+                                SideOpen::Click => false,
+                            });
+                    let choose = response.clicked() || by_pointer;
                     if choose && self.prefs.session_list.page != page {
                         self.prefs.session_list.page = page;
                         self.save_prefs();
                     }
-                    if !pinned && (response.hovered() || response.clicked()) {
+                    if !pinned && choose {
                         self.sessions_peek = Some(None);
                     }
                 }
+                self.side_hover = resting;
                 rect
             });
         shown.inner
@@ -5204,12 +5250,15 @@ impl PrzmApp {
                 }
                 theme::set_look(ctx, self.prefs.look);
                 tracing::info!(
-                    "settings: look {:?}, mouse {:?}, tabs {:?}, updates {}, detailed log {}",
+                    "settings: look {:?}, mouse {:?}, tabs {:?}, updates {}, detailed log {}, \
+                     zmodem {:?}, side panel opens {:?}",
                     self.prefs.look,
                     self.prefs.mouse,
                     self.prefs.tabs,
                     self.prefs.check_for_updates,
-                    self.prefs.debug_log
+                    self.prefs.debug_log,
+                    self.prefs.zmodem_receive,
+                    self.prefs.session_list.open
                 );
                 self.save_prefs();
                 self.notice = Some(match sessions {
