@@ -27,6 +27,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   (`relo`, `wr er`, `req sys reb`), `sudo -u root reboot` and
   `rm --recursive`. The guide says plainly that the list guards against
   mistakes and is not a security boundary.
+- SSH: a host that offers a host key of a kind not recorded, while one of
+  another kind is (ECDSA where Ed25519 is known), gets a warning instead of
+  the first-visit question, and `--accept-host-key` does not accept it. The
+  kind of key already recorded is asked for first, as OpenSSH does.
 
 ### Added
 

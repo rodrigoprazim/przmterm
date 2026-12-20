@@ -250,6 +250,11 @@ the global settings; a change reaches open sessions at once. SecureCRT's
 Accepted host keys go to `known_hosts` in the configuration directory (OpenSSH
 format). `~/.ssh/known_hosts` is also consulted, read-only. If a host's key
 changes, PrzmTerm refuses to connect and shows the old and new fingerprints.
+The kind of key already recorded for a host is asked for first. If the host
+offers a key of a kind not recorded while another is (an ECDSA key where an
+Ed25519 one is known), PrzmTerm warns that the keys changed or someone may be
+in between, and asks *Trust the new key anyway?*: check its fingerprint
+first. `przm run --accept-host-key` does not answer that question.
 
 ## Passwords: keychain and vault
 
