@@ -1,7 +1,7 @@
 //! A pane: one terminal and the connection behind it.
 
 use std::collections::VecDeque;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
@@ -98,9 +98,10 @@ impl SessionLog {
         utc: bool,
     ) -> std::io::Result<Self> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            przmterm_core::private::create_dir(dir)?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        // What the session showed: its user's alone.
+        let file = przmterm_core::private::append(&path)?;
         let mut file = BufWriter::new(file);
         // Opened and begun here, so a log that cannot be written says so.
         writeln!(
@@ -1136,7 +1137,7 @@ impl Pane {
         self.stop_log();
         // Chosen in a save dialog, which asked before replacing it: a new
         // file (starting and stopping later adds to it).
-        let _ = File::create(&path);
+        let _ = przmterm_core::private::create(&path);
         self.log_to = Some(path);
         self.start_log(env);
     }

@@ -31,6 +31,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   another kind is (ECDSA where Ed25519 is known), gets a warning instead of
   the first-visit question, and `--accept-host-key` does not accept it. The
   kind of key already recorded is asked for first, as OpenSSH does.
+- Session logs, the diagnostic log, backups and restored files are made
+  readable by their owner alone on macOS and Linux (`0600`; new log folders
+  `0700`), and PrzmTerm's folder in the system settings is closed to other
+  users. A settings folder chosen elsewhere keeps its permissions.
 - Releases: the GPG key that signs the checksums reaches only the signing
   step, in a keyring deleted after it; a release without the key is not
   published (it went out unsigned before); every GitHub action is pinned to

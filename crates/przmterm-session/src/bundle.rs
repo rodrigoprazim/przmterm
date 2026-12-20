@@ -318,7 +318,9 @@ pub fn export(paths: &[PathBuf]) -> Result<Bundle, String> {
 }
 
 pub fn write_bundle(path: &Path, bundle: &Bundle) -> Result<(), String> {
-    std::fs::write(path, bundle.to_text()).map_err(|e| format!("{}: {e}", path.display()))
+    // A backup holds the whole configuration (the vault encrypted).
+    przmterm_core::private::write(path, bundle.to_text())
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub fn read_bundle(path: &Path) -> Result<Bundle, String> {
@@ -343,7 +345,7 @@ pub fn restore_parts(
         return Err("this file is an export; import it instead".into());
     }
     let safety_dir = config_dir.join(BACKUPS_DIR);
-    std::fs::create_dir_all(&safety_dir).map_err(|e| e.to_string())?;
+    przmterm_core::private::create_dir(&safety_dir).map_err(|e| e.to_string())?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let safety = safety_dir.join(format!("before-restore-{stamp}.{EXTENSION}"));
     write_bundle(&safety, &backup(config_dir)?)?;
@@ -357,7 +359,8 @@ pub fn restore_parts(
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&path, &f.content).map_err(|e| format!("{}: {e}", path.display()))?;
+        przmterm_core::private::write(&path, &f.content)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok((chosen.len(), safety))
 }

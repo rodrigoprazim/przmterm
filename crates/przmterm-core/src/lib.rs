@@ -6,6 +6,7 @@
 
 pub mod forward;
 pub mod keywords;
+pub mod private;
 pub mod serial;
 pub mod triggers;
 
