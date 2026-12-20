@@ -373,7 +373,13 @@ active pane), a point at a time, and is not saved. While a pane is zoomed,
 the status bar shows its size and the reset arrow, which goes back to the
 size it had. To keep a size, set it in *Font, Colors and Cursor*.
 
-Drag to select, double-click selects a word, triple-click a line. Right-click
+Drag to select, double-click selects a word, triple-click a line.
+Shift+click, or Shift and a drag, carries the selection to that point.
+Dragging past the top or the bottom scrolls, faster the farther out. To
+select a long output from its start to its end, start the drag at the top
+and type any key with the button still down: the view goes to the bottom,
+the selection keeps its start, and what you typed is sent when you let go,
+leaving the selection there to copy. Right-click
 opens Copy / Paste, Find and Highlight (the text selected, when there is
 one), Select all, the three Clear entries and Reset terminal. Text with
 line breaks is shown before it is pasted, to check or edit it (*Settings* ›

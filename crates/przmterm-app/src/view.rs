@@ -97,6 +97,21 @@ fn colors(style: &Style, ink: Ink) -> (Color32, Color32) {
     (rgb(fg), rgb(bg))
 }
 
+/// Lines to scroll while a selection is dragged past the top (up, more
+/// than zero) or the bottom (down, less than zero) of `inner`: one at the
+/// edge, one more for every row farther out, a screen at most.
+fn edge_scroll(y: f32, inner: Rect, cell_h: f32, rows: usize) -> isize {
+    let past = if y < inner.top() {
+        inner.top() - y
+    } else if y > inner.bottom() {
+        y - inner.bottom()
+    } else {
+        return 0;
+    };
+    let lines = (1 + (past / cell_h) as usize).min(rows.max(1)) as isize;
+    if y < inner.top() { lines } else { -lines }
+}
+
 /// A position that survives history scrolling: a stable line id
 /// (combined index + [`Screen::history_base`]) and a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -312,6 +327,12 @@ pub struct TerminalView {
     pub marks: crate::marks::Marks,
     focus_requested: bool,
     selection: Option<Selection>,
+    /// A selection is being dragged out with the primary button.
+    selecting: bool,
+    /// What was typed while selecting: it goes to the session when the
+    /// button is let go (the view jumps to the bottom meanwhile, so the
+    /// selection can reach the end of a long output).
+    held: Vec<u8>,
     scroll_accum: f32,
     /// Text being composed by the input method: a dead key (´ ~ " on many
     /// layouts) waiting for the next one, or CJK input. Shown at the cursor.
@@ -347,6 +368,8 @@ impl Default for TerminalView {
             marks: crate::marks::Marks::default(),
             focus_requested: false,
             selection: None,
+            selecting: false,
+            held: Vec::new(),
             scroll_accum: 0.0,
             preedit: String::new(),
             pending_paste: None,
@@ -560,7 +583,7 @@ impl TerminalView {
         }
 
         let mut input = Vec::new();
-        self.handle_mouse(ui, &response, inner, (cell_w, cell_h), term, &mut input);
+        let released = self.handle_mouse(ui, &response, inner, (cell_w, cell_h), term, &mut input);
         self.pointer(ui, &response, inner, (cell_w, cell_h), term);
         self.marks.refresh(term, ui.ctx());
 
@@ -780,9 +803,21 @@ impl TerminalView {
         }
         let menu = self.context_menu(&response, term, &mut input);
 
+        // Typing while a selection is dragged out: the view goes to the
+        // bottom, the selection keeps its start and follows the pointer,
+        // and the keys wait for the button to be let go.
+        if self.selecting && !input.is_empty() {
+            term.screen_mut().reset_display();
+            self.held.append(&mut input);
+            ui.ctx().request_repaint();
+        }
         if !input.is_empty() {
             term.screen_mut().reset_display();
-            self.selection = None;
+            // The keys held while selecting do not undo the selection just
+            // made: it can still be copied.
+            if !released {
+                self.selection = None;
+            }
             self.blink_from = std::time::Instant::now();
             if focused && self.mouse.hide_pointer {
                 self.pointer_hidden = true;
@@ -887,6 +922,8 @@ impl TerminalView {
             .scroll_display(want as isize - now as isize);
     }
 
+    /// Returns true when the keys held while selecting were let go into
+    /// `input`.
     fn handle_mouse(
         &mut self,
         ui: &egui::Ui,
@@ -895,7 +932,7 @@ impl TerminalView {
         (cell_w, cell_h): (f32, f32),
         term: &mut Terminal,
         input: &mut Vec<u8>,
-    ) {
+    ) -> bool {
         let point_at = |screen: &Screen, pos: Pos2| -> Point {
             let col = ((pos.x - inner.left()) / cell_w).floor().max(0.0) as usize;
             let row = ((pos.y - inner.top()) / cell_h).floor().max(0.0) as usize;
@@ -909,6 +946,8 @@ impl TerminalView {
         if let Some(pos) = response.interact_pointer_pos() {
             let screen = term.screen();
             let here = point_at(screen, pos);
+            let shift = ui.input(|i| i.modifiers.shift);
+            let mut extended = false;
             if response.triple_clicked() {
                 self.selection = Some(Selection {
                     anchor: here,
@@ -924,22 +963,37 @@ impl TerminalView {
             } else if response.drag_started_by(PointerButton::Primary) {
                 let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
                 let start = point_at(screen, origin);
-                self.selection = Some(Selection {
-                    anchor: start,
-                    head: start,
-                    mode: SelectMode::Cell,
-                });
+                self.selecting = true;
+                match &mut self.selection {
+                    // Shift and a drag carry on the selection there is.
+                    Some(sel) if shift => sel.head = start,
+                    _ => {
+                        self.selection = Some(Selection {
+                            anchor: start,
+                            head: start,
+                            mode: SelectMode::Cell,
+                        });
+                    }
+                }
             } else if response.dragged_by(PointerButton::Primary) {
-                // Drag past the edges to scroll through history.
-                if pos.y < inner.top() {
-                    term.screen_mut().scroll_display(1);
-                } else if pos.y > inner.bottom() {
-                    term.screen_mut().scroll_display(-1);
+                // Drag past the edges to scroll through history, faster
+                // the farther out.
+                let lines = edge_scroll(pos.y, inner, cell_h, term.screen().rows());
+                if lines != 0 {
+                    term.screen_mut().scroll_display(lines);
+                    ui.ctx().request_repaint();
                 }
                 let here = point_at(term.screen(), pos);
                 if let Some(sel) = &mut self.selection {
                     sel.head = here;
                 }
+            } else if response.clicked_by(PointerButton::Primary)
+                && shift
+                && let Some(sel) = &mut self.selection
+            {
+                // Shift+click: the selection there is reaches here.
+                sel.head = here;
+                extended = true;
             } else if response.clicked_by(PointerButton::Primary) {
                 self.selection = None;
                 // Ctrl+click (⌘ on a Mac) on a web address opens it.
@@ -951,6 +1005,7 @@ impl TerminalView {
                 }
             }
             let selected = response.drag_stopped_by(PointerButton::Primary)
+                || extended
                 || response.double_clicked()
                 || response.triple_clicked();
             if selected
@@ -1010,6 +1065,16 @@ impl TerminalView {
                 }
             }
         }
+
+        // The button let go: what was typed meanwhile goes now.
+        if self.selecting && !response.dragged_by(PointerButton::Primary) {
+            self.selecting = false;
+            if !self.held.is_empty() {
+                input.append(&mut self.held);
+                return true;
+            }
+        }
+        false
     }
 
     /// The mouse pointer: hidden while typing (until it moves), a hand
@@ -1489,6 +1554,20 @@ fn paint_row(
 mod tests {
     use super::*;
     use przmterm_term::Color;
+
+    #[test]
+    fn dragging_past_an_edge_scrolls_faster_farther_out() {
+        let inner = Rect::from_min_max(Pos2::new(0.0, 100.0), Pos2::new(400.0, 500.0));
+        assert_eq!(edge_scroll(300.0, inner, 20.0, 20), 0);
+        assert_eq!(edge_scroll(99.0, inner, 20.0, 20), 1);
+        assert_eq!(edge_scroll(501.0, inner, 20.0, 20), -1);
+        assert_eq!(edge_scroll(55.0, inner, 20.0, 20), 3);
+        assert_eq!(
+            edge_scroll(1500.0, inner, 20.0, 20),
+            -20,
+            "a screen at most"
+        );
+    }
 
     #[test]
     fn web_addresses_under_the_pointer() {
