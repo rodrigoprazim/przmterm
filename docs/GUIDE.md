@@ -345,12 +345,17 @@ another terminal bring their names as descriptions.
 
 ### X11 forwarding
 
-**X11 forwarding** (`x11_forwarding = true`) works like `ssh -X`: programs
+**X11 forwarding** (`x11_forwarding = true`) works like `ssh -Y`: programs
 started on the server (`xclock`, `wireshark`, installers) open on this
 computer. It needs a local X server: XQuartz on macOS (log out and in once
 after installing it), VcXsrv or similar on Windows; Linux desktops have one.
 PrzmTerm uses `$DISPLAY` (default `:0`, or `localhost:0` on Windows) and the
 display's cookie from `xauth`; the server only ever sees a random stand-in.
+
+Turn it on only for servers you trust. Programs that reach this computer's
+X server this way are trusted by it: one on a compromised server could read
+what you type in other X windows or take pictures of them, as with
+`ssh -Y`.
 
 ## Working in the terminal
 

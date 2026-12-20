@@ -42,6 +42,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The vault refuses a file asking for key-derivation costs beyond what
   PrzmTerm makes (over 1 GiB of memory or 20 passes), instead of trying
   them before the master password can be checked.
+- X11 forwarding says it is for servers you trust (it works like `ssh -Y`,
+  not `ssh -X` as the session settings said).
 - Releases: the GPG key that signs the checksums reaches only the signing
   step, in a keyring deleted after it; a release without the key is not
   published (it went out unsigned before); every GitHub action is pinned to

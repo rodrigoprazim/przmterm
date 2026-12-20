@@ -117,7 +117,7 @@ pub struct SshConfig {
     /// Also offer old algorithms (SHA-1 key exchange, CBC and 3DES ciphers,
     /// HMAC-SHA1, DSA host keys) for equipment that knows nothing newer.
     pub legacy_algorithms: bool,
-    /// Forward X11 to this local display (`ssh -X`).
+    /// Forward X11 to this local display (trusted, like `ssh -Y`).
     pub x11: Option<X11Display>,
     /// Old algorithms the connection ended up using, for the "legacy" badge.
     pub(crate) weak: WeakAlgorithms,
