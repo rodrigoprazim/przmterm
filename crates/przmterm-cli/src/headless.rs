@@ -141,12 +141,24 @@ fn question(line: &str) -> Option<Question> {
     }
 }
 
-fn last_words(line: &str) -> String {
-    let line = line.trim();
-    if line.is_empty() {
-        String::new()
-    } else {
-        format!(" (last output: `{line}`)")
+/// The last line of output with something on it, for a message.
+fn last_words(text: &str) -> String {
+    match text.lines().map(str::trim).rfind(|l| !l.is_empty()) {
+        Some(line) => format!(" (last output: `{line}`)"),
+        None => String::new(),
+    }
+}
+
+/// Adds `text` to `seen`, keeping only its end.
+fn keep_tail(seen: &mut String, text: &str) {
+    const KEEP: usize = 4096;
+    seen.push_str(text);
+    if seen.len() > KEEP {
+        let mut cut = seen.len() - KEEP;
+        while !seen.is_char_boundary(cut) {
+            cut += 1;
+        }
+        seen.drain(..cut);
     }
 }
 
@@ -263,12 +275,15 @@ impl Conn {
     ) -> Result<()> {
         let start = Instant::now();
         let mut answered: Option<String> = None;
+        // The login's text, for its last line when the connection ends.
+        let mut seen = String::new();
         loop {
             self.pump(None)?;
             let text = self.take_text();
             if let Some(log) = log.as_deref_mut() {
                 log.write_all(text.as_bytes())?;
             }
+            keep_tail(&mut seen, &text);
             let line = self.line.clone();
             let quiet = self.quiet_for();
             if !line.is_empty()
@@ -278,9 +293,17 @@ impl Conn {
                 return Ok(());
             }
             if self.is_closed() {
+                // What came in while it closed: usually why ("Cannot
+                // connect: Connection refused").
+                self.pump(None)?;
+                let text = self.take_text();
+                if let Some(log) = log.as_deref_mut() {
+                    log.write_all(text.as_bytes())?;
+                }
+                keep_tail(&mut seen, &text);
                 bail!(
                     "the connection ended before a prompt showed{}",
-                    last_words(&line)
+                    last_words(&seen)
                 );
             }
             if quiet >= Duration::from_millis(300)
@@ -357,6 +380,12 @@ impl Conn {
                 return Ok(Wait::Prompt);
             }
             if self.is_closed() {
+                // What came in while it closed.
+                self.pump(raw.as_deref_mut())?;
+                let text = self.take_text();
+                if !text.is_empty() {
+                    each(&text)?;
+                }
                 return Ok(Wait::Closed);
             }
             if sent.elapsed() > timeout {
@@ -380,6 +409,11 @@ pub mod testing {
         out: VecDeque<u8>,
         typed: String,
         closed: bool,
+        /// Said as the connection ends: it arrives only once the
+        /// connection shows as closed, as a session's last message can.
+        last: std::cell::RefCell<Option<String>>,
+        /// The last words, arrived.
+        arrived: std::cell::RefCell<Vec<u8>>,
         /// Everything written, for checks.
         pub written: std::sync::Arc<std::sync::Mutex<String>>,
     }
@@ -394,8 +428,18 @@ pub mod testing {
                 out: greeting.bytes().collect(),
                 typed: String::new(),
                 closed: false,
+                last: Default::default(),
+                arrived: Default::default(),
                 written: Default::default(),
             }
+        }
+
+        /// A connection that ends at once, saying `last` as it does.
+        pub fn ending(last: &str) -> Self {
+            let mut s = Self::new("", &[]);
+            s.closed = true;
+            s.last = std::cell::RefCell::new(Some(last.to_string()));
+            s
         }
     }
 
@@ -404,6 +448,8 @@ pub mod testing {
             Protocol::Ssh
         }
         fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError> {
+            let arrived = std::mem::take(self.arrived.get_mut());
+            self.out.extend(arrived);
             let n = buf.len().min(self.out.len());
             for (slot, b) in buf.iter_mut().zip(self.out.drain(..n)) {
                 *slot = b;
@@ -436,7 +482,11 @@ pub mod testing {
             Ok(())
         }
         fn is_closed(&self) -> bool {
-            self.closed && self.out.is_empty()
+            if let Some(last) = self.last.borrow_mut().take() {
+                self.arrived.borrow_mut().extend(last.bytes());
+                return true;
+            }
+            self.closed && self.out.is_empty() && self.arrived.borrow().is_empty()
         }
     }
 
@@ -460,5 +510,31 @@ mod tests {
         assert_eq!(question("login as: "), Some(Question::User));
         assert_eq!(question("Verification code: "), Some(Question::Other));
         assert_eq!(question("router#"), None);
+    }
+
+    #[test]
+    fn a_connection_that_fails_says_why() {
+        use testing::{Script, wait};
+        let mut conn = Conn::new(
+            Box::new(Script::ending(
+                "Connecting to 10.0.0.1:22…\r\n\x1b[31mCannot connect: Connection refused\x1b[0m\r\n",
+            )),
+            &[],
+        );
+        let login = Login {
+            prompt: Regex::new(DEFAULT_PROMPT).unwrap(),
+            timeout: Duration::from_secs(2),
+            settle: Duration::from_millis(1),
+            accept_host_key: false,
+            password: None,
+        };
+        let err = conn.login(&login, &mut NoOne, &wait, None).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the connection ended before a prompt showed \
+             (last output: `Cannot connect: Connection refused`)"
+        );
+        assert_eq!(last_words("a\n  \n"), " (last output: `a`)");
+        assert_eq!(last_words(""), "");
     }
 }
