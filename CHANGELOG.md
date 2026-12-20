@@ -9,6 +9,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Selecting long output: typing with the mouse button down while dragging
+  a selection takes the view to the bottom and keeps the selection's start;
+  the keys are sent when the button is let go, and the selection stays to
+  be copied. Shift+click (or Shift and a drag) carries a selection on, and
+  dragging past an edge scrolls faster the farther out.
 - A keyboard shortcut to quit PrzmTerm (*Quit PrzmTerm*): Ctrl+Shift+Q on
   Windows and Linux, which can be changed (to Ctrl+Q, for one); on macOS
   ⌘Q quits from the menu, as before.
