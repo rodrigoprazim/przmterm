@@ -542,6 +542,7 @@ unpinned and resized):
 | --- | --- | --- | --- |
 | `pinned` | `true` or `false` | `true` | Pinned beside the terminal; `false`, folded into a strip that opens it over the terminal. |
 | `width` | points | `220` | How wide it is, pinned or open over the terminal. |
+| `open` | `"delayed"`, `"hover"` or `"click"` | `"delayed"` | Unpinned, what opens it from the tabs on its edge: the pointer resting on a tab a moment (0.4 s), the pointer on a tab at once, or only a click. A click and the keyboard shortcuts always open it at once (*Settings* › *Appearance* › *Open the side panel*). |
 
 `[transparency]`, the desktop seen through the window on macOS and Linux
 (*Settings* › *Appearance*; not on Windows yet): the terminal, the tab strip

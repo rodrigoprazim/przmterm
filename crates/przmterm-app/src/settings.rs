@@ -530,6 +530,25 @@ fn appearance_page(ui: &mut egui::Ui, prefs: &mut Preferences) -> bool {
             "System follows the computer's dark or light mode",
             |ui| segmented_control(ui, &mut prefs.look, &Look::ALL.map(|l| (l, l.label()))),
         );
+        use przmterm_session::preferences::SideOpen;
+        let why = match prefs.session_list.open {
+            SideOpen::Delayed => {
+                "Unpinned: opens when the pointer rests on its tab a moment, or on a click"
+            }
+            SideOpen::Hover => "Unpinned: opens as soon as the pointer is on its tab",
+            SideOpen::Click => "Unpinned: opens on a click on its tab, or its shortcut",
+        };
+        settings_row(ui, "Open the side panel", why, |ui| {
+            segmented_control(
+                ui,
+                &mut prefs.session_list.open,
+                &[
+                    (SideOpen::Delayed, "After a moment"),
+                    (SideOpen::Hover, "At once"),
+                    (SideOpen::Click, "On click"),
+                ],
+            )
+        });
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.weak("The terminal's colours are in ");
