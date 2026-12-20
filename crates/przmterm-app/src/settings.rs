@@ -531,12 +531,12 @@ fn appearance_page(ui: &mut egui::Ui, prefs: &mut Preferences) -> bool {
             |ui| segmented_control(ui, &mut prefs.look, &Look::ALL.map(|l| (l, l.label()))),
         );
         use przmterm_session::preferences::SideOpen;
+        // Short, and close in length: the window keeps its size whichever
+        // is chosen.
         let why = match prefs.session_list.open {
-            SideOpen::Delayed => {
-                "Unpinned: opens when the pointer rests on its tab a moment, or on a click"
-            }
-            SideOpen::Hover => "Unpinned: opens as soon as the pointer is on its tab",
-            SideOpen::Click => "Unpinned: opens on a click on its tab, or its shortcut",
+            SideOpen::Delayed => "Unpinned: opens when the pointer rests on a tab",
+            SideOpen::Hover => "Unpinned: opens when the pointer is on a tab",
+            SideOpen::Click => "Unpinned: opens on a click or its shortcut",
         };
         settings_row(ui, "Open the side panel", why, |ui| {
             segmented_control(
