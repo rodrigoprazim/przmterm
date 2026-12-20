@@ -784,8 +784,11 @@ switches with an SCP server work too.
 ### Xmodem, Ymodem and Zmodem
 
 For serial consoles and hosts without SFTP. Run `sz file` on a Unix host and
-the file arrives in your Downloads folder; run `rz` and PrzmTerm asks which
-files to send. `rz` and `sz` come from the lrzsz package (`dnf install
+PrzmTerm asks where to save it (Downloads first; *Cancel* refuses the
+files); run `rz` and PrzmTerm asks which files to send. Since a host, or a
+file shown with `cat`, can start Zmodem too, *Settings* › *General* ›
+*Zmodem downloads* can also save them straight in Downloads or refuse them
+all. Files asked for from **Transfer** go where you chose, without asking. `rz` and `sz` come from the lrzsz package (`dnf install
 lrzsz`, `apt install lrzsz`); without it, use SFTP. Routers, switches and
 OLTs do not have it. For a device (a bootloader waiting for firmware, say) use
 **Transfer** in the status bar (tabs *Send* and *Receive*): choose the protocol and

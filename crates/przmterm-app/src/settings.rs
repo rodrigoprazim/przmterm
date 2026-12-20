@@ -461,6 +461,25 @@ fn general_page(
             },
         );
     });
+    section(ui, "Transfers", "", |ui| {
+        use przmterm_session::preferences::ZmodemReceive;
+        let why = match prefs.zmodem_receive {
+            ZmodemReceive::Ask => "Files the other side sends with sz: asks where to save them",
+            ZmodemReceive::Downloads => "Files the other side sends with sz go to Downloads",
+            ZmodemReceive::Refuse => "Files the other side sends with sz are refused",
+        };
+        settings_row(ui, "Zmodem downloads", why, |ui| {
+            segmented_control(
+                ui,
+                &mut prefs.zmodem_receive,
+                &[
+                    (ZmodemReceive::Ask, "Ask"),
+                    (ZmodemReceive::Downloads, "Downloads"),
+                    (ZmodemReceive::Refuse, "Refuse"),
+                ],
+            )
+        });
+    });
     section(ui, "Passwords and keys", "", |ui| {
         settings_row(
             ui,

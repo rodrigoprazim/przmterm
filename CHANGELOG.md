@@ -13,6 +13,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   other side that would leave the folder chosen (`../x`, `/Users/…`) or, on
   Windows, name a drive, a stream or a device (`C:x`, `NUL`): a malicious
   server could otherwise write files anywhere the user can.
+- Zmodem files the other side sends unasked (`sz`, or a file shown with
+  `cat`) are no longer saved on their own: PrzmTerm asks where to save them,
+  and *Cancel* refuses them. *Settings* › *General* › *Zmodem downloads* can
+  save them in Downloads (as before) or refuse them all.
 
 ### Added
 
