@@ -20,6 +20,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Pasting leaves out control characters other than Tab and line breaks: an
   Esc in copied text could end bracketed paste early (`ESC[201~`) and run
   the rest as if typed.
+- AI access: the Blocked list checks the whole line being typed, so a
+  command sent in pieces, a letter at a time by a script, or brought back
+  from the history is still caught (a refused line is erased with Ctrl+U);
+  the default list also stops the abbreviations network equipment takes
+  (`relo`, `wr er`, `req sys reb`), `sudo -u root reboot` and
+  `rm --recursive`. The guide says plainly that the list guards against
+  mistakes and is not a security boundary.
 
 ### Added
 

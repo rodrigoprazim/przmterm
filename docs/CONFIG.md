@@ -262,7 +262,7 @@ What an AI assistant connected through `przm mcp` may do with the session.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `access` | `"none"`, `"read"` or `"full"` | `"none"` | `none`: not listed and cannot be opened. `read`: opened and read, nothing typed. `full`: commands and scripts too, except the blocked ones. |
-| `block` | list of regular expressions | a built-in list | Lines matching any of them are never sent (case ignored). The built-in list stops restarts, erasing configuration or disks and deleting files. `[]` blocks nothing. |
+| `block` | list of regular expressions | a built-in list | Lines matching any of them are never sent (case ignored). The built-in list stops restarts, erasing configuration or disks and deleting files, abbreviations included. The whole line being typed is checked, across sends. A guard against mistakes, not a security boundary. `[]` blocks nothing. |
 
 ### Escapes in `send`
 

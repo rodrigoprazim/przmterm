@@ -192,7 +192,9 @@ opened, when that session's AI access is *full*. It gives either the
 `script` file name (in the scripts folder) or the `source` itself, and an
 optional `timeout` in seconds (120 by default; at most 3600).
 
-- The session's **Blocked** list applies to everything the script sends.
+- The session's **Blocked** list applies to everything the script sends,
+  checked on the whole line being typed (a command sent a letter at a time
+  is still that command).
   A line that matches stops the script, and nothing of that line is sent.
 - `prompt` and `prompt_secret` have nobody to ask there: they stop the
   script.

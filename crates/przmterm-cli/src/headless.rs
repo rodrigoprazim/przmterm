@@ -233,6 +233,12 @@ impl Conn {
         text.replace("\r\n", "\n").replace('\r', "")
     }
 
+    /// The row the cursor is on, as the screen shows it: the line being
+    /// typed, after the device's own echo and editing.
+    pub fn cursor_row(&self) -> String {
+        self.term.screen().cursor_row_text().trim_end().to_string()
+    }
+
     /// What the screen shows now.
     pub fn screen(&self) -> String {
         self.term.screen().text()

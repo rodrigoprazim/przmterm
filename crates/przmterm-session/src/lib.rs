@@ -297,16 +297,21 @@ impl McpAccess {
 }
 
 /// Commands an AI assistant may never send, when no list is set: restarts,
-/// erasing configuration or disks, deleting files. Regular expressions,
-/// matched against each line sent, case ignored.
-pub const DEFAULT_MCP_BLOCK: [&str; 7] = [
-    r"(^|[;&|(]|\b(sudo|doas|nohup|exec)(\s+-\S+)*)\s*(reload|reboot|shutdown|halt|poweroff|init\s+[06])\b",
-    r"(^|[;&|(]|\b(sudo|doas)(\s+-\S+)*)\s*(write\s+erase|erase|format|delete)\b",
-    r"\bsystemctl\s+(reboot|poweroff|halt|kexec)\b",
-    r"\brm\s+(-\w*\s+)*-\w*[rR]\w*\s",
+/// erasing configuration or disks, deleting files, with the abbreviations
+/// network equipment takes (`relo`, `wr er`, `req sys reb`). Regular
+/// expressions, matched against each line typed, case ignored. A guard
+/// against mistakes, not a security boundary: read access, or an account
+/// with few rights on the device, is what keeps a session safe.
+pub const DEFAULT_MCP_BLOCK: [&str; 9] = [
+    r"(^|[;&|(`]|\$\()\s*(?:rel(?:o(?:a(?:d)?)?)?|reboot|shutdown|halt|poweroff|init\s+[06])\b",
+    r#"\b(?:sudo|doas|nohup|exec|su)\b.*[\s'"](?:reload|reboot|shutdown|halt|poweroff|init\s+[06])\b"#,
+    r"(^|[;&|(]|\b(?:sudo|doas)\b.*\s)\s*(?:wr(?:i(?:t(?:e)?)?)?\s+er(?:a(?:s(?:e)?)?)?|era(?:s(?:e)?)?|form(?:a(?:t)?)?|del(?:e(?:t(?:e)?)?)?)\b",
+    r"\bsystemctl\s+(?:reboot|poweroff|halt|kexec)\b",
+    r"\brm\s+(?:-\w*\s+)*-\w*[rR]\w*\s",
+    r"\brm\s.*--recursive\b",
     r"\bmkfs\b",
     r"\bdd\b.*\bof=/dev/",
-    r"^\s*(request\s+system\s+(reboot|halt|power-off|zeroize))\b",
+    r"^\s*req(?:u(?:e(?:s(?:t)?)?)?)?\s+sys(?:t(?:e(?:m)?)?)?\s+(?:reb(?:o(?:o(?:t)?)?)?|hal(?:t)?|pow(?:e(?:r(?:-(?:o(?:f(?:f)?)?)?)?)?)?|zer(?:o(?:i(?:z(?:e)?)?)?)?)\b",
 ];
 
 /// AI access options of a settings layer (`[mcp]`). `None` = inherit.

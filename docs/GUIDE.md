@@ -918,8 +918,19 @@ folder's, or the global) settings:
 Even with full access, lines matching the **Blocked** list (regular
 expressions, case ignored) are refused: by default restarts and shutdowns
 (`reload`, `reboot`, `sudo shutdown`…), `write erase`, `erase`, `format`,
-`delete`, `rm -r`, `mkfs` and `dd` onto a disk. New host keys are never
-accepted from there: connect once in the app first.
+`delete`, `rm -r`, `mkfs` and `dd` onto a disk, with the abbreviations
+network equipment takes (`relo`, `wr er`, `req sys reb`). The line is
+checked as it is typed, whether it comes in one piece, in several or a
+letter at a time from a script; after keys that edit it on the device
+(arrows, history, Tab), PrzmTerm checks the line the screen shows before
+pressing Enter. A refused line is erased with Ctrl+U. New host keys are
+never accepted from there: connect once in the app first.
+
+The list guards against mistakes; it is not a security boundary. A command
+can be written in more ways than a list can know (an alias, a script on the
+device, a menu). For a session an assistant must not change, give it
+**read** access, or log it in with an account that has only the rights it
+needs on the device.
 
 Claude Desktop (`claude_desktop_config.json`):
 
