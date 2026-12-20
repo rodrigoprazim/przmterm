@@ -162,6 +162,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- `przm run` and `przm mcp` say why a connection failed ("Cannot connect:
+  Connection refused", an unknown host…) instead of only that it ended
+  before a prompt: the last message, sent as the connection closed, was
+  not read.
 - When the system gives PrzmTerm the keys without telling it that its
   window is in front (on Windows, when the installer opens it), the
   password field showed no cursor and Enter did nothing until PrzmTerm
