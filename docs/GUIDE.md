@@ -384,7 +384,8 @@ opens Copy / Paste, Find and Highlight (the text selected, when there is
 one), Select all, the three Clear entries and Reset terminal. Text with
 line breaks is shown before it is pasted, to check or edit it (*Settings* ›
 *Mouse* › *Check pasted text* says from how many line breaks, or turns it
-off).
+off). Control characters in pasted text (Esc, Ctrl+C and the like) are left
+out; Tab and line breaks stay. Buttons and shortcuts still send them.
 
 **Clear scrollback**, **Clear screen** and **Clear screen and
 scrollback** (also in the *Edit* menu, with no key until you give one in

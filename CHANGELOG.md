@@ -17,6 +17,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   `cat`) are no longer saved on their own: PrzmTerm asks where to save them,
   and *Cancel* refuses them. *Settings* › *General* › *Zmodem downloads* can
   save them in Downloads (as before) or refuse them all.
+- Pasting leaves out control characters other than Tab and line breaks: an
+  Esc in copied text could end bracketed paste early (`ESC[201~`) and run
+  the rest as if typed.
 
 ### Added
 
