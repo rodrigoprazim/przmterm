@@ -266,8 +266,26 @@ fn strings(list: &Array) -> Result<Vec<String>, Box<EvalAltResult>> {
         .collect()
 }
 
+/// The most a script's text may hold, in bytes: far more than a command's
+/// output, too little to take the computer's memory.
+const MAX_STRING: usize = 64 * 1024 * 1024;
+/// The most items in a script's array.
+const MAX_ARRAY: usize = 1_000_000;
+/// The most entries in a script's map (fewer in tests, which run slowly
+/// unoptimised).
+const MAX_MAP: usize = if cfg!(test) { 5_000 } else { 100_000 };
+/// How deep functions may call each other.
+const MAX_CALL_LEVELS: usize = 64;
+
 fn engine(api: &Api) -> Engine {
     let mut engine = Engine::new();
+    // A script (or an assistant, through `przm mcp`) cannot grow a value
+    // until PrzmTerm runs out of memory.
+    engine
+        .set_max_string_size(MAX_STRING)
+        .set_max_array_size(MAX_ARRAY)
+        .set_max_map_size(MAX_MAP)
+        .set_max_call_levels(MAX_CALL_LEVELS);
     if api.rehearsal {
         engine.set_max_operations(REHEARSAL_OPERATIONS);
     }
@@ -763,6 +781,23 @@ mod tests {
                 "log version: show version\r\nIOS 15.2\r\nrouter",
             ]
         );
+    }
+
+    #[test]
+    fn values_cannot_take_all_the_memory() {
+        for source in [
+            r#"let s = "x"; loop { s += s; }"#,
+            "let a = [1]; loop { a += a; }",
+            "let m = #{}; let n = 0; loop { let x = #{}; x[`k${n}`] = n; m += x; n += 1; }",
+            "fn f(n) { f(n + 1) } f(0);",
+        ] {
+            let mut s = start(source);
+            let (_, outcome) = drive(&mut s, |_, _| {});
+            assert!(
+                matches!(outcome, Outcome::Failed(_)),
+                "{source}: {outcome:?}"
+            );
+        }
     }
 
     #[test]

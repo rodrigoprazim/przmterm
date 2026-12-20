@@ -35,6 +35,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   readable by their owner alone on macOS and Linux (`0600`; new log folders
   `0700`), and PrzmTerm's folder in the system settings is closed to other
   users. A settings folder chosen elsewhere keeps its permissions.
+- Scripts have limits on the size of their values (text 64 MiB, arrays a
+  million items, maps 100 000 entries) and on how deep functions call each
+  other, so a script, or an assistant through `przm mcp`, cannot make
+  PrzmTerm run out of memory that way.
 - Releases: the GPG key that signs the checksums reaches only the signing
   step, in a keyring deleted after it; a release without the key is not
   published (it went out unsigned before); every GitHub action is pinned to
