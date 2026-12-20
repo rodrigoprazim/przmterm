@@ -10,6 +10,7 @@
 
 mod forward;
 pub mod modem;
+pub mod names;
 mod pipe;
 pub mod scp;
 mod scpfs;

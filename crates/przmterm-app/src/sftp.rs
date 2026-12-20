@@ -311,6 +311,12 @@ impl SftpBrowser {
             return;
         };
         for name in names {
+            // The listing's name becomes a file here: a server could send
+            // one that leaves the folder (`../x`, `/Users/…`).
+            if let Err(e) = przmterm_transport::names::check_name(&name) {
+                self.error = Some(format!("Download refused: {e}"));
+                continue;
+            }
             let id = self.next_id;
             self.next_id += 1;
             // Never overwrite: "name (2)" if it is there already.

@@ -424,6 +424,9 @@ async fn remote_tree(
     while let Some(dir) = queue.pop() {
         let (_, entries) = list(sftp, &dir).await?;
         for e in entries {
+            // The name becomes a file here: a server could send one that
+            // leaves the folder.
+            crate::names::check_name(&e.name)?;
             let p = join(&dir, &e.name);
             if e.is_dir && !e.is_link {
                 dirs.push(p.clone());
@@ -479,7 +482,9 @@ async fn download(
         if rel.is_empty() {
             local.to_path_buf()
         } else {
-            local.join(rel)
+            // Every part was checked by `remote_tree`; joined one by one.
+            rel.split('/')
+                .fold(local.to_path_buf(), |path, part| path.join(part))
         }
     };
     for d in &dirs {

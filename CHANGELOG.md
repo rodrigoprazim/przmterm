@@ -7,6 +7,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Downloads (SFTP, SCP, Zmodem, Xmodem, Ymodem) refuse a name from the
+  other side that would leave the folder chosen (`../x`, `/Users/…`) or, on
+  Windows, name a drive, a stream or a device (`C:x`, `NUL`): a malicious
+  server could otherwise write files anywhere the user can.
+
 ### Added
 
 - Selecting long output: typing with the mouse button down while dragging

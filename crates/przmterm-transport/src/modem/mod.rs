@@ -149,12 +149,8 @@ pub fn find_zmodem(data: &[u8]) -> Option<(usize, ZmodemStart)> {
 /// A name for a received file that does not overwrite one already there:
 /// `name (2).ext`. Directory parts of `name` are dropped.
 pub(crate) fn free_name(dir: &std::path::Path, name: &str) -> PathBuf {
-    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let name = if name.is_empty() || name == "." || name == ".." {
-        "received"
-    } else {
-        name
-    };
+    let name = crate::names::sanitize(name);
+    let name = name.as_str();
     let mut path = dir.join(name);
     let mut n = 2;
     while path.exists() {
