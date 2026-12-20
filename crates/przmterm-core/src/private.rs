@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// Opens `options` on `path` as a file of its owner's alone; one that was
 /// there already is made so too.
-fn open(mut options: OpenOptions, path: &Path) -> io::Result<File> {
+fn open(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -22,17 +22,16 @@ fn open(mut options: OpenOptions, path: &Path) -> io::Result<File> {
 
 /// Creates (or empties) `path`, for its owner alone.
 pub fn create(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    open(options, path)
+    open(
+        OpenOptions::new().write(true).create(true).truncate(true),
+        path,
+    )
 }
 
 /// Opens `path` to add to its end, made if it is not there, for its owner
 /// alone.
 pub fn append(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    open(options, path)
+    open(OpenOptions::new().create(true).append(true), path)
 }
 
 /// Writes `contents` to `path`, for its owner alone.
