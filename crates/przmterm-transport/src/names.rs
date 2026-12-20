@@ -144,8 +144,10 @@ mod tests {
         ] {
             assert!(check_name_for(name, true).is_err(), "{name:?}");
         }
-        // Fine on a Mac or Linux.
-        assert!(check_name_for("C:x.exe", false).is_ok());
+        // Fine on a Mac or Linux (on Windows the path itself has a drive).
+        if !cfg!(windows) {
+            assert!(check_name_for("C:x.exe", false).is_ok());
+        }
     }
 
     #[test]
