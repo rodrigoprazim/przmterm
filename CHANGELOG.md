@@ -36,8 +36,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
   `0700`), and PrzmTerm's folder in the system settings is closed to other
   users. A settings folder chosen elsewhere keeps its permissions.
 - Scripts have limits on the size of their values (text 64 MiB, arrays a
-  million items, maps 100 000 entries) and on how deep functions call each
-  other, so a script, or an assistant through `przm mcp`, cannot make
+  million items, maps 100 000 entries), so a script, or an assistant through `przm mcp`, cannot make
   PrzmTerm run out of memory that way.
 - The vault refuses a file asking for key-derivation costs beyond what
   PrzmTerm makes (over 1 GiB of memory or 20 passes), instead of trying

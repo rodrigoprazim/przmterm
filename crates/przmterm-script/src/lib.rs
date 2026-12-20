@@ -274,8 +274,6 @@ const MAX_ARRAY: usize = 1_000_000;
 /// The most entries in a script's map (fewer in tests, which run slowly
 /// unoptimised).
 const MAX_MAP: usize = if cfg!(test) { 5_000 } else { 100_000 };
-/// How deep functions may call each other.
-const MAX_CALL_LEVELS: usize = 64;
 
 fn engine(api: &Api) -> Engine {
     let mut engine = Engine::new();
@@ -284,8 +282,10 @@ fn engine(api: &Api) -> Engine {
     engine
         .set_max_string_size(MAX_STRING)
         .set_max_array_size(MAX_ARRAY)
-        .set_max_map_size(MAX_MAP)
-        .set_max_call_levels(MAX_CALL_LEVELS);
+        .set_max_map_size(MAX_MAP);
+    // How deep functions call each other is left to Rhai: 64 levels in a
+    // release build, 8 in a debug one, whose larger frames would overflow
+    // a thread's stack sooner (Windows' first).
     if api.rehearsal {
         engine.set_max_operations(REHEARSAL_OPERATIONS);
     }
