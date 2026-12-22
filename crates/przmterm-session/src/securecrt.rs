@@ -156,11 +156,11 @@ pub struct Report {
     pub skipped: Vec<(String, String)>,
     /// Things worth telling, e.g. "12 saved passwords were not imported".
     pub notes: Vec<String>,
-    passwords: usize,
+    pub(crate) passwords: usize,
     tunnels: usize,
     /// Tunnels imported switched off: their port was taken by another.
-    tunnels_off: usize,
-    capped: usize,
+    pub(crate) tunnels_off: usize,
+    pub(crate) capped: usize,
     /// Sessions that run logon actions (Expect/Send) after connecting.
     scripted: Vec<String>,
     /// Sessions without a host (or serial port): written, but not listed
@@ -181,7 +181,7 @@ pub struct Report {
 }
 
 impl Report {
-    fn finish(mut self) -> Self {
+    pub(crate) fn finish(mut self) -> Self {
         if self.passwords > 0 {
             self.notes.push(format!(
                 "{} saved password(s) were not imported (they are stored encrypted); \
@@ -709,7 +709,7 @@ fn terminal(f: &Fields, g: &Globals, report: &mut Report) -> TerminalSettings {
 }
 
 /// A file or folder name usable on every OS.
-fn clean_name(name: &str) -> String {
+pub(crate) fn clean_name(name: &str) -> String {
     let cleaned: String = name
         .trim()
         .chars()
@@ -822,7 +822,7 @@ fn ini_file(path: &Path) -> Option<Fields> {
 }
 
 /// The entries of `dir`, folders and files, sorted by name.
-fn sorted_entries(dir: &Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn sorted_entries(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
         .unwrap_or_default();
@@ -1079,7 +1079,7 @@ fn preferences(f: &Fields) -> ImportedPreferences {
 }
 
 /// SecureCRT's per-protocol session templates at the top of the tree.
-fn is_template(name: &str, trail: &[String]) -> bool {
+pub(crate) fn is_template(name: &str, trail: &[String]) -> bool {
     trail.is_empty() && (name == "Default" || name.starts_with("Default_"))
 }
 

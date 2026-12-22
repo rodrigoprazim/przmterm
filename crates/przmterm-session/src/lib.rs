@@ -26,6 +26,7 @@ pub mod preferences;
 pub mod scripts;
 pub mod securecrt;
 pub mod vault;
+pub mod xshell;
 
 use std::fs;
 use std::path::{Path, PathBuf};
