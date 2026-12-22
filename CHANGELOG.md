@@ -7,6 +7,28 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Import from PuTTY (its registry key on Windows, a `.reg` file exported
+  from it, or `~/.putty/sessions`), from Xshell (its `Sessions` folder) and
+  from SecureCRT's `Config` folder as well as its XML export: host, port,
+  user, protocol (SSH, Telnet, serial with its line settings), tunnels,
+  X11, font and scrollback, in a folder named after the program. Passwords
+  never come along.
+- *Import* › *Find on This Computer…* lists the sessions of PuTTY,
+  SecureCRT and Xshell found here, with *Import…* beside each; the first
+  time PrzmTerm starts it looks by itself and offers what it finds. The
+  window stays in the middle (it cannot be dragged).
+
+### Changed
+
+- After an import, the summary says how many: sessions imported, skipped
+  (by reason) and what to look at, one short line each, without listing
+  the sessions (the session list shows them; the names go to the
+  diagnostic log). Long session names in the import window are cut (whole
+  on hover) instead of widening it, and the window opens at its own width
+  each time.
+
 ## [1.0.0-rc.24] - 2026-12-20
 
 ### Security
@@ -54,14 +76,6 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
-- Import from PuTTY (its registry key on Windows, a `.reg` file exported
-  from it, or `~/.putty/sessions`), from Xshell (its `Sessions` folder) and
-  from SecureCRT's `Config` folder as well as its XML export: host, port,
-  user, protocol (SSH, Telnet, serial with its line settings), tunnels,
-  X11, font and scrollback, in a folder named after the program. Passwords never come along.
-- *Import* › *Find on This Computer…* lists the sessions of PuTTY,
-  SecureCRT and Xshell found here, with *Import…* beside each; the first
-  time PrzmTerm starts it looks by itself and offers what it finds.
 - Selecting long output: typing with the mouse button down while dragging
   a selection takes the view to the bottom and keeps the selection's start;
   the keys are sent when the button is let go, and the selection stays to

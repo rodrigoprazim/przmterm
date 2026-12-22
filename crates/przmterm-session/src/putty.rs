@@ -221,28 +221,27 @@ fn convert_all(sessions: Vec<(String, Values)>) -> Report {
             });
         }
     }
-    if !left.ppk.is_empty() {
-        report.notes.push(format!(
-            "{} session(s) log in with a PuTTY key (.ppk), which PrzmTerm does not read: \
-             convert it in PuTTYgen (Conversions › Export OpenSSH key) and choose the new \
-             file in the session editor: {}.",
-            left.ppk.len(),
-            left.ppk.join(", ")
-        ));
-    }
-    if !left.commands.is_empty() {
-        report.notes.push(format!(
-            "{} session(s) run a command after logging in, which PrzmTerm does not do: {}.",
-            left.commands.len(),
-            left.commands.join(", ")
-        ));
-    }
-    if !left.proxies.is_empty() {
-        report.notes.push(format!(
-            "{} session(s) connect through a proxy, which was not imported: {}.",
-            left.proxies.len(),
-            left.proxies.join(", ")
-        ));
+    for (what, names, note) in [
+        (
+            "PuTTY key",
+            &left.ppk,
+            "session(s) use a PuTTY key (.ppk): convert it in PuTTYgen (Conversions › Export OpenSSH key) and choose it in the session editor.",
+        ),
+        (
+            "command after login",
+            &left.commands,
+            "session(s) run a command after logging in, which PrzmTerm does not do.",
+        ),
+        (
+            "proxy",
+            &left.proxies,
+            "session(s) connect through a proxy, which was not imported.",
+        ),
+    ] {
+        if !names.is_empty() {
+            report.notes.push(format!("{} {note}", names.len()));
+            report.details.push(format!("{what}: {}", names.join(", ")));
+        }
     }
     report.finish()
 }
@@ -484,9 +483,10 @@ mod tests {
         );
         let notes = r.notes.join("\n");
         assert!(
-            notes.contains("PuTTY key (.ppk)") && notes.contains("core sw"),
+            notes.contains("1 session(s) use a PuTTY key (.ppk)"),
             "{notes}"
         );
+        assert!(r.details.join("\n").contains("PuTTY key: core sw"));
     }
 
     #[test]

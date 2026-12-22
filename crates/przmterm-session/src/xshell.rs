@@ -74,28 +74,27 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
             dir.display()
         ));
     }
-    if !left.commands.is_empty() {
-        report.notes.push(format!(
-            "{} session(s) run a command after logging in, which PrzmTerm does not do: {}.",
-            left.commands.len(),
-            left.commands.join(", ")
-        ));
-    }
-    if !left.flow.is_empty() {
-        report.notes.push(format!(
-            "{} serial session(s) use flow control, which was not imported (set it in the \
-             session editor): {}.",
-            left.flow.len(),
-            left.flow.join(", ")
-        ));
-    }
-    if !left.stored_keys.is_empty() {
-        report.notes.push(format!(
-            "{} session(s) use a key kept in Xshell (Tools › User Key Manager): export it \
-             there and choose the file in the session editor: {}.",
-            left.stored_keys.len(),
-            left.stored_keys.join(", ")
-        ));
+    for (what, names, note) in [
+        (
+            "command after login",
+            &left.commands,
+            "session(s) run a command after logging in, which PrzmTerm does not do.",
+        ),
+        (
+            "flow control",
+            &left.flow,
+            "serial session(s) use flow control, which was not imported.",
+        ),
+        (
+            "key kept in Xshell",
+            &left.stored_keys,
+            "session(s) use a key kept in Xshell: export it there and choose it in the session editor.",
+        ),
+    ] {
+        if !names.is_empty() {
+            report.notes.push(format!("{} {note}", names.len()));
+            report.details.push(format!("{what}: {}", names.join(", ")));
+        }
     }
     Ok(report.finish())
 }
@@ -434,12 +433,12 @@ UserName=netops
         let notes = report.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
         assert!(
-            notes.contains("run a command after logging in, which PrzmTerm does not do: core-sw"),
+            notes.contains("1 session(s) run a command after logging in"),
             "{notes}"
         );
         assert!(notes.contains("capped"), "{notes}");
         assert!(
-            notes.contains("use flow control") && notes.contains("console"),
+            notes.contains("1 serial session(s) use flow control"),
             "{notes}"
         );
     }

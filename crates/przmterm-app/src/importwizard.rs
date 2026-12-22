@@ -117,7 +117,12 @@ impl ImportWizard {
         let already = self.exists.iter().filter(|&&e| e).count()
             + self.keyword_exists.iter().filter(|&&e| e).count();
         egui::Window::new(crate::theme::window_title(ctx, "Import"))
-            .id(egui::Id::unique("import-wizard"))
+            // A new window each time: one widened by a long list does not
+            // stay wide for the next import.
+            .id(crate::theme::reopen_id(
+                ctx,
+                egui::Id::unique("import-wizard"),
+            ))
             .open(&mut open)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
@@ -141,6 +146,9 @@ impl ImportWizard {
                     .max_height(max)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
+                        // Long names are cut ("…", whole on hover), so a
+                        // long list never widens the window.
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         self.sessions_ui(ui);
                         self.keywords_ui(ui);
                         self.buttons_ui(ui);
@@ -281,7 +289,7 @@ impl ImportWizard {
                 .icon(crate::icons::toggle_arrow)
                 .show(ui, |ui| {
                     for line in &options {
-                        ui.weak(line);
+                        ui.add(egui::Label::new(egui::RichText::new(line).weak()).wrap());
                     }
                 });
             // Opened at the foot of the list, it would grow out of sight:
@@ -342,11 +350,11 @@ impl ImportWizard {
                     });
                 ui.horizontal(|ui| {
                     ui.add_space(32.0);
-                    crate::theme::checkbox(ui, &mut self.sessions[i], &s.name);
-                    ui.weak(target);
+                    named(ui, &mut self.sessions[i], &s.name);
                     if self.exists[i] {
                         ui.colored_label(ui.visuals().warn_fg_color, "already here");
                     }
+                    ui.weak(target);
                 });
             }
         }
@@ -361,7 +369,7 @@ impl ImportWizard {
         for (i, (name, set)) in self.report.keyword_sets.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
-                crate::theme::checkbox(ui, &mut self.keyword_sets[i], name);
+                named(ui, &mut self.keyword_sets[i], name);
                 ui.weak(format!("{} rule(s)", set.rules.len()));
                 if self.keyword_exists[i] {
                     ui.colored_label(ui.visuals().warn_fg_color, "already here");
@@ -379,7 +387,7 @@ impl ImportWizard {
         for (i, group) in self.report.button_groups.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
-                crate::theme::checkbox(ui, &mut self.groups[i], &group.name);
+                named(ui, &mut self.groups[i], &group.name);
                 let new = self.new_buttons[i];
                 let total = group.buttons.len();
                 ui.weak(if new == total {
@@ -394,6 +402,17 @@ impl ImportWizard {
     }
 }
 
+/// A row's check box with its name, which takes at most two thirds of the
+/// row (cut, whole on hover), so what follows it always has room.
+fn named(ui: &mut egui::Ui, checked: &mut bool, name: &str) -> egui::Response {
+    let room = ui.available_width() * 2.0 / 3.0;
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        crate::theme::checkbox(ui, checked, name)
+    })
+    .inner
+}
+
 /// A section's title with All and None.
 fn section(ui: &mut egui::Ui, title: &str, picks: &mut [bool]) {
     ui.horizontal(|ui| {
@@ -406,4 +425,65 @@ fn section(ui: &mut egui::Ui, title: &str, picks: &mut [bool]) {
             picks.iter_mut().for_each(|p| *p = false);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use przmterm_session::securecrt::Imported;
+
+    /// The wizard's width for `report`, on a 1200 × 800 screen, shown in
+    /// `ctx` after what it showed before, as its `opened`th opening there.
+    fn width(ctx: &egui::Context, report: Report, opened: u64) -> f32 {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wizard = ImportWizard::new(report, dir.path(), "Xshell");
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        // A frame without it: closed, then opened again.
+        let mut out = ctx.run_ui(input(), |_| {});
+        out.textures_delta.clear();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(input(), |ui| {
+                wizard.show(ui.ctx());
+            });
+            out.textures_delta.clear();
+        }
+        let id = egui::Id::unique("import-wizard").with(("opened", opened));
+        ctx.memory(|m| m.area_rect(id))
+            .expect("the wizard was shown")
+            .width()
+    }
+
+    fn sessions(n: usize, name: &str) -> Report {
+        let mut report = Report::default();
+        report.sessions = (0..n)
+            .map(|i| Imported {
+                folder: vec![format!("{name} folder {}", i % 7)],
+                name: format!("{name} {i}"),
+                settings: przmterm_session::SessionSettings {
+                    host: Some(format!("{name}-{i}.example.net")),
+                    ..Default::default()
+                },
+            })
+            .collect();
+        report
+    }
+
+    #[test]
+    fn long_names_never_widen_the_window() {
+        let ctx = egui::Context::default();
+        let short = width(&ctx, sessions(1, "router"), 0);
+        assert!(short < 600.0, "{short}");
+        let long = "a session with a very long name that goes on and on and on".repeat(3);
+        let wide = width(&ctx, sessions(189, &long), 1);
+        assert!((wide - short).abs() < 1.0, "{short} then {wide}");
+        // And the next import, after it, is as wide as the first.
+        let after = width(&ctx, sessions(1, "router"), 2);
+        assert!((after - short).abs() < 1.0, "{short} then {after}");
+    }
 }

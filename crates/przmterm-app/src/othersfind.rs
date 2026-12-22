@@ -84,10 +84,13 @@ impl OthersWindow {
             ctx,
             "Sessions in Other Terminals",
         ))
-        .id(egui::Id::unique("others-find"))
+        .id(crate::theme::reopen_id(
+            ctx,
+            egui::Id::unique("others-find"),
+        ))
         .open(&mut open)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center())
+        // Fixed in the middle: it cannot be dragged.
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .collapsible(false)
         .resizable(false)
         .show_fit(ctx, |ui| {
@@ -212,7 +215,7 @@ mod tests {
             });
             out.textures_delta.clear();
         }
-        ctx.memory(|m| m.area_rect(egui::Id::unique("others-find")))
+        ctx.memory(|m| m.area_rect(egui::Id::unique("others-find").with(("opened", 0_u64))))
             .expect("the window was shown")
             .size()
     }

@@ -1109,8 +1109,11 @@ out until PrzmTerm has them.
 
 Passwords and logon actions are not imported: the export keeps them
 encrypted. PrzmTerm asks for a password at the first login and can save it
-in the system keychain or the vault. Key files on the old machine, and the
-port forwards of older exports, are listed in the summary.
+in the system keychain or the vault. The summary after the import counts
+what needs a look (key files on the old machine, port forwards of older
+exports, sessions skipped and why), a short line each; the session list
+shows which sessions they are, and the log (*Help* › *Diagnostics*) names
+them.
 
 ## When something goes wrong
 

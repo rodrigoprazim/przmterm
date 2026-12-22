@@ -6845,15 +6845,10 @@ impl PrzmApp {
                 ));
             }
             if w.buttons > 0 {
-                let groups: Vec<&str> = report
-                    .button_groups
-                    .iter()
-                    .map(|g| g.name.as_str())
-                    .collect();
                 lines.push(format!(
-                    "Imported {} button(s) into the button group(s) {}.",
+                    "Imported {} button(s) into {} button group(s).",
                     w.buttons,
-                    groups.join(", ")
+                    report.button_groups.len()
                 ));
             }
             if w.known_hosts > 0 {
@@ -6865,12 +6860,19 @@ impl PrzmApp {
             if lines.is_empty() {
                 lines.push("Nothing new: everything chosen was already here.".into());
             }
-            lines.extend(
-                report
-                    .skipped
-                    .iter()
-                    .map(|(name, why)| format!("Skipped {name}: {why}.")),
-            );
+            // A summary: how many, never which (the session list shows
+            // those; the names go to the diagnostic log).
+            let mut skipped = std::collections::BTreeMap::<&str, usize>::new();
+            for (name, why) in &report.skipped {
+                *skipped.entry(why.as_str()).or_default() += 1;
+                tracing::info!("import: skipped {name}: {why}");
+            }
+            for (why, n) in skipped {
+                lines.push(format!("{n} skipped: {why}."));
+            }
+            for line in &report.details {
+                tracing::info!("import: {line}");
+            }
             lines.extend(report.notes.iter().cloned());
             lines
         });
@@ -6878,10 +6880,9 @@ impl PrzmApp {
         if !report.preferences.is_empty() {
             report.preferences.apply(&mut self.prefs);
             self.save_prefs();
-            lines.push(format!(
-                "Options set: {}.",
-                report.preferences.lines().join("; ")
-            ));
+            let set = report.preferences.lines();
+            tracing::info!("import: options set: {}", set.join("; "));
+            lines.push(format!("{} option(s) set, in Settings.", set.len()));
         }
         for line in &lines {
             tracing::info!("import: {line}");
@@ -7709,24 +7710,22 @@ impl PrzmApp {
             let mut close =
                 ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));
             egui::Window::new("Import")
+                .id(theme::reopen_id(ctx, egui::Id::unique("import-result")))
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .default_width(460.0)
                 .show_fit(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            for (i, line) in lines.iter().enumerate() {
-                                if i == 0 {
-                                    ui.label(egui::RichText::new(line).strong());
-                                } else {
-                                    ui.label(line);
-                                }
-                                ui.add_space(4.0);
-                            }
-                        });
+                    // A fixed width: the lines wrap to it.
+                    ui.set_width(theme::dialog_width(ui, 460.0));
+                    for (i, line) in lines.iter().enumerate() {
+                        if i == 0 {
+                            ui.label(egui::RichText::new(line).strong());
+                        } else {
+                            ui.label(line);
+                        }
+                        ui.add_space(4.0);
+                    }
                     ui.add_space(4.0);
                     close |= crate::widgets::primary_button(ui, "OK").clicked();
                 });

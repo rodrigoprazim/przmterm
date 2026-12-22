@@ -156,6 +156,8 @@ pub struct Report {
     pub skipped: Vec<(String, String)>,
     /// Things worth telling, e.g. "12 saved passwords were not imported".
     pub notes: Vec<String>,
+    /// Which sessions the notes count, for the diagnostic log (not shown).
+    pub details: Vec<String>,
     pub(crate) passwords: usize,
     tunnels: usize,
     /// Tunnels imported switched off: their port was taken by another.
@@ -181,105 +183,99 @@ pub struct Report {
 }
 
 impl Report {
+    /// The notes, one short line each with a count: what to look at, not
+    /// which session (the session list shows that). The names go to
+    /// `details`, for the diagnostic log.
     pub(crate) fn finish(mut self) -> Self {
-        if self.passwords > 0 {
-            self.notes.push(format!(
-                "{} saved password(s) were not imported (they are stored encrypted); \
-                 PrzmTerm asks at the first login and can keep them in the system keychain \
-                 or the vault.",
-                self.passwords
-            ));
+        for (what, names) in [
+            ("logon actions", &self.scripted),
+            ("no host or serial port", &self.incomplete),
+        ] {
+            if !names.is_empty() {
+                self.details.push(format!("{what}: {}", names.join(", ")));
+            }
         }
-        if self.tunnels > 0 {
-            self.notes.push(format!(
-                "{} session(s) have port forwards that could not be read (an older \
-                 export's), which were not imported; add them under Tunnels in the \
-                 session editor.",
-                self.tunnels
-            ));
-        }
-        if self.tunnels_off > 0 {
-            self.notes.push(format!(
-                "{} tunnel(s) take a port another tunnel of their session takes: they were \
-                 imported switched off, to switch on in the session editor instead of the \
-                 other.",
-                self.tunnels_off
-            ));
-        }
-        if !self.scripted.is_empty() {
-            self.notes.push(format!(
-                "{} session(s) use logon actions, which cannot be imported (they are stored \
-                 encrypted); they connect to their host and stop there: {}.",
-                self.scripted.len(),
-                self.scripted.join(", ")
-            ));
-        }
-        if self.credential_sessions > 0 {
-            self.notes.push(format!(
-                "{} session(s) log in with a saved credential: they got its user name, and \
-                 PrzmTerm asks for the password at the first login.",
-                self.credential_sessions
-            ));
-        }
-        if !self.credential_buttons.is_empty() {
-            self.notes.push(format!(
-                "{} button(s) type a saved credential: they type the password of the vault \
-                 entry of the same name ({}), so give those entries their password. They \
-                 send only at a password prompt (Only when).",
-                self.credential_buttons.len(),
-                self.credential_buttons.join(", ")
-            ));
-        }
-        if !self.plain_passwords.is_empty() {
-            self.notes.push(format!(
-                "{} button(s) seem to type a password written in the button ({}): they \
-                 send only at a password prompt (Only when), but anyone who opens the \
-                 button sees it; keep the password in the vault instead ({{vault:entry}}).",
-                self.plain_passwords.len(),
-                self.plain_passwords.join(", ")
-            ));
-        }
-        if !self.incomplete.is_empty() {
-            self.notes.push(format!(
-                "{} session(s) have no host or serial port: they were imported but are not \
-                 listed until one is filled in (the warning under the session list opens \
-                 them): {}.",
-                self.incomplete.len(),
-                self.incomplete.join(", ")
-            ));
-        }
-        if self.capped > 0 {
-            self.notes.push(format!(
-                "Scrollback was capped at {MAX_SCROLLBACK} lines in {} session(s).",
-                self.capped
-            ));
-        }
-        if self.foreign_keys > 0 {
-            self.notes.push(format!(
-                "{} session(s) use a key file on the machine the export came from; choose \
-                 the key in the session editor.",
-                self.foreign_keys
-            ));
-        }
-        if self.key_files > 0 {
-            self.notes.push(format!(
-                "The export carries {} key file(s), which were not imported: keep using \
-                 the original files.",
-                self.key_files
-            ));
-        }
+        let mut note = |n: usize, text: String| {
+            if n > 0 {
+                self.notes.push(text);
+            }
+        };
+        let n = self.passwords;
+        note(
+            n,
+            format!(
+                "{n} saved password(s) not imported (stored encrypted): PrzmTerm asks at the first login."
+            ),
+        );
+        let n = self.tunnels;
+        note(
+            n,
+            format!(
+                "{n} session(s) with port forwards that could not be read: add them in the session editor."
+            ),
+        );
+        let n = self.tunnels_off;
+        note(
+            n,
+            format!(
+                "{n} tunnel(s) imported switched off: another tunnel of their session takes the port."
+            ),
+        );
+        let n = self.scripted.len();
+        note(
+            n,
+            format!("{n} session(s) with logon actions, which were not imported."),
+        );
+        let n = self.credential_sessions;
+        note(
+            n,
+            format!("{n} session(s) use a saved credential: they got its user name."),
+        );
+        let n = self.credential_buttons.len();
+        note(
+            n,
+            format!(
+                "{n} button(s) type the password of a vault entry: give those entries their password."
+            ),
+        );
+        let n = self.plain_passwords.len();
+        note(
+            n,
+            format!(
+                "{n} button(s) seem to type a password written in them: keep it in the vault instead."
+            ),
+        );
+        let n = self.incomplete.len();
+        note(
+            n,
+            format!("{n} session(s) without a host or serial port: listed once one is filled in."),
+        );
+        let n = self.capped;
+        note(
+            n,
+            format!("Scrollback capped at {MAX_SCROLLBACK} lines in {n} session(s)."),
+        );
+        let n = self.foreign_keys;
+        note(
+            n,
+            format!(
+                "{n} session(s) use a key file from another computer: choose the key in the session editor."
+            ),
+        );
+        let n = self.key_files;
+        note(
+            n,
+            format!("{n} key file(s) in the export were not imported."),
+        );
         let found: HashSet<&str> = self.keyword_sets.iter().map(|(n, _)| n.as_str()).collect();
-        let missing: Vec<&str> = self
+        let missing = self
             .missing_keyword_sets
             .iter()
-            .map(String::as_str)
-            .filter(|n| !found.contains(n))
-            .collect();
-        if !missing.is_empty() {
+            .filter(|n| !found.contains(n.as_str()))
+            .count();
+        if missing > 0 {
             self.notes.push(format!(
-                "Sessions use keyword lists the export does not have ({}): they highlight \
-                 once a keyword set of that name is made.",
-                missing.join(", ")
+                "{missing} keyword list(s) used by sessions are not in the export."
             ));
         }
         self
@@ -1833,18 +1829,24 @@ mod tests {
         let notes = r.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
         assert!(notes.contains("port forwards"), "the older table: {notes}");
-        assert!(notes.contains("1 tunnel(s) take a port"), "{notes}");
+        assert!(
+            notes.contains("1 tunnel(s) imported switched off"),
+            "{notes}"
+        );
         assert!(notes.contains("capped"), "{notes}");
+        // Counts only: the names go to the log.
+        assert!(notes.contains("1 session(s) with logon actions"), "{notes}");
+        assert!(notes.contains("without a host"), "{notes}");
         assert!(
-            notes.contains("logon actions") && notes.contains("core-sw/01"),
+            !notes.contains("core-sw/01") && !notes.contains("blank"),
             "{notes}"
         );
-        assert!(
-            notes.contains("no host") && notes.contains("blank"),
-            "{notes}"
-        );
+        let details = r.details.join("\n");
+        assert!(details.contains("logon actions: core-sw/01"), "{details}");
+        assert!(details.contains("blank"), "{details}");
+        assert!(r.notes.iter().all(|n| n.len() < 120), "{notes}");
         assert!(notes.contains("1 session(s) use a key file"), "{notes}");
-        assert!(notes.contains("carries 1 key file"), "{notes}");
+        assert!(notes.contains("1 key file(s) in the export"), "{notes}");
         assert!(
             !notes.contains("Alarms"),
             "the list is in the export: {notes}"
@@ -1987,7 +1989,7 @@ mod tests {
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("1 session(s) log in with a saved credential"))
+                .any(|n| n.contains("1 session(s) use a saved credential"))
         );
     }
 
@@ -2030,8 +2032,16 @@ mod tests {
                 .iter()
                 .any(|(n, why)| n == "button Lab/Clone" && why.contains("MENU"))
         );
-        assert!(r.notes.iter().any(|n| n.contains("LAB_ADMIN")));
-        assert!(r.notes.iter().any(|n| n.contains("Lab/Password")));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 button(s) type the password"))
+        );
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 button(s) seem to type"))
+        );
 
         // Written into buttons.toml, once.
         let dir = tempfile::tempdir().unwrap();
@@ -2088,7 +2098,7 @@ mod tests {
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("keyword lists") && n.contains("Alarms"))
+                .any(|n| n.contains("1 keyword list(s) used by sessions"))
         );
     }
 
