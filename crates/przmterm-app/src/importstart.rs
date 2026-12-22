@@ -13,18 +13,40 @@ use eframe::egui;
 pub enum Source {
     /// A backup or export of PrzmTerm's (`.przm`).
     PrzmTerm,
-    /// SecureCRT's XML export.
+    /// SecureCRT's XML export, or its configuration folder.
     SecureCrt,
+    /// PuTTY's sessions exported from the registry (`.reg`), or its
+    /// `sessions` folder.
+    PuTTY,
+    /// Xshell's `Sessions` folder.
+    Xshell,
 }
 
 impl Source {
-    pub const ALL: [Source; 2] = [Source::PrzmTerm, Source::SecureCrt];
+    pub const ALL: [Source; 4] = [
+        Source::PrzmTerm,
+        Source::SecureCrt,
+        Source::PuTTY,
+        Source::Xshell,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Source::PrzmTerm => "PrzmTerm backup or export",
             Source::SecureCrt => "SecureCRT",
+            Source::PuTTY => "PuTTY",
+            Source::Xshell => "Xshell",
         }
+    }
+
+    /// A folder is picked rather than a file.
+    fn folder(self) -> bool {
+        self == Source::Xshell
+    }
+
+    /// The name of the field.
+    fn field(self) -> &'static str {
+        if self.folder() { "Folder" } else { "File" }
     }
 
     /// What file to pick, under the choice.
@@ -34,9 +56,18 @@ impl Source {
                 "A backup (Back Up Settings) or sessions exported from PrzmTerm, a .przm file."
             }
             Source::SecureCrt => {
-                "The export of all settings, an .xml file (File › Export Settings there). \
-                 Sessions, keyword lists, button bars, credentials, host keys and options \
-                 come along; passwords stay behind."
+                "The export of all settings, an .xml file (File › Export Settings there), or \
+                 SecureCRT's Config folder. Sessions, keyword lists, button bars, credentials, \
+                 host keys and options come along; passwords stay behind."
+            }
+            Source::PuTTY => {
+                "The sessions exported from the registry, a .reg file (reg export \
+                 HKCU\\Software\\SimonTatham\\PuTTY\\Sessions putty.reg), or the \
+                 ~/.putty/sessions folder. PuTTY keeps no passwords."
+            }
+            Source::Xshell => {
+                "Xshell's Sessions folder (in NetSarang Computer\\<version>\\Xshell, under \
+                 Documents or the folder set in its options). Passwords stay behind."
             }
         }
     }
@@ -45,6 +76,8 @@ impl Source {
         match self {
             Source::PrzmTerm => &[przmterm_session::bundle::EXTENSION],
             Source::SecureCrt => &["xml"],
+            Source::PuTTY => &["reg"],
+            Source::Xshell => &[],
         }
     }
 
@@ -53,6 +86,8 @@ impl Source {
         match self {
             Source::PrzmTerm => "PrzmTerm backup or export",
             Source::SecureCrt => "Exported settings (.xml)",
+            Source::PuTTY => "PuTTY sessions (.reg)",
+            Source::Xshell => "Xshell's Sessions folder",
         }
     }
 }
@@ -63,6 +98,8 @@ pub enum StartResult {
     Cancel,
     /// Read this file of this source.
     Next(Source, PathBuf),
+    /// Look for other terminals' sessions on this computer.
+    Others,
 }
 
 #[derive(Clone)]
@@ -85,6 +122,9 @@ impl ImportStart {
     /// The file chosen fits the source chosen.
     fn fits(&self) -> bool {
         let path = std::path::Path::new(self.path.trim());
+        if path.is_dir() {
+            return self.source != Source::PrzmTerm;
+        }
         path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             self.source
                 .extensions()
@@ -108,7 +148,7 @@ impl ImportStart {
                 ui.set_width(width);
                 // The fields end where the buttons under them end.
                 let gap = 12.0;
-                let labels = ["Import from", "File"].map(|t| {
+                let labels = ["Import from", self.source.field()].map(|t| {
                     egui::WidgetText::from(t)
                         .into_galley(
                             ui,
@@ -141,7 +181,7 @@ impl ImportStart {
                             }
                         }
                         ui.end_row();
-                        ui.label("File");
+                        ui.label(self.source.field());
                         let source = self.source;
                         let field = crate::widgets::path_field(
                             ui,
@@ -149,15 +189,21 @@ impl ImportStart {
                             match source {
                                 Source::PrzmTerm => "backup.przm",
                                 Source::SecureCrt => "export.xml",
+                                Source::PuTTY => "putty.reg",
+                                Source::Xshell => "Sessions",
                             },
                             field_width,
                             None,
                             || {
-                                rfd::FileDialog::new()
-                                    .set_title(source.pick_title())
-                                    .add_filter(source.label(), source.extensions())
-                                    .pick_file()
-                                    .map(|p| p.display().to_string())
+                                let dialog = rfd::FileDialog::new().set_title(source.pick_title());
+                                if source.folder() {
+                                    dialog.pick_folder()
+                                } else {
+                                    dialog
+                                        .add_filter(source.label(), source.extensions())
+                                        .pick_file()
+                                }
+                                .map(|p| p.display().to_string())
                             },
                         );
                         if field.changed() {
@@ -186,6 +232,16 @@ impl ImportStart {
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = StartResult::Cancel;
                         }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if crate::widgets::secondary_button(ui, "Find on This Computer…")
+                                .on_hover_text(
+                                    "Look for the sessions of PuTTY, SecureCRT and Xshell here",
+                                )
+                                .clicked()
+                            {
+                                result = StartResult::Others;
+                            }
+                        });
                     });
                 });
             });

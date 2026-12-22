@@ -246,6 +246,9 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   tunnels,
   keyword lists, button bars, host keys,
   options)
+- [x] Import from PuTTY (registry, `.reg`, `~/.putty`), Xshell (`.xsh`)
+  and SecureCRT's `Config` folder; their sessions found on this computer
+  and offered once at the first start (*Find on This Computer…* later)
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

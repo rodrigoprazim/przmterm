@@ -37,6 +37,10 @@ pub struct Preferences {
     /// Files the other side sends with Zmodem (`sz`) that were not asked
     /// for here.
     pub zmodem_receive: ZmodemReceive,
+    /// Other terminals' sessions on this computer were looked for (at the
+    /// first start, once) and offered for import.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub others_checked: bool,
     /// Folders of the session list left closed, as their path from the
     /// sessions folder (`"Data Center/Network"`); the others open.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -408,6 +412,7 @@ impl Default for Preferences {
             transparency: Transparency::default(),
             debug_log: false,
             zmodem_receive: ZmodemReceive::default(),
+            others_checked: false,
             closed_folders: Default::default(),
             closed_script_folders: Default::default(),
             quick_connect_history: Vec::new(),
@@ -600,6 +605,7 @@ mod tests {
             transparency: Transparency::default(),
             debug_log: true,
             zmodem_receive: ZmodemReceive::Refuse,
+            others_checked: true,
             closed_folders: ["Data Center/Network".to_string()].into(),
             closed_script_folders: ["Nokia".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],
