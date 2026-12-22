@@ -23,6 +23,9 @@ base64.workspace = true
 zeroize.workspace = true
 serde_ignored.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [dev-dependencies]
 tempfile.workspace = true
 

@@ -23,6 +23,7 @@ pub mod commands;
 pub mod keymap;
 pub mod location;
 pub mod preferences;
+pub mod putty;
 pub mod scripts;
 pub mod securecrt;
 pub mod vault;
