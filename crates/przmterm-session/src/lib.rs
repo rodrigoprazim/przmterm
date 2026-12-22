@@ -22,6 +22,7 @@ pub mod buttons;
 pub mod commands;
 pub mod keymap;
 pub mod location;
+pub mod others;
 pub mod preferences;
 pub mod putty;
 pub mod scripts;
