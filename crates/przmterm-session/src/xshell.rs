@@ -56,6 +56,8 @@ struct Left {
     commands: Vec<String>,
     /// Sessions that log in with a key from Xshell's own key store.
     stored_keys: Vec<String>,
+    /// Serial sessions with flow control, which is not taken over.
+    flow: Vec<String>,
 }
 
 /// Reads Xshell's `Sessions` folder.
@@ -77,6 +79,14 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
             "{} session(s) run a command after logging in, which PrzmTerm does not do: {}.",
             left.commands.len(),
             left.commands.join(", ")
+        ));
+    }
+    if !left.flow.is_empty() {
+        report.notes.push(format!(
+            "{} serial session(s) use flow control, which was not imported (set it in the \
+             session editor): {}.",
+            left.flow.len(),
+            left.flow.join(", ")
         ));
     }
     if !left.stored_keys.is_empty() {
@@ -132,15 +142,7 @@ fn convert(
     let protocol = match get(f, "CONNECTION", "Protocol").unwrap_or("SSH") {
         p if p.eq_ignore_ascii_case("SSH") => Protocol::Ssh,
         p if p.eq_ignore_ascii_case("TELNET") => Protocol::Telnet,
-        // Xshell keeps the serial settings as positions in its own lists;
-        // left out until they are known.
-        p if p.eq_ignore_ascii_case("SERIAL") => {
-            report.skipped.push((
-                name.to_string(),
-                "Xshell serial sessions are not imported yet".into(),
-            ));
-            return None;
-        }
+        p if p.eq_ignore_ascii_case("SERIAL") => Protocol::Serial,
         // Local shells and remote desktops: PrzmTerm has neither yet.
         p if p.eq_ignore_ascii_case("LOCAL") || p.eq_ignore_ascii_case("RDP") => return None,
         other => {
@@ -151,6 +153,9 @@ fn convert(
             return None;
         }
     };
+    if protocol == Protocol::Serial {
+        return Some(serial(name, f, report, left));
+    }
     let default_port = if protocol == Protocol::Ssh { 22 } else { 23 };
     let mut s = SessionSettings {
         protocol: (protocol != Protocol::Ssh).then_some(protocol),
@@ -179,6 +184,44 @@ fn convert(
     }
     s.terminal = terminal(f, report);
     Some(s)
+}
+
+/// Xshell's speeds, in the order of its list (Windows' own): `BaudRate`
+/// is a position in it.
+const BAUD_RATES: [u32; 15] = [
+    110, 300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 56000, 57600, 115_200, 128_000,
+    256_000,
+];
+
+/// A serial session: `[CONNECTION:SERIAL]` keeps positions in Xshell's
+/// lists: `ComPort` 0 for COM1, `BaudRate` in [`BAUD_RATES`], `DataBits`
+/// 0–3 for 5–8, `Parity` none, odd, even, mark, space, `StopBits` 1, 1.5,
+/// 2, `FlowCtrl` 0 for none.
+fn serial(name: &str, f: &Sections, report: &mut Report, left: &mut Left) -> SessionSettings {
+    use przmterm_core::serial::Parity;
+    let section = "CONNECTION:SERIAL";
+    let mut s = SessionSettings {
+        protocol: Some(Protocol::Serial),
+        serial_port: number::<u32>(f, section, "ComPort").map(|n| format!("COM{}", n + 1)),
+        baud_rate: number::<usize>(f, section, "BaudRate")
+            .and_then(|i| BAUD_RATES.get(i).copied())
+            .filter(|&b| b != crate::DEFAULT_BAUD_RATE),
+        data_bits: number::<u8>(f, section, "DataBits")
+            .filter(|&i| i < 3)
+            .map(|i| i + 5),
+        parity: match number::<u8>(f, section, "Parity") {
+            Some(1) => Some(Parity::Odd),
+            Some(2) => Some(Parity::Even),
+            _ => None,
+        },
+        stop_bits: (number::<u8>(f, section, "StopBits") == Some(2)).then_some(2),
+        ..SessionSettings::default()
+    };
+    if number::<u8>(f, section, "FlowCtrl").unwrap_or(0) != 0 {
+        left.flow.push(name.to_string());
+    }
+    s.terminal = terminal(f, report);
+    s
 }
 
 /// The tunnels: `FwdReq_<n>_Incoming` 0 local, 1 remote, 2 dynamic; `_Port`
@@ -323,7 +366,8 @@ UserName=netops
         );
         write_xsh(
             &dir.path().join("console.xsh"),
-            "[CONNECTION]\nProtocol=SERIAL\n[CONNECTION:SERIAL]\nBaudRate=12\n",
+            "[CONNECTION]\nProtocol=SERIAL\n[CONNECTION:SERIAL]\nBaudRate=12\nStopBits=0\n\
+             FlowCtrl=1\nParity=2\nDataBits=2\nComPort=2\n",
         );
         write_xsh(
             &dir.path().join("here.xsh"),
@@ -339,7 +383,11 @@ UserName=netops
             .collect();
         assert_eq!(
             names,
-            [("Lab/Edge".into(), "core-sw"), (String::new(), "router")]
+            [
+                ("Lab/Edge".into(), "core-sw"),
+                (String::new(), "console"),
+                (String::new(), "router")
+            ]
         );
 
         let sw = &report.sessions[0].settings;
@@ -370,12 +418,19 @@ UserName=netops
         assert_eq!(sw.terminal.font_size, Some(11));
         assert_eq!(sw.terminal.scrollback, Some(MAX_SCROLLBACK));
 
-        let router = &report.sessions[1].settings;
+        let console = &report.sessions[1].settings;
+        assert_eq!(console.protocol, Some(Protocol::Serial));
+        assert_eq!(console.serial_port.as_deref(), Some("COM3"));
+        assert_eq!(console.baud_rate, Some(115_200));
+        assert_eq!(console.data_bits, Some(7));
+        assert_eq!(console.parity, Some(przmterm_core::serial::Parity::Even));
+        assert_eq!(console.stop_bits, None, "one stop bit");
+
+        let router = &report.sessions[2].settings;
         assert_eq!(router.protocol, Some(Protocol::Telnet));
         assert_eq!(router.port, None, "the Telnet port");
 
-        assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
-        assert_eq!(report.skipped[0].0, "console");
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
         let notes = report.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
         assert!(
@@ -383,6 +438,10 @@ UserName=netops
             "{notes}"
         );
         assert!(notes.contains("capped"), "{notes}");
+        assert!(
+            notes.contains("use flow control") && notes.contains("console"),
+            "{notes}"
+        );
     }
 
     #[test]

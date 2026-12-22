@@ -57,8 +57,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Import from PuTTY (its registry key on Windows, a `.reg` file exported
   from it, or `~/.putty/sessions`), from Xshell (its `Sessions` folder) and
   from SecureCRT's `Config` folder as well as its XML export: host, port,
-  user, protocol, tunnels, X11, font and scrollback, in a folder named
-  after the program. Passwords never come along.
+  user, protocol (SSH, Telnet, serial with its line settings), tunnels,
+  X11, font and scrollback, in a folder named after the program. Passwords never come along.
 - *Import* › *Find on This Computer…* lists the sessions of PuTTY,
   SecureCRT and Xshell found here, with *Import…* beside each; the first
   time PrzmTerm starts it looks by itself and offers what it finds.

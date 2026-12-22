@@ -109,46 +109,120 @@ impl OthersWindow {
                          behind.",
                 );
                 ui.add_space(8.0);
-                egui::Grid::new("others-find-grid")
-                    .num_columns(3)
-                    .spacing([12.0, 10.0])
-                    .show(ui, |ui| {
-                        for (i, found) in self.found.iter().enumerate() {
-                            ui.vertical(|ui| {
-                                ui.strong(found.title());
+                for (i, found) in self.found.iter().enumerate() {
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    // The button on the right, the rest takes what is left:
+                    // the program's name never wraps, the place is cut short
+                    // (whole on hover).
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.imported[i] {
+                                ui.add_enabled(false, egui::Button::new("Imported"));
+                            } else if crate::widgets::secondary_button(ui, "Import…").clicked() {
+                                result = OthersResult::Import(i);
+                            }
+                            ui.add_space(8.0);
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(found.title()).strong(),
+                                        )
+                                        .wrap_mode(egui::TextWrapMode::Extend),
+                                    );
+                                    ui.weak(match found.sessions {
+                                        1 => "1 session".to_string(),
+                                        n => format!("{n} sessions"),
+                                    });
+                                });
                                 ui.add(
                                     egui::Label::new(egui::RichText::new(found.place()).weak())
                                         .truncate(),
                                 )
                                 .on_hover_text(found.place());
                             });
-                            ui.label(match found.sessions {
-                                1 => "1 session".to_string(),
-                                n => format!("{n} sessions"),
-                            });
-                            if self.imported[i] {
-                                ui.add_enabled(false, egui::Button::new("Imported"));
-                            } else if crate::widgets::secondary_button(ui, "Import…").clicked() {
-                                result = OthersResult::Import(i);
-                            }
-                            ui.end_row();
-                        }
+                        });
                     });
+                }
             }
             if let Some(error) = &self.error {
                 ui.add_space(6.0);
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
             ui.add_space(10.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::primary_button(ui, "Close").clicked() {
-                    result = OthersResult::Close;
-                }
+            // In a row: a layout of its own would take the window's whole
+            // height.
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::widgets::primary_button(ui, "Close").clicked() {
+                        result = OthersResult::Close;
+                    }
+                });
             });
         });
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             result = OthersResult::Close;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use przmterm_session::others::{Location, Program};
+
+    /// The window's size on a screen of `width` × 800 points.
+    fn size(width: f32) -> egui::Vec2 {
+        let ctx = egui::Context::default();
+        let mut window = OthersWindow {
+            search: None,
+            found: [
+                (Program::PuTTY, None, 1),
+                (Program::SecureCrt, None, 5),
+                (Program::Xshell, Some("8"), 143),
+                (Program::Xshell, Some("7"), 169),
+            ]
+            .into_iter()
+            .map(|(program, version, sessions)| Found {
+                program,
+                version: version.map(str::to_string),
+                location: Location::Path(
+                    r"F:\Documents\NetSarang Computer\8\Xshell\Sessions".into(),
+                ),
+                sessions,
+            })
+            .collect(),
+            imported: vec![false; 4],
+            error: None,
+            automatic: false,
+        };
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 800.0),
+            )),
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(input(), |ui| {
+                window.show(ui.ctx());
+            });
+            out.textures_delta.clear();
+        }
+        ctx.memory(|m| m.area_rect(egui::Id::unique("others-find")))
+            .expect("the window was shown")
+            .size()
+    }
+
+    #[test]
+    fn the_window_fits_its_rows() {
+        for width in [1200.0, 420.0] {
+            let size = size(width);
+            assert!(size.y < 400.0, "{width}: as tall as {size:?}");
+            assert!(size.x > 300.0, "{width}: as narrow as {size:?}");
+        }
     }
 }
