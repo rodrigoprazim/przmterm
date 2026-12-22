@@ -1,4 +1,5 @@
-//! Import from SecureCRT's XML export (*File › Export Settings*).
+//! Import from SecureCRT's XML export (*File › Export Settings*), or from
+//! its configuration folder (`Config`) as it is on disk.
 //!
 //! The export holds the session tree (`<key name="Sessions">`), the keyword
 //! lists, the button bars, the saved credentials, the global options and the
@@ -732,9 +733,194 @@ fn clean_name(name: &str) -> String {
 
 /// Reads a SecureCRT XML export from a file.
 pub fn parse_file(path: &Path) -> Result<Report, String> {
+    if path.is_dir() {
+        return parse_config_dir(path);
+    }
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     parse_xml(&text)
+}
+
+/// Text from a file another program wrote: UTF-8 (with or without its
+/// mark) or UTF-16 with its mark (Windows' "Unicode").
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
+    let utf16 = |le: bool| {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xff, 0xfe, ..] => utf16(true),
+        [0xfe, 0xff, ..] => utf16(false),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// The settings of one of SecureCRT's `.ini` files: a line per value,
+/// `T:"Name"=value`, the type `S` text, `D` a number in hexadecimal, `Z` a
+/// list (its count, then one indented line per entry) or `B` bytes (their
+/// count, then indented lines of hexadecimal pairs).
+fn ini_fields(text: &str) -> Fields {
+    let mut fields = Fields::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some((kind, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let Some((name, value)) = rest.strip_prefix('"').and_then(|r| r.split_once("\"=")) else {
+            continue;
+        };
+        let mut continuation = || {
+            let mut more = Vec::new();
+            while let Some(next) = lines.next_if(|l| l.starts_with(' ')) {
+                more.push(next[1..].to_string());
+            }
+            more
+        };
+        let value = match kind {
+            "S" => Value::Text(value.to_string()),
+            "D" => match u32::from_str_radix(value.trim(), 16) {
+                Ok(n) => Value::Number(n),
+                Err(_) => continue,
+            },
+            "Z" => Value::List(continuation()),
+            "B" => {
+                let hex: String = continuation()
+                    .concat()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                let decoded: Option<Vec<u8>> = (0..hex.len() / 2)
+                    .map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+                    .collect();
+                match decoded {
+                    Some(b) => Value::Bytes(b),
+                    None => continue,
+                }
+            }
+            _ => continue,
+        };
+        fields.insert(name.to_string(), value);
+    }
+    fields
+}
+
+/// The `.ini` file at `path`, `None` when it cannot be read.
+fn ini_file(path: &Path) -> Option<Fields> {
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| ini_fields(&decode_text(&bytes)))
+}
+
+/// The entries of `dir`, folders and files, sorted by name.
+fn sorted_entries(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    entries.sort();
+    entries
+}
+
+/// Reads SecureCRT's configuration folder (`Config`, the folder its
+/// options name): the session files under `Sessions` (a folder per session
+/// folder), the global options (`Global.ini`, `SSH2.ini`), the saved
+/// credentials' user names, the keyword lists, the button bars and the
+/// known host keys.
+pub fn parse_config_dir(dir: &Path) -> Result<Report, String> {
+    let sessions = dir.join("Sessions");
+    if !sessions.is_dir() {
+        return Err(format!(
+            "{}: not SecureCRT's configuration folder (it has no Sessions folder)",
+            dir.display()
+        ));
+    }
+    let mut report = Report::default();
+    let mut g = Globals::default();
+    if let Some(f) = ini_file(&dir.join("Global.ini")) {
+        g.schemes = color_schemes(list(&f, "Color Schemes"));
+        g.auto_reconnect = number(&f, "Auto Reconnect") == Some(1);
+        report.preferences = preferences(&f);
+    }
+    if let Some(f) = ini_file(&dir.join("SSH2.ini")) {
+        g.identity = text(&f, "Identity Filename V2").map(str::to_string);
+    }
+    for path in sorted_entries(&dir.join("Credentials")) {
+        if path.extension().is_some_and(|e| e == "ini")
+            && let (Some(name), Some(f)) = (path.file_stem(), ini_file(&path))
+        {
+            g.credentials.insert(
+                name.to_string_lossy().into_owned(),
+                text(&f, "Username").unwrap_or("").to_string(),
+            );
+        }
+    }
+    walk_dir(&sessions, &mut Vec::new(), &g, &mut report);
+    for path in sorted_entries(&dir.join("Keywords")) {
+        if path.extension().is_some_and(|e| e == "ini")
+            && let (Some(name), Some(f)) = (path.file_stem(), ini_file(&path))
+            && let Some(set) = keyword_set(&name.to_string_lossy(), &f)
+        {
+            report.keyword_sets.push(set);
+        }
+    }
+    if let Some(f) = ini_file(&dir.join("ButtonBarV5.ini")) {
+        for (name, value) in &f {
+            if let Value::List(items) = value {
+                button_bar(name, items, &mut report);
+            }
+        }
+    }
+    for path in sorted_entries(&dir.join("KnownHosts")) {
+        let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        if let (Some(file_name), Ok(contents)) = (file_name, std::fs::read_to_string(&path))
+            && let Some(line) = known_host_line(&file_name, &contents)
+        {
+            report.known_hosts.push(line);
+        }
+    }
+    Ok(report.finish())
+}
+
+/// The session files of `dir` and its folders.
+fn walk_dir(dir: &Path, trail: &mut Vec<String>, g: &Globals, report: &mut Report) {
+    for path in sorted_entries(dir) {
+        let Some(file_name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        if path.is_dir() {
+            trail.push(clean_name(&file_name));
+            walk_dir(&path, trail, g, report);
+            trail.pop();
+            continue;
+        }
+        let Some(name) = file_name.strip_suffix(".ini") else {
+            continue;
+        };
+        if name.starts_with("__") || is_template(name, trail) {
+            continue;
+        }
+        let Some(fields) = ini_file(&path) else {
+            continue;
+        };
+        if number(&fields, "Is Session") == Some(1)
+            && let Some(settings) = convert(name, &fields, g, report)
+        {
+            report.sessions.push(Imported {
+                folder: trail.clone(),
+                name: clean_name(name),
+                settings,
+            });
+        }
+    }
 }
 
 /// The child `<key name="…">` of `node`.
@@ -1662,6 +1848,105 @@ mod tests {
             "the list is in the export: {notes}"
         );
         assert!(parse_xml("<other/>").is_err());
+    }
+
+    /// Writes a fictional SecureCRT configuration folder.
+    fn config_dir(root: &Path) {
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            // As SecureCRT writes them: UTF-8 with its mark, CRLF.
+            let mut bytes = vec![0xef, 0xbb, 0xbf];
+            bytes.extend(text.replace('\n', "\r\n").into_bytes());
+            std::fs::write(path, bytes).unwrap();
+        };
+        write(
+            "Sessions/Lab/Edge/core-sw.ini",
+            "S:\"Username\"=netops\n\
+             S:\"Password V2\"=03:0011aa\n\
+             D:\"Session Password Saved\"=00000001\n\
+             D:\"Is Session\"=00000001\n\
+             Z:\"Port Forward Table V3\"=00000002\n \
+             1|Web|8080|0||80||\n \
+             1|VNC|5900|0||5900||\n\
+             S:\"Protocol Name\"=SSH2\n\
+             S:\"Hostname\"=192.0.2.10\n\
+             D:\"[SSH2] Port\"=000008ae\n\
+             B:\"Normal Font v2\"=00000060\n \
+             f3 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 90 01 00 00 00 00 00 01 00 00 00 01 4c 00 75 00\n \
+             63 00 69 00 64 00 61 00 20 00 43 00 6f 00 6e 00 73 00 6f 00 6c 00 65 00 00 00 00 00 00 00 00 00\n \
+             00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6e 00 00 00\n\
+             S:\"Keyword Set\"=Alarms\n",
+        );
+        write(
+            "Sessions/Lab/__FolderData__.ini",
+            "S:\"Folder List\"=Edge\n",
+        );
+        write(
+            "Sessions/Default.ini",
+            "D:\"Is Session\"=00000001\nS:\"Hostname\"=template.invalid\n",
+        );
+        write(
+            "Sessions/console.ini",
+            "D:\"Is Session\"=00000001\n\
+             S:\"Protocol Name\"=Serial\n\
+             S:\"Com Port\"=COM3\n\
+             D:\"Baud Rate\"=0001c200\n",
+        );
+        write(
+            "Keywords/Alarms.ini",
+            "Z:\"Keyword List V3\"=00000001\n \"CRITICAL\",000000ff,0,0\n",
+        );
+        write("Global.ini", "D:\"Copy On Select\"=00000001\n");
+    }
+
+    #[test]
+    fn reads_the_configuration_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        config_dir(dir.path());
+        let report = parse_file(dir.path()).unwrap();
+        let names: Vec<_> = report
+            .sessions
+            .iter()
+            .map(|s| (s.folder.join("/"), s.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [("Lab/Edge".into(), "core-sw"), (String::new(), "console")]
+        );
+
+        let sw = &report.sessions[0].settings;
+        assert_eq!(sw.protocol.unwrap_or_default(), Protocol::Ssh);
+        assert_eq!(sw.host.as_deref(), Some("192.0.2.10"));
+        assert_eq!(sw.port, Some(2222));
+        assert_eq!(sw.username.as_deref(), Some("netops"));
+        let forwards = sw.forwards.as_deref().unwrap();
+        assert_eq!(forwards.len(), 2);
+        assert_eq!(forwards[0].listen, "8080");
+        assert_eq!(forwards[0].target, "localhost:80");
+        assert_eq!(forwards[0].description, "Web");
+        assert_eq!(sw.keywords.as_deref(), Some("Alarms"));
+
+        let console = &report.sessions[1].settings;
+        assert_eq!(console.protocol, Some(Protocol::Serial));
+        assert_eq!(report.keyword_sets[0].0, "Alarms");
+        assert_eq!(report.preferences.copy_on_select, Some(true));
+        assert!(
+            report.notes.iter().any(|n| n.contains("1 saved password")),
+            "{:?}",
+            report.notes
+        );
+
+        // Not a Config folder.
+        assert!(parse_file(&dir.path().join("Keywords")).is_err());
+    }
+
+    #[test]
+    fn decodes_the_text_of_other_programs() {
+        assert_eq!(decode_text(b"\xef\xbb\xbfab"), "ab");
+        assert_eq!(decode_text(&[0xff, 0xfe, b'a', 0, b'b', 0]), "ab");
+        assert_eq!(decode_text(&[0xfe, 0xff, 0, b'a', 0, b'b']), "ab");
+        assert_eq!(decode_text(b"ab"), "ab");
     }
 
     #[test]
