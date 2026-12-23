@@ -1054,8 +1054,21 @@ newer version knows is left out by an older one, which says so (see
 *Import from*, pick the file, and **Next**. *PrzmTerm backup or export*
 (chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
 or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
-the XML file of *File › Export Settings* in that program. **Back** in the
-next step returns to the window as it was left.
+the XML file of *File › Export Settings* in that program, or its `Config`
+folder as it is on disk; *PuTTY* takes its sessions exported from the
+registry (`reg export HKCU\Software\SimonTatham\PuTTY\Sessions
+putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its
+`Sessions` folder. **Back** in the next step returns to the window as it
+was left.
+
+**Find on This Computer…** in that window looks for the sessions of PuTTY
+(its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
+(the `Config` folder its options name, or the usual one) and Xshell (each
+version's data folder, wherever Documents is) and lists how many each has,
+with **Import…** beside each. The first time PrzmTerm starts it looks by
+itself and opens that list when it finds something. Finding them reads only
+names; nothing in the other program changes, and passwords never come
+along (PuTTY keeps none; SecureCRT and Xshell keep theirs encrypted).
 
 A wizard then lists what the export holds, each with a box: sessions by
 folder, keyword sets, button groups, and under *Other* the host keys and
@@ -1096,8 +1109,11 @@ out until PrzmTerm has them.
 
 Passwords and logon actions are not imported: the export keeps them
 encrypted. PrzmTerm asks for a password at the first login and can save it
-in the system keychain or the vault. Key files on the old machine, and the
-port forwards of older exports, are listed in the summary.
+in the system keychain or the vault. The summary after the import counts
+what needs a look (key files on the old machine, port forwards of older
+exports, sessions skipped and why), a short line each; the session list
+shows which sessions they are, and the log (*Help* › *Diagnostics*) names
+them.
 
 ## When something goes wrong
 

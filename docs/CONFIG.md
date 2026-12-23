@@ -503,6 +503,7 @@ unfocused = "keep"
 | `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
 | `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
+| `others_checked` | `true` or `false` | `false` | Other terminals' sessions were looked for at the first start and offered for import (it is not done again; *Import* › *Find on This Computer…* looks at any time). |
 | `zmodem_receive` | `"ask"`, `"downloads"` or `"refuse"` | `"ask"` | Files the other side sends with Zmodem (`sz`) that were not asked for in PrzmTerm: ask where to save them, save them in Downloads, or refuse them (*Settings* › *General* › *Zmodem downloads*). |
 | `closed_folders` | list of folder paths | `[]` | Folders of the session list left closed, by their path from the sessions folder (`"Data Center/Network"`); kept as they are opened and closed. |
 | `quick_connect_history` | list of text | `[]` | What was opened with Quick connect, newest first (at most 20); the arrow beside the field lists them. |

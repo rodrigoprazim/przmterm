@@ -613,14 +613,22 @@ fn mark_and_text(
     on: bool,
 ) -> egui::Response {
     let text: egui::WidgetText = text.into();
-    let galley = text.into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
+    let full = text.text().to_string();
     let mark = 16.0;
+    // In a `Truncate` style (lists of names a long one must not widen):
+    // cut to the room there is ("…", the whole text on hover). Otherwise
+    // whole, as a grid measures its columns by it.
+    let (mode, room) = if ui.style().wrap_mode == Some(egui::TextWrapMode::Truncate) {
+        (
+            egui::TextWrapMode::Truncate,
+            (ui.available_width() - mark - 7.0).max(24.0),
+        )
+    } else {
+        (egui::TextWrapMode::Extend, f32::INFINITY)
+    };
+    let galley = text.into_galley(ui, Some(mode), room, egui::TextStyle::Body);
     let gap = if galley.size().x > 0.0 { 7.0 } else { 0.0 };
+    let cut = galley.elided;
     let size = egui::vec2(mark + gap + galley.size().x, 22.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -647,7 +655,12 @@ fn mark_and_text(
             color,
         );
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if cut {
+        response.on_hover_text(full)
+    } else {
+        response
+    }
 }
 
 /// Sets the interface's colours, sizes and spacing, for both looks, and

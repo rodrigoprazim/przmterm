@@ -63,10 +63,11 @@ enum Command {
         #[arg(long, default_value_t = 24)]
         rows: usize,
     },
-    /// Imports SecureCRT's XML export (File › Export Settings): sessions,
-    /// keyword lists, button bars and host keys. Passwords are not imported.
+    /// Imports SecureCRT's XML export (File › Export Settings) or its
+    /// configuration folder: sessions, keyword lists, button bars and host
+    /// keys. Passwords are not imported.
     ImportSecurecrt {
-        /// The XML export.
+        /// The XML export, or SecureCRT's configuration folder (`Config`).
         file: PathBuf,
         /// Folder of the session tree to import into ("" for the top level).
         #[arg(long, default_value = "SecureCRT")]

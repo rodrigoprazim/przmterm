@@ -26,6 +26,7 @@ mod marks;
 mod menubar;
 mod opener;
 mod openpgp;
+mod othersfind;
 mod pane;
 mod picks;
 mod problems;
@@ -183,6 +184,10 @@ fn main() -> eframe::Result {
             update::clean_up();
             if app.prefs.check_for_updates {
                 app.update = Some(update::Check::start(&cc.egui_ctx));
+            }
+            // Once, at the first start: other terminals' sessions to import.
+            if !app.prefs.others_checked && app.config_dir.is_some() {
+                app.others = Some(othersfind::OthersWindow::search(&cc.egui_ctx, true));
             }
             app.share_sessions();
             if let (Some(_), Some(dir)) = (&instance, &config_dir) {
@@ -1465,6 +1470,11 @@ struct PrzmApp {
     import_start: Option<importstart::ImportStart>,
     /// The Import window as it was left, for Back in the step after it.
     import_back: Option<importstart::ImportStart>,
+    /// Other terminals' sessions found on this computer, offered for import
+    /// (hidden while the import wizard is open).
+    others: Option<othersfind::OthersWindow>,
+    /// The row of `others` being imported.
+    others_row: Option<usize>,
     /// The password vault and its windows.
     vault: vault::VaultUi,
     /// What to do once the vault is unlocked (opening a session that uses it).
@@ -1568,7 +1578,13 @@ struct PrzmApp {
 }
 
 /// Folder SecureCRT sessions are imported into.
-const IMPORT_FOLDER: &str = "SecureCRT";
+/// An import that found nothing PrzmTerm takes.
+fn nothing_to_import(report: &przmterm_session::securecrt::Report) -> bool {
+    report.sessions.is_empty()
+        && report.keyword_sets.is_empty()
+        && report.button_groups.is_empty()
+        && report.known_hosts.is_empty()
+}
 
 /// How long a status bar message stays.
 const STATUS_TIME: std::time::Duration = std::time::Duration::from_secs(8);
@@ -1731,6 +1747,8 @@ impl PrzmApp {
             import_wizard: None,
             import_start: None,
             import_back: None,
+            others: None,
+            others_row: None,
             vault: vault::VaultUi::new(),
             after_unlock: None,
             master_for: None,
@@ -5104,6 +5122,10 @@ impl PrzmApp {
             || self.import_result.is_some()
             || self.import_wizard.is_some()
             || self.import_start.is_some()
+            || self
+                .others
+                .as_ref()
+                .is_some_and(|o| !(o.automatic && o.searching()))
             || self.buttons.modal()
             || self.confirm_broadcast
             || self.confirm_quit
@@ -6708,30 +6730,32 @@ impl PrzmApp {
         let Some(mut start) = self.import_start.take() else {
             return;
         };
-        let error = match source {
-            importstart::Source::PrzmTerm => match przmterm_session::bundle::read_bundle(path) {
+        let parsed = match source {
+            importstart::Source::PrzmTerm => None,
+            importstart::Source::SecureCrt => Some(przmterm_session::securecrt::parse_file(path)),
+            importstart::Source::PuTTY => Some(przmterm_session::putty::parse_file(path)),
+            importstart::Source::Xshell => Some(przmterm_session::xshell::parse_dir(path)),
+        };
+        let error = match parsed {
+            None => match przmterm_session::bundle::read_bundle(path) {
                 Ok(_) => {
                     self.open_bundle_file(path);
                     None
                 }
                 Err(e) => Some(format!("Cannot open the file: {e}")),
             },
-            importstart::Source::SecureCrt => match przmterm_session::securecrt::parse_file(path) {
-                Ok(report)
-                    if report.sessions.is_empty()
-                        && report.keyword_sets.is_empty()
-                        && report.button_groups.is_empty()
-                        && report.known_hosts.is_empty() =>
-                {
-                    Some("Nothing to import was found in this file.".to_string())
-                }
-                Ok(report) => {
-                    self.import_wizard =
-                        Some(importwizard::ImportWizard::new(report, &dir, IMPORT_FOLDER));
-                    None
-                }
-                Err(e) => Some(format!("Cannot import the file: {e}")),
-            },
+            Some(Ok(report)) if nothing_to_import(&report) => {
+                Some("Nothing to import was found there.".to_string())
+            }
+            Some(Ok(report)) => {
+                self.import_wizard = Some(importwizard::ImportWizard::new(
+                    report,
+                    &dir,
+                    source.label(),
+                ));
+                None
+            }
+            Some(Err(e)) => Some(format!("Cannot import it: {e}")),
         };
         tracing::info!(
             "import from {}: {}",
@@ -6744,6 +6768,38 @@ impl PrzmApp {
         } else {
             self.import_back = Some(start);
         }
+    }
+
+    /// *Import…* in a row of the other terminals' window: their sessions in
+    /// the import wizard, or why not under the rows.
+    fn import_other(&mut self, row: usize) {
+        let (Some(dir), Some(others)) = (self.config_dir.clone(), self.others.as_mut()) else {
+            return;
+        };
+        let Some(found) = others.found.get(row).cloned() else {
+            return;
+        };
+        others.error = match found.read() {
+            Ok(report) if nothing_to_import(&report) => {
+                Some(format!("Nothing to import was found in {}.", found.title()))
+            }
+            Ok(report) => {
+                self.import_wizard = Some(importwizard::ImportWizard::new(
+                    report,
+                    &dir,
+                    found.program.name(),
+                ));
+                self.import_back = None;
+                self.others_row = Some(row);
+                None
+            }
+            Err(e) => Some(format!("Cannot read {}: {e}", found.title())),
+        };
+        tracing::info!(
+            "import from {}: {}",
+            found.title(),
+            others.error.as_deref().unwrap_or("read")
+        );
     }
 
     /// Back from the step after the Import window: the window again, as
@@ -6789,15 +6845,10 @@ impl PrzmApp {
                 ));
             }
             if w.buttons > 0 {
-                let groups: Vec<&str> = report
-                    .button_groups
-                    .iter()
-                    .map(|g| g.name.as_str())
-                    .collect();
                 lines.push(format!(
-                    "Imported {} button(s) into the button group(s) {}.",
+                    "Imported {} button(s) into {} button group(s).",
                     w.buttons,
-                    groups.join(", ")
+                    report.button_groups.len()
                 ));
             }
             if w.known_hosts > 0 {
@@ -6809,12 +6860,19 @@ impl PrzmApp {
             if lines.is_empty() {
                 lines.push("Nothing new: everything chosen was already here.".into());
             }
-            lines.extend(
-                report
-                    .skipped
-                    .iter()
-                    .map(|(name, why)| format!("Skipped {name}: {why}.")),
-            );
+            // A summary: how many, never which (the session list shows
+            // those; the names go to the diagnostic log).
+            let mut skipped = std::collections::BTreeMap::<&str, usize>::new();
+            for (name, why) in &report.skipped {
+                *skipped.entry(why.as_str()).or_default() += 1;
+                tracing::info!("import: skipped {name}: {why}");
+            }
+            for (why, n) in skipped {
+                lines.push(format!("{n} skipped: {why}."));
+            }
+            for line in &report.details {
+                tracing::info!("import: {line}");
+            }
             lines.extend(report.notes.iter().cloned());
             lines
         });
@@ -6822,10 +6880,9 @@ impl PrzmApp {
         if !report.preferences.is_empty() {
             report.preferences.apply(&mut self.prefs);
             self.save_prefs();
-            lines.push(format!(
-                "Options set: {}.",
-                report.preferences.lines().join("; ")
-            ));
+            let set = report.preferences.lines();
+            tracing::info!("import: options set: {}", set.join("; "));
+            lines.push(format!("{} option(s) set, in Settings.", set.len()));
         }
         for line in &lines {
             tracing::info!("import: {line}");
@@ -7596,14 +7653,19 @@ impl PrzmApp {
                 importwizard::WizardResult::Cancel => {
                     self.import_wizard = None;
                     self.import_back = None;
+                    self.others_row = None;
                 }
                 importwizard::WizardResult::Back => {
                     self.import_wizard = None;
+                    self.others_row = None;
                     self.import_go_back();
                 }
                 importwizard::WizardResult::Import(report, into, existing) => {
                     self.import_wizard = None;
                     self.import_back = None;
+                    if let (Some(row), Some(others)) = (self.others_row.take(), &mut self.others) {
+                        others.imported[row] = true;
+                    }
                     self.finish_import(&report, &into, existing);
                 }
             }
@@ -7613,30 +7675,57 @@ impl PrzmApp {
                 importstart::StartResult::Open => {}
                 importstart::StartResult::Cancel => self.import_start = None,
                 importstart::StartResult::Next(source, path) => self.import_next(source, &path),
+                importstart::StartResult::Others => {
+                    self.import_start = None;
+                    self.others = Some(othersfind::OthersWindow::search(ctx, false));
+                }
+            }
+        }
+        let mut checked = false;
+        if let Some(others) = &mut self.others
+            && others.poll().is_some()
+            && others.automatic
+        {
+            // Offered once: nothing found is an answer too.
+            checked = true;
+            if others.found.is_empty() {
+                self.others = None;
+            }
+        }
+        if checked {
+            self.prefs.others_checked = true;
+            self.save_prefs();
+        }
+        if self.import_wizard.is_none()
+            && let Some(others) = &mut self.others
+            && !(others.automatic && others.searching())
+        {
+            match others.show(ctx) {
+                othersfind::OthersResult::Open => {}
+                othersfind::OthersResult::Close => self.others = None,
+                othersfind::OthersResult::Import(row) => self.import_other(row),
             }
         }
         if let Some(lines) = &self.import_result {
             let mut close =
                 ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));
             egui::Window::new("Import")
+                .id(theme::reopen_id(ctx, egui::Id::unique("import-result")))
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
                 .resizable(false)
-                .default_width(460.0)
                 .show_fit(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            for (i, line) in lines.iter().enumerate() {
-                                if i == 0 {
-                                    ui.label(egui::RichText::new(line).strong());
-                                } else {
-                                    ui.label(line);
-                                }
-                                ui.add_space(4.0);
-                            }
-                        });
+                    // A fixed width: the lines wrap to it.
+                    ui.set_width(theme::dialog_width(ui, 460.0));
+                    for (i, line) in lines.iter().enumerate() {
+                        if i == 0 {
+                            ui.label(egui::RichText::new(line).strong());
+                        } else {
+                            ui.label(line);
+                        }
+                        ui.add_space(4.0);
+                    }
                     ui.add_space(4.0);
                     close |= crate::widgets::primary_button(ui, "OK").clicked();
                 });
