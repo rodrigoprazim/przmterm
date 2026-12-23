@@ -160,3 +160,57 @@ pub fn path_field(
     })
     .inner
 }
+
+/// What [`path_or_folder_field`]'s *Browse…* menu picks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pick {
+    File,
+    Folder,
+}
+
+/// A path field whose *Browse…* button offers a file or a folder: `pick`
+/// opens the dialog for the one chosen.
+pub fn path_or_folder_field(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    pick: impl FnOnce(Pick) -> Option<String>,
+) -> egui::Response {
+    ui.horizontal_top(|ui| {
+        let gap = ui.spacing().item_spacing.x;
+        let browse = "Browse…";
+        let browse_width = ui
+            .painter()
+            .layout_no_wrap(
+                browse.to_owned(),
+                egui::TextStyle::Button.resolve(ui.style()),
+                egui::Color32::PLACEHOLDER,
+            )
+            .size()
+            .x
+            + 2.0 * ui.spacing().button_padding.x;
+        let mut response = Field::new(value)
+            .hint(hint)
+            .mono()
+            .width((width - browse_width - gap).max(80.0))
+            .show(ui);
+        let button = super::secondary_button(ui, browse);
+        let mut chosen = None;
+        egui::Popup::menu(&button).show(|ui| {
+            crate::theme::compact_menu(ui);
+            if ui.button("Choose a File…").clicked() {
+                chosen = Some(Pick::File);
+            }
+            if ui.button("Choose a Folder…").clicked() {
+                chosen = Some(Pick::Folder);
+            }
+        });
+        if let Some(path) = chosen.and_then(pick) {
+            *value = path;
+            response.mark_changed();
+        }
+        response
+    })
+    .inner
+}

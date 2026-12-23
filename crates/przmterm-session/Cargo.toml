@@ -22,6 +22,10 @@ chacha20poly1305.workspace = true
 base64.workspace = true
 zeroize.workspace = true
 serde_ignored.workspace = true
+# Other programs' exports that are ZIP archives (Xshell's .xts, ZOC's
+# .zcfg); only the files wanted are read.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

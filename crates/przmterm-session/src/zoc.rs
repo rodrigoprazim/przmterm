@@ -1,6 +1,8 @@
 //! Import from ZOC's host directory: `HostDirectory.zhd`, in the `Options`
 //! folder of ZOC's data folder (`Documents\ZOC8 Files`, or the folder set
-//! in its options).
+//! in its options), or from ZOC's *Export Configuration* (`.zcfg`, a ZIP
+//! archive of the data folder: `Options/HostDirectory.zhd` and the
+//! profiles beside it).
 //!
 //! The file is text. Its first lines name the tabs (`Section#<n>=PRZM`)
 //! and the folders (`Folder#<handle>=<tab>.<parent handle>|<name>`, the
@@ -22,6 +24,7 @@ use przmterm_core::Protocol;
 use przmterm_core::serial::{FlowControl, Parity};
 
 use crate::SessionSettings;
+use crate::archive::Archive;
 use crate::securecrt::{Imported, Report, clean_name, decode_text};
 
 const SSH: i32 = 9;
@@ -42,6 +45,8 @@ struct Left {
     ppk: Vec<String>,
     /// Keys in a folder named by a ZOC variable PrzmTerm does not know.
     key_places: Vec<String>,
+    /// Keys in ZOC's data folder, read from an export: inside it.
+    in_export: Vec<String>,
     /// Entries that log in with a script or a recorded login.
     scripts: Vec<String>,
     /// SSH through a proxy.
@@ -69,9 +74,9 @@ struct Profile {
 }
 
 impl Profile {
-    fn read(path: &Path) -> Profile {
+    fn parse(bytes: Option<Vec<u8>>) -> Profile {
         let mut profile = Profile::default();
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = bytes else {
             return profile;
         };
         for line in decode_text(&bytes).lines() {
@@ -90,16 +95,50 @@ impl Profile {
     }
 }
 
-/// Reads a `HostDirectory.zhd`. The session profiles it names are read
-/// from the same folder; `%ZOCFILES%` in key paths is the folder above.
+/// Where `%ZOCFILES%` (ZOC's data folder) is, for key paths.
+enum Files {
+    Folder(PathBuf),
+    /// The data folder is in the export being read: its keys are not
+    /// files here.
+    InExport,
+}
+
+/// A host directory is a few megabytes at most.
+const MAX_FILE: u64 = 64 << 20;
+
+/// Reads a `HostDirectory.zhd`, or an export (`.zcfg`). The session
+/// profiles it names are read from beside it; `%ZOCFILES%` in key paths is
+/// the folder above.
 pub fn parse_file(path: &Path) -> Result<Report, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let options = path.parent().unwrap_or(Path::new("."));
-    let report = parse(
-        &decode_text(&bytes),
-        options,
-        options.parent().map(Path::to_path_buf),
-    );
+    let is_export = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zcfg"));
+    let report = if is_export {
+        let mut archive = Archive::open(path)?;
+        let names = archive.names();
+        let find = |wanted: &str| {
+            names
+                .iter()
+                .find(|(_, n)| n.trim_start_matches('/').eq_ignore_ascii_case(wanted))
+                .map(|(i, _)| *i)
+        };
+        let directory = find("Options/HostDirectory.zhd")
+            .ok_or_else(|| format!("{}: no host directory in this export", path.display()))?;
+        let bytes = archive.read(directory, MAX_FILE)?;
+        let mut profile = |file: &str| {
+            find(&format!("Options/{file}")).and_then(|i| archive.read(i, MAX_FILE).ok())
+        };
+        parse(&decode_text(&bytes), &mut profile, Files::InExport)
+    } else {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let options = path.parent().unwrap_or(Path::new("."));
+        let mut profile = |file: &str| std::fs::read(options.join(file)).ok();
+        let files = match options.parent() {
+            Some(data) => Files::Folder(data.to_path_buf()),
+            None => Files::InExport,
+        };
+        parse(&decode_text(&bytes), &mut profile, files)
+    };
     if report.sessions.is_empty() && report.skipped.is_empty() {
         return Err(format!(
             "{}: no ZOC host directory entries in it",
@@ -109,7 +148,32 @@ pub fn parse_file(path: &Path) -> Result<Report, String> {
     Ok(report)
 }
 
-fn parse(text: &str, options: &Path, files: Option<PathBuf>) -> Report {
+/// How many entries an export (`.zcfg`) has.
+pub fn zcfg_count(path: &Path) -> usize {
+    let Ok(mut archive) = Archive::open(path) else {
+        return 0;
+    };
+    let names = archive.names();
+    names
+        .iter()
+        .find(|(_, n)| {
+            n.trim_start_matches('/')
+                .eq_ignore_ascii_case("Options/HostDirectory.zhd")
+        })
+        .and_then(|(i, _)| archive.read(*i, MAX_FILE).ok())
+        .map_or(0, |b| {
+            decode_text(&b)
+                .lines()
+                .filter(|l| l.trim() == "[HOST]")
+                .count()
+        })
+}
+
+fn parse(
+    text: &str,
+    profile_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    files: Files,
+) -> Report {
     let mut tabs: BTreeMap<i64, String> = BTreeMap::new();
     // Handle → (parent handle, name).
     let mut folders: HashMap<i64, (i64, String)> = HashMap::new();
@@ -178,15 +242,8 @@ fn parse(text: &str, options: &Path, files: Option<PathBuf>) -> Report {
 
         let profile = profiles
             .entry(get("optfile").unwrap_or("Standard.zoc").to_string())
-            .or_insert_with_key(|file| Profile::read(&options.join(file)));
-        let settings = convert(
-            name,
-            entry,
-            profile,
-            files.as_deref(),
-            &mut report,
-            &mut left,
-        );
+            .or_insert_with_key(|file| Profile::parse(profile_file(file)));
+        let settings = convert(name, entry, profile, &files, &mut report, &mut left);
         if let Some(settings) = settings {
             report.sessions.push(Imported {
                 folder,
@@ -205,6 +262,11 @@ fn parse(text: &str, options: &Path, files: Option<PathBuf>) -> Report {
             "key in a ZOC folder",
             &left.key_places,
             "session(s) use a key in a folder of ZOC's: choose it in the session editor.",
+        ),
+        (
+            "key in the export",
+            &left.in_export,
+            "session(s) use a key kept in ZOC's folder, which is in the export: take it out of the export and choose it in the session editor.",
         ),
         (
             "login script",
@@ -241,7 +303,7 @@ fn convert(
     name: &str,
     entry: &HashMap<String, String>,
     profile: &Profile,
-    files: Option<&Path>,
+    files: &Files,
     report: &mut Report,
     left: &mut Left,
 ) -> Option<SessionSettings> {
@@ -283,8 +345,11 @@ fn convert(
                     left.proxies.push(name.to_string());
                 }
                 if let Some(key) = get("authfile") {
+                    let in_zoc = key.to_ascii_uppercase().starts_with("%ZOCFILES%");
                     if key.to_ascii_lowercase().ends_with(".ppk") {
                         left.ppk.push(name.to_string());
+                    } else if in_zoc && matches!(files, Files::InExport) {
+                        left.in_export.push(name.to_string());
                     } else if let Some(path) = key_path(key, files) {
                         s.identity_file = Some(path);
                     } else {
@@ -328,7 +393,7 @@ fn host_port(text: &str) -> (Option<String>, Option<u16>) {
 
 /// A key path, with `%ZOCFILES%` (ZOC's data folder) made real; `None`
 /// when another of ZOC's variables names its folder.
-fn key_path(key: &str, files: Option<&Path>) -> Option<String> {
+fn key_path(key: &str, files: &Files) -> Option<String> {
     let Some(rest) = key.strip_prefix('%') else {
         return Some(key.to_string());
     };
@@ -336,10 +401,12 @@ fn key_path(key: &str, files: Option<&Path>) -> Option<String> {
     if !var.eq_ignore_ascii_case("ZOCFILES") {
         return None;
     }
+    let Files::Folder(data) = files else {
+        return None;
+    };
     let rest = rest.trim_start_matches(['\\', '/']);
     Some(
-        files?
-            .join(rest.replace('\\', std::path::MAIN_SEPARATOR_STR))
+        data.join(rest.replace('\\', std::path::MAIN_SEPARATOR_STR))
             .display()
             .to_string(),
     )
@@ -568,6 +635,46 @@ DeviceOpts#13=EOL\r
     }
 
     #[test]
+    fn reads_an_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ZocExportedConfiguration.zcfg");
+        crate::archive::write_test_archive(
+            &path,
+            &[
+                (".ZocFiles", b""),
+                ("Options/HostDirectory.zhd", ZHD.as_bytes()),
+                (
+                    "Options/HostDirectory.zhd.v8.01.1.bak",
+                    b"[HOST]\r\nname=\"old\"\r\n",
+                ),
+                ("Options/Standard.zoc", PROFILE.as_bytes()),
+                ("ssh/id_lab", b"not read"),
+            ],
+        );
+        assert_eq!(zcfg_count(&path), 5);
+        let r = parse_file(&path).unwrap();
+        assert_eq!(r.sessions.len(), 4);
+        assert_eq!(session(&r, "core sw").folder, ["Lab", "Core"]);
+        // The profile came from the export: SSH, with its proxy.
+        assert_eq!(session(&r, "by the profile").settings.protocol, None);
+        let s = &session(&r, "core sw").settings;
+        assert_eq!(s.identity_file, None, "the key is in the export");
+        let notes = r.notes.join("\n");
+        assert!(
+            notes.contains("1 session(s) use a key kept in ZOC's folder"),
+            "{notes}"
+        );
+        assert!(
+            notes.contains("2 session(s) connect through a proxy"),
+            "{notes}"
+        );
+
+        let empty = dir.path().join("other.zcfg");
+        crate::archive::write_test_archive(&empty, &[("Options/Standard.zoc", b"")]);
+        assert!(parse_file(&empty).is_err());
+    }
+
+    #[test]
     fn serial_flags_and_addresses() {
         let mut left = Left::default();
         let flow = |opts: &str, left: &mut Left| serial("x", Some("COM3"), opts, left).flow_control;
@@ -595,7 +702,10 @@ DeviceOpts#13=EOL\r
         );
         assert_eq!(host_port("2001:db8::1"), (Some("2001:db8::1".into()), None));
         assert_eq!(host_port(""), (None, None));
-        assert_eq!(key_path("%ZOC%\\x", None), None);
-        assert_eq!(key_path("C:\\k\\id", None).as_deref(), Some("C:\\k\\id"));
+        assert_eq!(key_path("%ZOC%\\x", &Files::InExport), None);
+        assert_eq!(
+            key_path("C:\\k\\id", &Files::InExport).as_deref(),
+            Some("C:\\k\\id")
+        );
     }
 }

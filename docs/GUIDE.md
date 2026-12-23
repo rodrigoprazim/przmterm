@@ -1061,19 +1061,29 @@ newer version knows is left out by an older one, which says so (see
 
 *File* › *Restore or Import…* and *File* › *Import from Another Terminal…*
 (also in **+** next to *Sessions*) open the same window: choose where from in
-*Import from*, pick the file, and **Next**. *PrzmTerm backup or export*
+*Import from*, pick the file or folder (*Browse…* offers both), and
+**Next**. *PrzmTerm backup or export*
 (chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
 or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
 the XML file of *File › Export Settings* in that program, or its `Config`
 folder as it is on disk; *PuTTY* takes its sessions exported from the
 registry (`reg export HKCU\Software\SimonTatham\PuTTY\Sessions
-putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its
-`Sessions` folder; *MobaXterm* takes its `MobaXterm.ini` (in
-`%APPDATA%\MobaXterm`, or next to the portable edition) or sessions
-exported from it (`.mxtsessions`); *ZOC* takes its host directory,
-`HostDirectory.zhd` (in the `Options` folder of its data folder), whose tabs
-and folders become folders. **Back** in the next step returns to the window
-as it was left.
+putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its export
+(*File › Export*, an `.xts` file), its `Sessions` folder or one `.xsh`
+session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
+next to the portable edition) or sessions exported from it
+(`.mxtsessions`); *ZOC* takes its export (*File › Export Configuration*, a
+`.zcfg` file) or its host directory, `HostDirectory.zhd` (in the `Options`
+folder of its data folder), whose tabs and folders become folders. **Back**
+in the next step returns to the window as it was left.
+
+The program does not need to be installed: a folder holding a copy of its
+files (a backup, OneDrive, a disk from the old computer) can be chosen as
+it is. PrzmTerm looks through it and the folders in it (five levels down)
+for that program's sessions and exports and lists what it finds, the newest
+first, with **Import…** beside each (straight to the wizard when there is
+just one; **Back** returns to the Import window). Looking reads names, and
+only the few files that tell whose they are.
 
 **Find on This Computer…** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
