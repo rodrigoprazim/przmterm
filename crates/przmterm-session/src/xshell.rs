@@ -15,6 +15,10 @@ use std::path::Path;
 use przmterm_core::Protocol;
 use przmterm_core::forward::{Forward, ForwardKind, HostPort};
 
+use std::collections::HashMap;
+
+use przmterm_core::keywords::{Keyword, KeywordSet};
+
 use crate::archive::Archive;
 use crate::securecrt::{Imported, MAX_SCROLLBACK, Report, clean_name, decode_text, sorted_entries};
 use crate::{SessionSettings, TerminalSettings};
@@ -59,6 +63,207 @@ struct Left {
     stored_keys: Vec<String>,
     /// Serial sessions with flow control, which is not taken over.
     flow: Vec<String>,
+    /// The colour scheme each session names: its place in the report.
+    schemes: Vec<(usize, String)>,
+}
+
+/// Xshell's files beside its sessions: quick buttons
+/// (`QuickButton Files\*.qbl`), highlight sets (`HighlightSet Files\*.hls`)
+/// and colour schemes (`ColorScheme Files\*.scs`).
+#[derive(Default)]
+struct Extras {
+    /// Each file's name (without its extension) and text.
+    buttons: Vec<(String, String)>,
+    highlights: Vec<(String, String)>,
+    /// By name, lower case: the text's and the background's colours.
+    schemes: HashMap<String, (Option<String>, Option<String>)>,
+}
+
+impl Extras {
+    /// Takes `file` if it is one of these, in a folder named `folder`.
+    fn take(&mut self, folder: &str, file: &str, bytes: &[u8]) {
+        let folder = folder.to_ascii_lowercase();
+        let lower = file.to_ascii_lowercase();
+        let stem = |ext: &str| {
+            lower
+                .strip_suffix(ext)
+                .map(|_| file[..file.len() - ext.len()].to_string())
+        };
+        if folder == "quickbutton files"
+            && let Some(name) = stem(".qbl")
+        {
+            self.buttons.push((name, decode_text(bytes)));
+        } else if folder == "highlightset files"
+            && let Some(name) = stem(".hls")
+        {
+            self.highlights.push((name, decode_text(bytes)));
+        } else if folder == "colorscheme files"
+            && let Some(name) = stem(".scs")
+        {
+            let f = sections(&decode_text(bytes));
+            let colour = |key: &str| get(&f, "Color Scheme", key).and_then(crate::common::rgb_hex);
+            self.schemes
+                .insert(name.to_lowercase(), (colour("text"), colour("background")));
+        }
+    }
+
+    /// The files in the folders beside a `Sessions` folder.
+    fn beside(sessions: &Path) -> Extras {
+        let mut extras = Extras::default();
+        let Some(xshell) = sessions.parent() else {
+            return extras;
+        };
+        // The files in the folder and in the folders in it.
+        fn files(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+            for path in sorted_entries(dir) {
+                if path.is_dir() {
+                    if depth < 3 {
+                        files(&path, depth + 1, out);
+                    }
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        for folder in [
+            "QuickButton Files",
+            "HighlightSet Files",
+            "ColorScheme Files",
+        ] {
+            let mut found = Vec::new();
+            files(&xshell.join(folder), 0, &mut found);
+            for path in found {
+                if let (Some(name), Ok(bytes)) = (
+                    path.file_name().map(|n| n.to_string_lossy().into_owned()),
+                    std::fs::read(&path),
+                ) {
+                    extras.take(folder, &name, &bytes);
+                }
+            }
+        }
+        extras
+    }
+
+    /// Buttons, keyword sets and the sessions' colours, into `report`.
+    fn apply(self, report: &mut Report, left: &Left) {
+        for (name, text) in &self.buttons {
+            quick_buttons(name, text, report);
+        }
+        for (name, text) in &self.highlights {
+            if let Some(set) = highlight_set(text) {
+                report.keyword_sets.push((clean_name(name), set));
+            }
+        }
+        for (index, scheme) in &left.schemes {
+            if let (Some((text, background)), Some(session)) = (
+                self.schemes.get(&scheme.to_lowercase()),
+                report.sessions.get_mut(*index),
+            ) {
+                session.settings.terminal.foreground = text.clone();
+                session.settings.terminal.background = background.clone();
+            }
+        }
+    }
+}
+
+/// A quick button set (`[QuickButton]`: `Button_<n>_Name`, `_Desc`,
+/// `_Type` 1 for sending text, `_Action` the text with `\\r`-style escapes)
+/// as a button group of the same name.
+fn quick_buttons(name: &str, text: &str, report: &mut Report) {
+    let f = sections(text);
+    let group_name = clean_name(name);
+    let mut group = crate::buttons::ButtonTab {
+        name: group_name.clone(),
+        buttons: Vec::new(),
+    };
+    let count: usize = number(&f, "Info", "Count").unwrap_or(0);
+    for n in 0..count.min(1000) {
+        let key = |what: &str| format!("Button_{n}_{what}");
+        let label = get(&f, "QuickButton", &key("Name")).unwrap_or_default();
+        if get(&f, "QuickButton", &key("Type")) != Some("1") {
+            report.other_buttons += 1;
+            continue;
+        }
+        // In the file `\\` is a backslash: `\\r` is the escape `\r`, as
+        // PrzmTerm writes it.
+        let send = f
+            .get("QuickButton")
+            .and_then(|q| q.get(&key("Action")))
+            .map(|a| a.replace("\\\\", "\\"))
+            .unwrap_or_default();
+        let description = get(&f, "QuickButton", &key("Desc")).unwrap_or_default();
+        group.buttons.push(crate::common::send_button(
+            &group_name,
+            label,
+            send,
+            description,
+            report,
+        ));
+    }
+    if !group.buttons.is_empty() {
+        report.button_groups.push(group);
+    }
+}
+
+/// A highlight set (`[Keyword_<n>]`: `Keyword`, `UseRegex`, `CaseSens`,
+/// `Bold`, `Enable`; colours as `TextColorRGB`/`BackColorRGB`, or a place
+/// in `[Colors] Colors` from 281 on; `TermBackColor=1` keeps the
+/// background) as a keyword set.
+fn highlight_set(text: &str) -> Option<KeywordSet> {
+    let f = sections(text);
+    let palette: Vec<&str> = get(&f, "Colors", "Colors")
+        .map(|c| c.split(',').collect())
+        .unwrap_or_default();
+    let colour = |section: &str, rgb: &str, index: &str| {
+        get(&f, section, rgb)
+            .and_then(crate::common::rgb_hex)
+            .or_else(|| {
+                let i = number::<usize>(&f, section, index)?.checked_sub(281)?;
+                palette.get(i).and_then(|c| crate::common::rgb_hex(c))
+            })
+    };
+    let mut rules = Vec::new();
+    let mut case = Vec::new();
+    for n in 0..1000 {
+        let section = format!("Keyword_{n}");
+        if !f.contains_key(&section) {
+            break;
+        }
+        let Some(word) = get(&f, &section, "Keyword") else {
+            continue;
+        };
+        if get(&f, &section, "Enable") == Some("0") {
+            continue;
+        }
+        let regex = get(&f, &section, "UseRegex") == Some("1");
+        case.push(get(&f, &section, "CaseSens") == Some("1"));
+        rules.push(Keyword {
+            text: if regex {
+                String::new()
+            } else {
+                word.to_string()
+            },
+            regex: if regex {
+                word.to_string()
+            } else {
+                String::new()
+            },
+            color: colour(&section, "TextColorRGB", "TextColorIndex"),
+            background: if get(&f, &section, "TermBackColor") == Some("1") {
+                None
+            } else {
+                colour(&section, "BackColorRGB", "BackColorIndex")
+            },
+            bold: get(&f, &section, "Bold") == Some("1"),
+        });
+    }
+    (!rules.is_empty()).then(|| KeywordSet {
+        // One setting for the whole set here: case only when every word
+        // has it.
+        match_case: case.iter().all(|&c| c),
+        rules,
+        unknown: Vec::new(),
+    })
 }
 
 /// Reads Xshell's `Sessions` folder, an export of it (`.xts`) or one
@@ -97,6 +302,7 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     let mut left = Left::default();
     walk(dir, &mut Vec::new(), &mut report, &mut left);
     report.known_hosts = host_keys_beside(dir);
+    Extras::beside(dir).apply(&mut report, &left);
     finish(report, left, dir)
 }
 
@@ -131,8 +337,26 @@ pub fn parse_xts(path: &Path) -> Result<Report, String> {
             add(&name, folder, &bytes, &mut report, &mut left);
         }
     }
-    // The host keys it accepted: com/SECSH/HostKeys/key_<host>_<port>.pub.
+    // The host keys it accepted (com/SECSH/HostKeys/key_<host>_<port>.pub),
+    // and the buttons, highlight sets and colour schemes (xsl/<folder>/…).
+    let mut extras = Extras::default();
     for (i, name) in archive.names() {
+        // In one of those folders, or a folder in it.
+        let parts: Vec<&str> = name.split('/').collect();
+        if let Some((file, folders)) = parts.split_last()
+            && let Some(folder) = folders.iter().find(|f| {
+                [
+                    "quickbutton files",
+                    "highlightset files",
+                    "colorscheme files",
+                ]
+                .contains(&f.to_ascii_lowercase().as_str())
+            })
+            && let Ok(bytes) = archive.read(i, MAX_SESSION_FILE)
+        {
+            extras.take(folder, file, &bytes);
+            continue;
+        }
         let lower = name.to_ascii_lowercase();
         if lower.contains("/hostkeys/")
             && let Some(file_name) = name.rsplit('/').next()
@@ -142,6 +366,7 @@ pub fn parse_xts(path: &Path) -> Result<Report, String> {
             report.known_hosts.push(key);
         }
     }
+    extras.apply(&mut report, &left);
     finish(report, left, path)
 }
 
@@ -210,13 +435,71 @@ const MAX_SESSION_FILE: u64 = 1 << 20;
 /// One session file's contents, into `report`.
 fn add(name: &str, folder: Vec<String>, bytes: &[u8], report: &mut Report, left: &mut Left) {
     let file = sections(&decode_text(bytes));
-    if let Some(settings) = convert(name, &file, report, left) {
+    if let Some(mut settings) = convert(name, &file, report, left) {
+        session_extras(&file, &mut settings, report);
+        if let Some(scheme) = get(&file, "TERMINAL:WINDOW", "ColorScheme") {
+            left.schemes
+                .push((report.sessions.len(), scheme.to_string()));
+        }
         report.sessions.push(Imported {
             folder,
             name: clean_name(name),
             settings,
         });
     }
+}
+
+/// What every kind of session has: the log (`[LOGGING]`: `AutoStart`,
+/// `FilePath` with `%n` the session's name, `%h` the host, `%Y` `%m` `%d`
+/// the date, `%t` the time; `WriteFileTimestamp`), the description, the
+/// terminal type (xterm, Xshell's default, left to PrzmTerm's) and the
+/// cursor's blinking and colour.
+fn session_extras(f: &Sections, s: &mut SessionSettings, report: &mut Report) {
+    if number::<u8>(f, "LOGGING", "AutoStart") == Some(1) {
+        s.log.enabled = Some(true);
+    }
+    if let Some(path) = get(f, "LOGGING", "FilePath") {
+        let codes = [
+            ('n', "%S"),
+            ('h', "%H"),
+            ('Y', "%Y"),
+            ('m', "%M"),
+            ('d', "%D"),
+            ('t', "%h%m%s"),
+        ];
+        // Its own `%` codes: PrzmTerm's are the same letter for some only.
+        let mut text = String::new();
+        let mut chars = path.chars().peekable();
+        let mut lost = false;
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                text.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('%') => text.push_str("%%"),
+                Some(code) => match codes.iter().find(|(k, _)| *k == code) {
+                    Some((_, ours)) => text.push_str(ours),
+                    None => lost = true,
+                },
+                None => {}
+            }
+        }
+        if lost {
+            report.log_codes += 1;
+        }
+        s.log.path = Some(text);
+    }
+    if number::<u8>(f, "LOGGING", "WriteFileTimestamp") == Some(1) {
+        s.log.timestamp = Some(true);
+    }
+    s.description = get(f, "CONNECTION", "Description").map(str::to_string);
+    s.terminal.term_type = get(f, "TERMINAL", "Type")
+        .filter(|t| !t.eq_ignore_ascii_case("xterm"))
+        .map(str::to_string);
+    s.terminal.cursor_blink = number::<u8>(f, "TERMINAL:WINDOW", "CursorBlink").map(|b| b == 1);
+    s.terminal.cursor_color =
+        number::<u32>(f, "TERMINAL:WINDOW", "CursorColor").map(crate::common::rgb_colorref);
 }
 
 /// The notes, once every session is read; an error when there was none.
@@ -652,6 +935,101 @@ UserName=netops
             parse_dir(&sessions).unwrap().known_hosts,
             [format!("[192.0.2.10]:2222 ssh-ed25519 {ED}")]
         );
+    }
+
+    #[test]
+    fn reads_buttons_highlights_schemes_and_logs() {
+        let dir = tempfile::tempdir().unwrap();
+        let xshell = dir.path().join("Xshell");
+        write_xsh(
+            &xshell.join("Sessions/lab.xsh"),
+            "[CONNECTION]\nHost=192.0.2.10\nDescription=Lab router\n[LOGGING]\nAutoStart=1\n\
+             FilePath=C:\\Logs\\%n_%Y-%m-%d_%t_%x.log\nWriteFileTimestamp=1\n\
+             [TERMINAL]\nType=vt100\n[TERMINAL:WINDOW]\nColorScheme=Lab Dark\nCursorBlink=0\n\
+             CursorColor=255\n",
+        );
+        write_xsh(
+            &xshell.join("Sessions/plain.xsh"),
+            "[CONNECTION]\nHost=192.0.2.11\n[TERMINAL]\nType=xterm\n",
+        );
+        write_xsh(
+            &xshell.join("QuickButton Files/Lab/commands.qbl"),
+            "[Info]\nCount=3\n[QuickButton]\nButton_0_Name=version\nButton_0_Type=1\n\
+             Button_0_Action=show version\\\\r\nButton_0_Desc=The version\n\
+             Button_1_Name=Senha lab\nButton_1_Type=1\nButton_1_Action=not-a-password\\\\r\n\
+             Button_2_Name=script\nButton_2_Type=4\nButton_2_Action=x.js\n",
+        );
+        write_xsh(
+            &xshell.join("HighlightSet Files/lab.hls"),
+            "[Keyword_0]\nKeyword=up\nTermBackColor=1\nTextColorRGB=FF0000\nTextColorIndex=290\n\
+             UseRegex=0\nCaseSens=0\nBold=1\nEnable=1\n[Keyword_1]\nKeyword=d(own|n)\nUseRegex=1\n\
+             TermBackColor=0\nBackColorRGB=0000FF\nTextColorIndex=296\nEnable=1\n[Keyword_2]\n\
+             Keyword=off\nEnable=0\n[Colors]\nColors=000000,111111,222222,333333,444444,555555,\
+             666666,777777,888888,999999,AAAAAA,BBBBBB,CCCCCC,DDDDDD,EEEEEE,FFFFFF\n",
+        );
+        write_xsh(
+            &xshell.join("ColorScheme Files/Lab Dark.scs"),
+            "[Color Scheme]\ntext=d0d0d0\nbackground=101010\n",
+        );
+        let r = parse_dir(&xshell.join("Sessions")).unwrap();
+
+        let lab = &r
+            .sessions
+            .iter()
+            .find(|s| s.name == "lab")
+            .unwrap()
+            .settings;
+        assert_eq!(lab.log.enabled, Some(true));
+        assert_eq!(
+            lab.log.path.as_deref(),
+            Some("C:\\Logs\\%S_%Y-%M-%D_%h%m%s_.log")
+        );
+        assert_eq!(lab.log.timestamp, Some(true));
+        assert_eq!(
+            r.notes
+                .iter()
+                .filter(|n| n.contains("lost a placeholder"))
+                .count(),
+            1
+        );
+        assert_eq!(lab.description.as_deref(), Some("Lab router"));
+        assert_eq!(lab.terminal.term_type.as_deref(), Some("vt100"));
+        assert_eq!(lab.terminal.cursor_blink, Some(false));
+        assert_eq!(lab.terminal.cursor_color.as_deref(), Some("#ff0000"));
+        assert_eq!(lab.terminal.foreground.as_deref(), Some("#d0d0d0"));
+        assert_eq!(lab.terminal.background.as_deref(), Some("#101010"));
+        let plain = &r
+            .sessions
+            .iter()
+            .find(|s| s.name == "plain")
+            .unwrap()
+            .settings;
+        assert_eq!(plain.terminal.term_type, None, "xterm is Xshell's default");
+        assert_eq!(plain.terminal.foreground, None);
+
+        let group = &r.button_groups[0];
+        assert_eq!(group.name, "commands");
+        assert_eq!(group.buttons.len(), 2);
+        assert_eq!(group.buttons[0].send, "show version\\r");
+        assert_eq!(group.buttons[0].description, "The version");
+        assert!(
+            !group.buttons[1].only_when.is_empty(),
+            "a password: at its prompt"
+        );
+        let notes = r.notes.join("\n");
+        assert!(notes.contains("1 button(s) do something other"), "{notes}");
+
+        let (name, set) = &r.keyword_sets[0];
+        assert_eq!(name, "lab");
+        assert_eq!(set.rules.len(), 2, "the one turned off is left out");
+        assert_eq!(set.rules[0].text, "up");
+        assert_eq!(set.rules[0].color.as_deref(), Some("#ff0000"));
+        assert_eq!(set.rules[0].background, None);
+        assert!(set.rules[0].bold);
+        assert_eq!(set.rules[1].regex, "d(own|n)");
+        assert_eq!(set.rules[1].color.as_deref(), Some("#ffffff"), "281 + 15");
+        assert_eq!(set.rules[1].background.as_deref(), Some("#0000ff"));
+        assert!(!set.match_case);
     }
 
     #[test]

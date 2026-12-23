@@ -241,19 +241,23 @@ fn com_port(text: &str) -> Option<String> {
     (!digits.is_empty()).then(|| format!("COM{digits}"))
 }
 
-/// The terminal part: the font and its size first.
+/// The terminal part: the font and its size first, the text's,
+/// background's and cursor's colours (`r,g,b`) at 6, 7 and 8, the terminal
+/// type at 13 (xterm, MobaXterm's default, left to PrzmTerm's).
 fn terminal(part: &str) -> TerminalSettings {
-    let mut fields = part.split('%');
+    let fields: Vec<&str> = part.split('%').map(str::trim).collect();
+    let field = |i: usize| fields.get(i).copied().filter(|f| !f.is_empty());
     TerminalSettings {
-        font: fields
-            .next()
-            .map(str::trim)
-            .filter(|f| !f.is_empty())
-            .map(str::to_string),
-        font_size: fields
-            .next()
-            .and_then(|f| f.trim().parse::<u16>().ok())
+        font: field(0).map(str::to_string),
+        font_size: field(1)
+            .and_then(|f| f.parse::<u16>().ok())
             .filter(|&n| n > 0),
+        foreground: field(6).and_then(crate::common::rgb_triple),
+        background: field(7).and_then(crate::common::rgb_triple),
+        cursor_color: field(8).and_then(crate::common::rgb_triple),
+        term_type: field(13)
+            .filter(|t| !t.eq_ignore_ascii_case("xterm"))
+            .map(str::to_string),
         ..TerminalSettings::default()
     }
 }
@@ -347,6 +351,10 @@ mod tests {
         );
         assert_eq!(sw.terminal.font.as_deref(), Some("Consolas"));
         assert_eq!(sw.terminal.font_size, Some(12));
+        assert_eq!(sw.terminal.foreground.as_deref(), Some("#ececec"));
+        assert_eq!(sw.terminal.background.as_deref(), Some("#1e1e1e"));
+        assert_eq!(sw.terminal.cursor_color.as_deref(), Some("#00ff00"));
+        assert_eq!(sw.terminal.term_type, None, "xterm");
 
         let router = session(&r, "router");
         assert_eq!(router.protocol, Some(Protocol::Telnet));

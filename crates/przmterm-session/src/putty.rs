@@ -359,7 +359,43 @@ fn convert(
         left.proxies.push(name.to_string());
     }
     s.terminal = terminal(v, report);
+    extras(v, &mut s, report);
     Some(s)
+}
+
+/// The log (`LogType` 1 or 2: printable or all output; `LogFileName` with
+/// `&H` the host, `&Y` `&M` `&D` the date, `&T` the time), the keepalive
+/// (`PingIntervalSecs`), the terminal type (xterm, PuTTY's default, left
+/// to PrzmTerm's) and the colours changed from PuTTY's own (`Colour0` the
+/// text, `Colour2` the background, `Colour5` the cursor).
+fn extras(v: &Values, s: &mut SessionSettings, report: &mut Report) {
+    if matches!(number(v, "LogType"), Some(1 | 2)) {
+        s.log.enabled = Some(true);
+    }
+    if let Some(name) = text(v, "LogFileName") {
+        let codes = [
+            ('H', "%H"),
+            ('Y', "%Y"),
+            ('M', "%M"),
+            ('D', "%D"),
+            ('T', "%h%m%s"),
+        ];
+        s.log.path = Some(crate::common::log_template(name, '&', &codes, report));
+    }
+    if let Some(secs) = number(v, "PingIntervalSecs").filter(|&n| n > 0) {
+        s.keepalive = Some(secs);
+    }
+    s.terminal.term_type = text(v, "TerminalType")
+        .filter(|t| !t.eq_ignore_ascii_case("xterm"))
+        .map(str::to_string);
+    let colour = |key: &str, putty_default: &str| {
+        text(v, key)
+            .filter(|c| c.replace(' ', "") != putty_default)
+            .and_then(crate::common::rgb_triple)
+    };
+    s.terminal.foreground = colour("Colour0", "187,187,187");
+    s.terminal.background = colour("Colour2", "0,0,0");
+    s.terminal.cursor_color = colour("Colour5", "0,255,0");
 }
 
 /// `PortForwardings`: comma-separated `L8080=host:80`, `R9090=host:22`,
@@ -435,6 +471,12 @@ mod tests {
 "PortNumber"=dword:000008ae
 "UserName"="netops"
 "RemoteCommand"="sudo -i"
+"LogType"=dword:00000002
+"LogFileName"="C:\\logs\\&H-&Y&M&D-&P.log"
+"PingIntervalSecs"=dword:0000003c
+"TerminalType"="vt220"
+"Colour0"="200,200,200"
+"Colour2"="0,0,0"
 "PublicKeyFile"="C:\\Users\\someone\\keys\\lab.ppk"
 "ProxyMethod"=dword:00000000
 "Font"="Consolas"
@@ -488,6 +530,17 @@ mod tests {
         assert_eq!(sw.port, Some(2222));
         assert_eq!(sw.username.as_deref(), Some("netops"));
         assert_eq!(sw.login_command.as_deref(), Some("sudo -i"));
+        assert_eq!(sw.log.enabled, Some(true));
+        assert_eq!(sw.log.path.as_deref(), Some(r"C:\logs\%H-%Y%M%D-.log"));
+        assert_eq!(sw.keepalive, Some(60));
+        assert_eq!(sw.terminal.term_type.as_deref(), Some("vt220"));
+        assert_eq!(sw.terminal.foreground.as_deref(), Some("#c8c8c8"));
+        assert_eq!(sw.terminal.background, None, "PuTTY's own");
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 log file name(s) lost"))
+        );
         assert_eq!(sw.identity_file, None, "a .ppk key is not read");
         assert_eq!(sw.terminal.font.as_deref(), Some("Consolas"));
         assert_eq!(sw.terminal.font_size, Some(11));

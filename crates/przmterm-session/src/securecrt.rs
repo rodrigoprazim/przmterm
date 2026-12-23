@@ -171,7 +171,13 @@ pub struct Report {
     /// Sessions that log in with a saved credential.
     credential_sessions: usize,
     /// Buttons whose label says they type a password, in plain text.
-    plain_passwords: Vec<String>,
+    pub(crate) plain_passwords: Vec<String>,
+    /// Buttons that do something other than send text (run a script…).
+    pub(crate) other_buttons: usize,
+    /// Log file names that lost a placeholder PrzmTerm does not have.
+    pub(crate) log_codes: usize,
+    /// Typed abbreviations (expanded as they are typed), not imported.
+    pub(crate) abbreviations: usize,
     /// Sessions whose key file is a path of the machine the export came from.
     foreign_keys: usize,
     /// Key files carried in the export (not imported).
@@ -264,6 +270,21 @@ impl Report {
         note(
             n,
             format!("{n} key file(s) in the export were not imported."),
+        );
+        let n = self.other_buttons;
+        note(
+            n,
+            format!("{n} button(s) do something other than send text (a script…): not imported."),
+        );
+        let n = self.log_codes;
+        note(
+            n,
+            format!("{n} log file name(s) lost a placeholder PrzmTerm does not have."),
+        );
+        let n = self.abbreviations;
+        note(
+            n,
+            format!("{n} typed abbreviation(s) not imported: a button can send the long form."),
         );
         let found: HashSet<&str> = self.keyword_sets.iter().map(|(n, _)| n.as_str()).collect();
         let missing = self
@@ -1177,10 +1198,10 @@ fn keyword_set(key_name: &str, f: &Fields) -> Option<(String, KeywordSet)> {
 
 /// A prompt that asks for a password, for the Only when of imported
 /// buttons that type one.
-const PASSWORD_PROMPT: &str = "(?i)(password|senha|passcode).*:";
+pub(crate) const PASSWORD_PROMPT: &str = "(?i)(password|senha|passcode).*:";
 
 /// Whether a button's label says it types a password.
-fn looks_like_password(label: &str) -> bool {
+pub(crate) fn looks_like_password(label: &str) -> bool {
     let label = label.to_lowercase();
     ["password", "passwd", "senha", "secret"]
         .iter()

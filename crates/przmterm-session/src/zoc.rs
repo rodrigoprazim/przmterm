@@ -26,6 +26,8 @@ use przmterm_core::serial::{FlowControl, Parity};
 use crate::SessionSettings;
 use crate::archive::Archive;
 use crate::securecrt::{Imported, Report, clean_name, decode_text};
+use przmterm_core::keywords::{Keyword, KeywordSet};
+use przmterm_core::triggers::Trigger;
 
 const SSH: i32 = 9;
 const TELNET: i32 = 3;
@@ -64,35 +66,299 @@ fn unquote(value: &str) -> &str {
         .unwrap_or(value)
 }
 
-/// The settings of a session profile (`Standard.zoc`) that an entry
-/// without its own connection uses.
+/// What PrzmTerm takes from a session profile (`Standard.zoc`): the
+/// connection of the entries without their own, the user buttons, the
+/// auto replies (as triggers), the auto highlights (as a keyword set), the
+/// log and the colours.
 #[derive(Default)]
 struct Profile {
     device: Option<i32>,
     /// `DeviceOpts#<id>`, by id.
     options: HashMap<i32, String>,
+    /// `UserDesc#n`, `UserIcon#n`, `UserValue#n`.
+    buttons: Vec<(String, String, String)>,
+    /// `AutoReplyIn#n` → `AutoReplyOut#n`.
+    replies: Vec<(String, String)>,
+    /// `AutoHighlight#n`: `<flags>|<text colour>|<background>\t<text>`.
+    highlights: Vec<String>,
+    /// `AutoMacShort#n`: typed abbreviations.
+    abbreviations: usize,
+    log_name: Option<String>,
+    log_active: bool,
+    log_times: bool,
+    foreground: Option<String>,
+    background: Option<String>,
+    /// The colour table it names, by place.
+    palette: HashMap<usize, String>,
 }
 
 impl Profile {
-    fn parse(bytes: Option<Vec<u8>>) -> Profile {
+    /// `palette_file` reads the colour table it names (`Standard.zpal`:
+    /// `<n>=<r>,<g>,<b>,<name>`).
+    fn parse(
+        bytes: Option<Vec<u8>>,
+        palette_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Profile {
         let mut profile = Profile::default();
         let Some(bytes) = bytes else {
             return profile;
         };
+        let mut values: HashMap<String, String> = HashMap::new();
         for line in decode_text(&bytes).lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
-            if key == "ActiveDevice" {
-                profile.device = value.trim().parse().ok();
-            } else if let Some(id) = key.strip_prefix("DeviceOpts#")
+            let value = value.trim();
+            if value == "EOL" {
+                continue;
+            }
+            values.insert(key.trim().to_string(), unquote(value).to_string());
+        }
+        let get = |key: &str| values.get(key).map(String::as_str);
+        let list = |prefix: &str| -> Vec<String> {
+            (0..1000)
+                .map_while(|n| get(&format!("{prefix}#{n:02}")).map(str::to_string))
+                .collect()
+        };
+        profile.device = get("ActiveDevice").and_then(|d| d.parse().ok());
+        for (key, value) in &values {
+            if let Some(id) = key.strip_prefix("DeviceOpts#")
                 && let Ok(id) = id.parse()
             {
-                profile.options.insert(id, unquote(value).to_string());
+                profile.options.insert(id, value.clone());
             }
         }
+        let (descs, icons, texts) = (list("UserDesc"), list("UserIcon"), list("UserValue"));
+        profile.buttons = descs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                (
+                    d.clone(),
+                    icons.get(i).cloned().unwrap_or_default(),
+                    texts.get(i).cloned().unwrap_or_default(),
+                )
+            })
+            .collect();
+        profile.replies = list("AutoReplyIn")
+            .into_iter()
+            .zip(list("AutoReplyOut"))
+            .filter(|(i, _)| !i.is_empty())
+            .collect();
+        profile.highlights = list("AutoHighlight");
+        profile.abbreviations = list("AutoMacShort").len();
+        profile.log_name = get("LogfileDefaultName").map(str::to_string);
+        profile.log_active = get("LogfileActive").is_some_and(|a| a != "0");
+        profile.log_times = get("LogfileTimeMarks") == Some("yes");
+        profile.palette = palette_file(get("ColorTableName").unwrap_or("Standard.zpal"))
+            .map(|b| palette(&decode_text(&b)))
+            .unwrap_or_default();
+        let colour = |key: &str| {
+            let i: usize = get(key)?.parse().ok()?;
+            profile.palette.get(&i).cloned()
+        };
+        profile.foreground = colour("ColorFore");
+        profile.background = colour("ColorBack");
         profile
     }
+}
+
+/// A colour table: `<n>=<r>,<g>,<b>,<name>` a line.
+fn palette(text: &str) -> HashMap<usize, String> {
+    text.lines()
+        .filter_map(|l| {
+            let (n, value) = l.split_once('=')?;
+            let mut parts = value.splitn(4, ',');
+            let rgb = [parts.next()?, parts.next()?, parts.next()?].join(",");
+            Some((n.trim().parse().ok()?, crate::common::rgb_triple(&rgb)?))
+        })
+        .collect()
+}
+
+/// Text to send in ZOC's codes (`^M` Enter, `^I` Tab, `^[` Esc, `^^` a
+/// caret, `^A`–`^Z` control keys, `^(1B)` by its code) in PrzmTerm's
+/// (`\r`, `\t`, `\e`, `\\`). Placeholders (`^+` the host, `^1` the date…)
+/// and pauses have no match: `None` then.
+fn zoc_text(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '^' => match chars.next()? {
+                'M' => out.push_str("\\r"),
+                'J' => out.push_str("\\n"),
+                'I' => out.push_str("\\t"),
+                '[' => out.push_str("\\e"),
+                '^' => out.push('^'),
+                '?' => out.push('\u{7f}'),
+                '~' => out.push('\u{1e}'),
+                '(' => {
+                    let hex: String = chars.by_ref().take_while(|&c| c != ')').collect();
+                    let code = u8::from_str_radix(&hex, 16).ok()?;
+                    match code {
+                        0x0d => out.push_str("\\r"),
+                        0x1b => out.push_str("\\e"),
+                        0x5c => out.push_str("\\\\"),
+                        _ => out.push(char::from(code)),
+                    }
+                }
+                c @ 'A'..='Z' => out.push(char::from(c as u8 - b'@')),
+                _ => return None,
+            },
+            '\\' => {
+                // ZOC's other ways to write Esc; any other backslash is one.
+                if chars.peek() == Some(&'E') {
+                    chars.next();
+                    out.push_str("\\e");
+                } else if chars.clone().take(3).collect::<String>() == "033" {
+                    chars.nth(2);
+                    out.push_str("\\e");
+                } else {
+                    out.push_str("\\\\");
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+/// A profile's user buttons as button groups: those at the top in one
+/// named after the profile, those in a folder (`UserIcon` -1, no text) in
+/// one named after it.
+fn user_buttons(profile_name: &str, buttons: &[(String, String, String)], report: &mut Report) {
+    let mut groups: Vec<crate::buttons::ButtonTab> = vec![crate::buttons::ButtonTab {
+        name: clean_name(profile_name),
+        buttons: Vec::new(),
+    }];
+    let mut in_folder = false;
+    for (desc, icon, value) in buttons {
+        let inside = desc.starts_with('\t');
+        let label = desc.trim();
+        if icon.trim() == "-1" && value.is_empty() {
+            groups.push(crate::buttons::ButtonTab {
+                name: clean_name(label),
+                buttons: Vec::new(),
+            });
+            in_folder = true;
+            continue;
+        }
+        if in_folder && !inside {
+            in_folder = false;
+        }
+        if value.is_empty() {
+            continue;
+        }
+        let script = value.to_ascii_lowercase().contains(".zrx");
+        let Some(send) = zoc_text(value).filter(|_| !script) else {
+            report.other_buttons += 1;
+            continue;
+        };
+        let group = if in_folder { groups.len() - 1 } else { 0 };
+        let name = groups[group].name.clone();
+        let button = crate::common::send_button(&name, label, send, "", report);
+        groups[group].buttons.push(button);
+    }
+    report
+        .button_groups
+        .extend(groups.into_iter().filter(|g| !g.buttons.is_empty()));
+}
+
+/// ZOC's log name codes PrzmTerm has: the day, month, year, hour, minute,
+/// second and host.
+const LOG_CODES: [(char, &str); 7] = [
+    ('1', "%D"),
+    ('2', "%M"),
+    ('3', "%Y"),
+    ('4', "%h"),
+    ('5', "%m"),
+    ('6', "%s"),
+    ('+', "%H"),
+];
+
+/// `Standard` of `Standard.zoc`.
+fn profile_stem(file: &str) -> String {
+    let stem = file.rsplit(['\\', '/']).next().unwrap_or(file);
+    clean_name(
+        stem.strip_suffix(".zoc")
+            .or_else(|| stem.strip_suffix(".ZOC"))
+            .unwrap_or(stem),
+    )
+}
+
+/// What an entry takes from its profile: the auto replies as triggers, the
+/// keyword set of its highlights, the log (the name's `^` codes in
+/// PrzmTerm's) and the colours.
+fn from_profile(s: &mut SessionSettings, profile: &Profile, file: &str) {
+    let triggers: Vec<Trigger> = profile
+        .replies
+        .iter()
+        .filter_map(|(seen, answer)| {
+            // The text looked for is plain: a code in it has no match.
+            let pattern = seen.replace("^^", "\u{0}");
+            if pattern.contains('^') {
+                return None;
+            }
+            Some(Trigger {
+                pattern: pattern.replace('\u{0}', "^"),
+                send: zoc_text(answer)?,
+                ..Trigger::default()
+            })
+        })
+        .collect();
+    if !triggers.is_empty() {
+        s.triggers = Some(triggers);
+    }
+    if profile.highlights.iter().any(|h| h.contains('\t')) {
+        s.keywords = Some(profile_stem(file));
+    }
+    if profile.log_active {
+        s.log.enabled = Some(true);
+    }
+    if let Some(name) = &profile.log_name {
+        // Counted once for the profile, not for each entry (below).
+        s.log.path = Some(crate::common::log_template(
+            name,
+            '^',
+            &LOG_CODES,
+            &mut Report::default(),
+        ));
+    }
+    if profile.log_times {
+        s.log.timestamp = Some(true);
+    }
+    s.terminal.foreground = profile.foreground.clone();
+    s.terminal.background = profile.background.clone();
+}
+
+/// A profile's auto highlights as a keyword set: the text, its colour and
+/// background (places in the colour table; 0 is none).
+fn highlight_set(highlights: &[String], palette: &HashMap<usize, String>) -> Option<KeywordSet> {
+    let rules: Vec<Keyword> = highlights
+        .iter()
+        .filter_map(|h| {
+            let (head, text) = h.split_once('\t')?;
+            let text = text.trim();
+            if text.is_empty() {
+                return None;
+            }
+            let mut parts = head.split('|').skip(1);
+            let colour = |part: Option<&str>| {
+                let i: usize = part?.trim().parse().ok()?;
+                (i != 0).then(|| palette.get(&i).cloned()).flatten()
+            };
+            Some(Keyword {
+                text: text.to_string(),
+                color: colour(parts.next()),
+                background: colour(parts.next()),
+                ..Keyword::default()
+            })
+        })
+        .collect();
+    (!rules.is_empty()).then(|| KeywordSet {
+        rules,
+        ..KeywordSet::default()
+    })
 }
 
 /// Where `%ZOCFILES%` (ZOC's data folder) is, for key paths.
@@ -254,16 +520,36 @@ fn parse(
         }
         folder.extend(chain.into_iter().rev());
 
+        let profile_name = get("optfile").unwrap_or("Standard.zoc").to_string();
         let profile = profiles
-            .entry(get("optfile").unwrap_or("Standard.zoc").to_string())
-            .or_insert_with_key(|file| Profile::parse(profile_file(file)));
+            .entry(profile_name.clone())
+            .or_insert_with_key(|file| {
+                let bytes = profile_file(file);
+                Profile::parse(bytes, profile_file)
+            });
         let settings = convert(name, entry, profile, &files, &mut report, &mut left);
-        if let Some(settings) = settings {
+        if let Some(mut settings) = settings {
+            from_profile(&mut settings, profile, &profile_name);
             report.sessions.push(Imported {
                 folder,
                 name: clean_name(name),
                 settings,
             });
+        }
+    }
+    // What each profile in use has for all its entries: the buttons and
+    // the highlights, once.
+    let mut used: Vec<(&String, &Profile)> = profiles.iter().collect();
+    used.sort_by_key(|(name, _)| name.as_str());
+    for (file, profile) in used {
+        let name = profile_stem(file);
+        user_buttons(&name, &profile.buttons, &mut report);
+        if let Some(set) = highlight_set(&profile.highlights, &profile.palette) {
+            report.keyword_sets.push((name, set));
+        }
+        report.abbreviations += profile.abbreviations;
+        if let Some(log) = &profile.log_name {
+            crate::common::log_template(log, '^', &LOG_CODES, &mut report);
         }
     }
     for (what, names, note) in [
@@ -702,6 +988,90 @@ DeviceOpts#13=EOL\r
         let empty = dir.path().join("other.zcfg");
         crate::archive::write_test_archive(&empty, &[("Options/Standard.zoc", b"")]);
         assert!(parse_file(&empty).is_err());
+    }
+
+    #[test]
+    fn reads_what_the_profile_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = dir.path().join("ZOC8 Files").join("Options");
+        std::fs::create_dir_all(&options).unwrap();
+        let path = options.join("HostDirectory.zhd");
+        std::fs::write(
+            &path,
+            "[HOST]\r\nname=\"lab\"\r\nconnectto=\"192.0.2.10\"\r\ndeviceid=9\r\n\
+             optfile=\"Lab.zoc\"\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            options.join("Lab.zoc"),
+            "ZOC8.03.2\r\n// SESSION PROFILE: COLOR\r\nColorBack=16\r\nColorFore=15\r\n\
+             ColorTableName=\"Lab.zpal\"\r\n// SESSION PROFILE: LOGGING/TRACE\r\n\
+             LogfileDefaultName=\"^+_^3^2^1_^7.log\"\r\nLogfileActive=2\r\nLogfileTimeMarks=yes\r\n\
+             // SESSION PROFILE: BUTTONS AND MACROS\r\nUserDesc#00=\"version\"\r\n\
+             UserDesc#01=\"Senha lab\"\r\nUserDesc#02=\"Tools\"\r\nUserDesc#03=\"\tbackup\"\r\n\
+             UserDesc#04=\"\tscript\"\r\nUserDesc#05=\"after\"\r\nUserDesc#06=EOL\r\n\
+             UserIcon#00=\"6\"\r\nUserIcon#01=\"6\"\r\nUserIcon#02=\"-1\"\r\nUserIcon#03=\"6\"\r\n\
+             UserIcon#04=\"6\"\r\nUserIcon#05=\"6\"\r\nUserIcon#06=EOL\r\n\
+             UserValue#00=\"show version^M\"\r\nUserValue#01=\"not-a-password^M\"\r\n\
+             UserValue#02=\"\"\r\nUserValue#03=\"cp a\\b^I^[[A^(03)^^\"\r\n\
+             UserValue#04=\"script\\x.zrx\"\r\nUserValue#05=\"exit^M\"\r\nUserValue#06=EOL\r\n\
+             AutoReplyIn#00=\"--More--\"\r\nAutoReplyIn#01=\"^+>\"\r\nAutoReplyIn#02=EOL\r\n\
+             AutoReplyOut#00=\" \"\r\nAutoReplyOut#01=\"x^M\"\r\nAutoReplyOut#02=EOL\r\n\
+             AutoHighlight#00=\"0|10|0\tlink up\"\r\nAutoHighlight#01=\"-1|9|4\tdown\"\r\n\
+             AutoHighlight#02=EOL\r\n// SESSION PROFILE: KEYS\r\nAutoMacShort#00=\"sv\"\r\n\
+             AutoMacShort#01=EOL\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            options.join("Lab.zpal"),
+            "// Blue\r\n4=16,32,150,Blue\r\n// Light Red\r\n9=255,80,80,Light Red\r\n\
+             10=80,255,80,Light Green\r\n15=255,255,255,White\r\n16=20,20,20,Custom 1\r\n",
+        )
+        .unwrap();
+        let r = parse_file(&path).unwrap();
+        let s = &session(&r, "lab").settings;
+        assert_eq!(s.terminal.foreground.as_deref(), Some("#ffffff"));
+        assert_eq!(s.terminal.background.as_deref(), Some("#141414"));
+        assert_eq!(s.log.enabled, Some(true));
+        assert_eq!(s.log.path.as_deref(), Some("%H_%Y%M%D_.log"));
+        assert_eq!(s.log.timestamp, Some(true));
+        let triggers = s.triggers.as_deref().unwrap();
+        assert_eq!(
+            triggers.len(),
+            1,
+            "a placeholder in the text looked for: left out"
+        );
+        assert_eq!(
+            (triggers[0].pattern.as_str(), triggers[0].send.as_str()),
+            ("--More--", " ")
+        );
+        assert_eq!(s.keywords.as_deref(), Some("Lab"));
+
+        let names: Vec<_> = r.button_groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Lab", "Tools"]);
+        let lab = &r.button_groups[0].buttons;
+        assert_eq!(lab.len(), 3, "version, the password, after");
+        assert_eq!(lab[0].send, "show version\\r");
+        assert!(!lab[1].only_when.is_empty());
+        assert_eq!(lab[2].label, "after", "back at the top after the folder");
+        let tools = &r.button_groups[1].buttons;
+        assert_eq!(tools.len(), 1, "the script is left out");
+        assert_eq!(tools[0].send, "cp a\\\\b\\t\\e[A\u{3}^");
+
+        let (name, set) = &r.keyword_sets[0];
+        assert_eq!(name, "Lab");
+        assert_eq!(set.rules[0].text, "link up");
+        assert_eq!(set.rules[0].color.as_deref(), Some("#50ff50"));
+        assert_eq!(set.rules[0].background, None);
+        assert_eq!(set.rules[1].background.as_deref(), Some("#102096"));
+        let notes = r.notes.join("\n");
+        assert!(notes.contains("1 button(s) do something other"), "{notes}");
+        assert!(notes.contains("1 log file name(s) lost"), "{notes}");
+        assert!(notes.contains("1 typed abbreviation"), "{notes}");
+        assert!(
+            notes.contains("1 button(s) seem to type a password"),
+            "{notes}"
+        );
     }
 
     #[test]

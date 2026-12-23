@@ -1120,7 +1120,24 @@ blinking and colour, what Backspace sends, the log (its file name pattern,
 the time on each line) and the description; from PuTTY, Xshell and
 MobaXterm, the remote command too, as the *Command after login* (there it
 runs in place of the shell and the session ends with it; here it is typed
-and the shell stays). X11 forwarding is not taken from MobaXterm, which
+and the shell stays). From the other terminals, besides the connection:
+
+- **Xshell**: its quick button sets (as button groups), highlight sets (as
+  keyword sets, to choose in the settings), each session's log (on at
+  connect, the file name, the time on each line), description, terminal
+  type, cursor blinking and colour, and the colours of its colour scheme.
+- **ZOC**: what each entry's session profile has: the user buttons (a
+  group for the profile and one for each of its button folders), the auto
+  replies (as triggers), the auto highlights (as a keyword set the entries
+  use), the log and the text and background colours.
+- **PuTTY**: the log, the keepalive, the terminal type and the colours
+  changed from PuTTY's own.
+- **MobaXterm**: the colours and the terminal type.
+
+A button whose label says it types a password sends only at a password
+prompt, and the summary counts it: keep the password in the vault. Log file
+name codes PrzmTerm has no match for (the computer's name, a window
+number) are left out of the name and counted. X11 forwarding is not taken from MobaXterm, which
 turns it on for every session: here it is trusted forwarding, to turn on
 where it is wanted. ZOC's login scripts and recorded logins stay behind. Local shell and RDP sessions are left out until PrzmTerm has them.
 
