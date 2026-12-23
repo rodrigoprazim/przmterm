@@ -46,11 +46,22 @@ fn parse(text: &str) -> Report {
     let mut left = Left::default();
     // In a Bookmarks section, and its folder.
     let mut folder: Option<Vec<String>> = None;
+    // In [SSH_Hostkeys]: PuTTY's form, `rsa2@22:host=0x…,0x…`.
+    let mut host_keys = false;
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             let bookmarks = name == "Bookmarks" || name.starts_with("Bookmarks_");
             folder = bookmarks.then(Vec::new);
+            host_keys = name == "SSH_Hostkeys";
+            continue;
+        }
+        if host_keys {
+            if let Some((name, value)) = line.split_once('=')
+                && let Some(key) = crate::hostkeys::from_putty(name.trim(), value.trim())
+            {
+                report.known_hosts.push(key);
+            }
             continue;
         }
         let Some(trail) = folder.as_mut() else {
@@ -294,8 +305,14 @@ mod tests {
             "plain=#131#8%0%1009600%3%0%0%0%2%COM1  (x)#Consolas%12#0# #-1",
             "desktop=#91#4%192.0.2.30%3389%%%#Consolas%12#0# #-1",
             "",
+            "[SSH_Hostkeys]",
+            "ssh-ed25519@22:192.0.2.10=ED_X,ED_Y",
+            "",
         ];
-        let text = lines.join("\r\n");
+        let text = lines
+            .join("\r\n")
+            .replace("ED_X", crate::hostkeys::tests::ED_X)
+            .replace("ED_Y", crate::hostkeys::tests::ED_Y);
         // To Windows-1252: these characters are Latin-1.
         text.chars().map(|c| c as u32 as u8).collect()
     }
@@ -363,6 +380,13 @@ mod tests {
 
         assert_eq!(r.sessions.len(), 4);
         assert_eq!(r.skipped.len(), 1, "the remote desktop");
+        assert_eq!(
+            r.known_hosts,
+            [format!(
+                "192.0.2.10 ssh-ed25519 {}",
+                crate::hostkeys::tests::ED
+            )]
+        );
         assert_eq!(r.sessions[0].folder, ["Lab"]);
     }
 

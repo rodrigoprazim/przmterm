@@ -15,8 +15,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
 use przmterm_core::Protocol;
 use przmterm_core::forward::{Forward, ForwardKind, HostPort};
 use przmterm_core::serial::{FlowControl, Parity};
@@ -1334,37 +1332,7 @@ fn known_host_line(file_name: &str, contents: &str) -> Option<String> {
     if names.is_empty() {
         return None;
     }
-    // RFC 4716: header lines (`Name: value`, continued with `\`) and the
-    // key in base64 between the BEGIN and END lines.
-    let mut body = String::new();
-    let mut continued = false;
-    for line in contents.lines().map(str::trim) {
-        if line.starts_with("----") || line.is_empty() {
-            continue;
-        }
-        if continued || line.contains(':') {
-            continued = line.ends_with('\\');
-            continue;
-        }
-        body.push_str(line);
-    }
-    let blob = B64.decode(&body).ok()?;
-    let len = u32::from_be_bytes(blob.get(0..4)?.try_into().ok()?) as usize;
-    let kind = std::str::from_utf8(blob.get(4..4 + len)?).ok()?;
-    if !kind.starts_with("ssh-") && !kind.starts_with("ecdsa-") {
-        return None;
-    }
-    let hosts: Vec<String> = names
-        .iter()
-        .map(|n| {
-            if port == 22 {
-                n.to_string()
-            } else {
-                format!("[{n}]:{port}")
-            }
-        })
-        .collect();
-    Some(format!("{} {kind} {body}", hosts.join(",")))
+    crate::hostkeys::from_rfc4716(&names, port, contents)
 }
 
 // ---------------------------------------------------------------- writing

@@ -21,6 +21,7 @@ mod archive;
 pub mod bundle;
 pub mod buttons;
 pub mod commands;
+mod hostkeys;
 pub mod keymap;
 pub mod location;
 pub mod mobaxterm;

@@ -125,10 +125,15 @@ pub fn parse_file(path: &Path) -> Result<Report, String> {
         let directory = find("Options/HostDirectory.zhd")
             .ok_or_else(|| format!("{}: no host directory in this export", path.display()))?;
         let bytes = archive.read(directory, MAX_FILE)?;
+        let known_hosts = find("ssh/known_hosts").and_then(|i| archive.read(i, MAX_FILE).ok());
         let mut profile = |file: &str| {
             find(&format!("Options/{file}")).and_then(|i| archive.read(i, MAX_FILE).ok())
         };
-        parse(&decode_text(&bytes), &mut profile, Files::InExport)
+        let mut report = parse(&decode_text(&bytes), &mut profile, Files::InExport);
+        report.known_hosts = known_hosts.map_or_else(Vec::new, |b| {
+            crate::hostkeys::from_openssh(&decode_text(&b))
+        });
+        report
     } else {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let options = path.parent().unwrap_or(Path::new("."));
@@ -137,7 +142,16 @@ pub fn parse_file(path: &Path) -> Result<Report, String> {
             Some(data) => Files::Folder(data.to_path_buf()),
             None => Files::InExport,
         };
-        parse(&decode_text(&bytes), &mut profile, files)
+        // ZOC's own known_hosts, in its data folder.
+        let known_hosts = match &files {
+            Files::Folder(data) => std::fs::read(data.join("ssh").join("known_hosts")).ok(),
+            Files::InExport => None,
+        };
+        let mut report = parse(&decode_text(&bytes), &mut profile, files);
+        report.known_hosts = known_hosts.map_or_else(Vec::new, |b| {
+            crate::hostkeys::from_openssh(&decode_text(&b))
+        });
+        report
     };
     if report.sessions.is_empty() && report.skipped.is_empty() {
         return Err(format!(
@@ -561,6 +575,10 @@ DeviceOpts#12=\"[12]:9600-8N1|112|250<>\"\r
 DeviceOpts#13=EOL\r
 ";
 
+    fn known_hosts() -> String {
+        format!("192.0.2.10 ssh-ed25519 {}\n", crate::hostkeys::tests::ED)
+    }
+
     fn session<'a>(r: &'a Report, name: &str) -> &'a Imported {
         r.sessions
             .iter()
@@ -576,8 +594,12 @@ DeviceOpts#13=EOL\r
         let path = options.join("HostDirectory.zhd");
         std::fs::write(&path, ZHD).unwrap();
         std::fs::write(options.join("Standard.zoc"), PROFILE).unwrap();
+        let ssh = dir.path().join("ZOC8 Files").join("ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::write(ssh.join("known_hosts"), known_hosts()).unwrap();
         assert_eq!(count(&path), 5);
         let r = parse_file(&path).unwrap();
+        assert_eq!(r.known_hosts.len(), 1);
 
         let sw = session(&r, "core sw");
         assert_eq!(sw.folder, ["Lab", "Core"]);
@@ -649,7 +671,15 @@ DeviceOpts#13=EOL\r
                 ),
                 ("Options/Standard.zoc", PROFILE.as_bytes()),
                 ("ssh/id_lab", b"not read"),
+                ("ssh/known_hosts", known_hosts().as_bytes()),
             ],
+        );
+        assert_eq!(
+            parse_file(&path).unwrap().known_hosts,
+            [format!(
+                "192.0.2.10 ssh-ed25519 {}",
+                crate::hostkeys::tests::ED
+            )]
         );
         assert_eq!(zcfg_count(&path), 5);
         let r = parse_file(&path).unwrap();

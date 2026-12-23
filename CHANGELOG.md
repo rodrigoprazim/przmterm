@@ -29,6 +29,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Import from an export of Xshell (*File › Export*, `.xts`) or of ZOC
   (*Export Configuration*, `.zcfg`), and from a single Xshell session
   (`.xsh`).
+- Host keys from every other terminal go into `known_hosts`, so servers
+  already trusted there connect without asking: PuTTY's (registry, an
+  export of its whole key, `~/.putty/sshhostkeys`), Xshell's (`HostKeys`,
+  or in its export), MobaXterm's (`[SSH_Hostkeys]`) and ZOC's
+  (`ssh/known_hosts`, or in its export).
 - Import from a folder for every other terminal: *Browse…* offers a file or
   a folder, and a folder holding a copy of the program's files (a backup,
   OneDrive, the old computer's disk) is looked through, five levels down,

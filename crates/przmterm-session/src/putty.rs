@@ -71,9 +71,16 @@ fn number(v: &Values, key: &str) -> Option<u32> {
 /// or *Export* in the Registry Editor): UTF-16 or UTF-8.
 pub fn parse_reg(text: &str) -> Result<Report, String> {
     let mut sessions: Vec<(String, Values)> = Vec::new();
+    // PuTTY's accepted host keys, when the export has them (all of PuTTY's
+    // key exported, not only its sessions).
+    let mut host_keys: Vec<String> = Vec::new();
+    let mut in_host_keys = false;
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         if let Some(path) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            in_host_keys = path
+                .to_ascii_lowercase()
+                .ends_with(r"\simontatham\putty\sshhostkeys");
             let marker = r"\simontatham\putty\sessions\";
             // Another key (the host keys, PuTTY's own): an empty name, so
             // that its values are dropped below.
@@ -94,6 +101,16 @@ pub fn parse_reg(text: &str) -> Result<Report, String> {
         let Some((name, value)) = rest.split_once("\"=") else {
             continue;
         };
+        if in_host_keys {
+            if let Some(key) = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .and_then(|v| crate::hostkeys::from_putty(name, v))
+            {
+                host_keys.push(key);
+            }
+            continue;
+        }
         let value = if let Some(hex) = value.strip_prefix("dword:") {
             match u32::from_str_radix(hex.trim(), 16) {
                 Ok(n) => Value::Number(n),
@@ -110,7 +127,9 @@ pub fn parse_reg(text: &str) -> Result<Report, String> {
     if sessions.is_empty() {
         return Err("no PuTTY sessions in it (no …\\SimonTatham\\PuTTY\\Sessions\\… keys)".into());
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    report.known_hosts = host_keys;
+    Ok(report)
 }
 
 /// The sessions of PuTTY's folder on Linux and macOS (`~/.putty/sessions`).
@@ -136,7 +155,18 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     if sessions.is_empty() {
         return Err(format!("{}: no PuTTY sessions in it", dir.display()));
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    // ~/.putty/sshhostkeys: `rsa2@22:host 0x…,0x…` a line.
+    if let Some(file) = dir.parent().map(|p| p.join("sshhostkeys"))
+        && let Ok(bytes) = std::fs::read(file)
+    {
+        report.known_hosts = decode_text(&bytes)
+            .lines()
+            .filter_map(|l| l.trim().split_once(' '))
+            .filter_map(|(name, value)| crate::hostkeys::from_putty(name, value.trim()))
+            .collect();
+    }
+    Ok(report)
 }
 
 /// A `.reg` file, or PuTTY's `sessions` folder.
@@ -178,7 +208,17 @@ pub fn parse_registry() -> Result<Report, String> {
     if sessions.is_empty() {
         return Err("PuTTY has no saved sessions".into());
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    if let Ok(keys) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\SimonTatham\PuTTY\SshHostKeys")
+    {
+        report.known_hosts = keys
+            .enum_values()
+            .filter_map(Result::ok)
+            .filter_map(|(name, raw)| crate::hostkeys::from_putty(&name, raw.to_string().trim()))
+            .collect();
+    }
+    Ok(report)
 }
 
 /// How many sessions this user's registry has, without reading them.
@@ -420,6 +460,10 @@ mod tests {
 "Protocol"="rlogin"
 
 [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\SshHostKeys]
+"ssh-ed25519@2222:192.0.2.10"="ED_X,ED_Y"
+"unknown@22:192.0.2.11"="0x1"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\SshHostKeys]
 "ssh-ed25519@22:192.0.2.10"="0x1234"
 "#;
 
@@ -429,7 +473,12 @@ mod tests {
 
     #[test]
     fn reads_an_exported_registry_file() {
-        let r = parse_reg(REG).unwrap();
+        use crate::hostkeys::tests::{ED, ED_X, ED_Y};
+        let r = parse_reg(&REG.replace("ED_X", ED_X).replace("ED_Y", ED_Y)).unwrap();
+        assert_eq!(
+            r.known_hosts,
+            [format!("[192.0.2.10]:2222 ssh-ed25519 {ED}")]
+        );
         let names: Vec<_> = r.sessions.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["core sw", "router", "console"]);
 

@@ -1066,9 +1066,10 @@ newer version knows is left out by an older one, which says so (see
 (chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
 or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
 the XML file of *File › Export Settings* in that program, or its `Config`
-folder as it is on disk; *PuTTY* takes its sessions exported from the
-registry (`reg export HKCU\Software\SimonTatham\PuTTY\Sessions
-putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its export
+folder as it is on disk; *PuTTY* takes its key exported from the
+registry (`reg export HKCU\Software\SimonTatham\PuTTY putty.reg`: the
+sessions and the host keys; `…\PuTTY\Sessions` exports the sessions
+alone), or its `~/.putty/sessions` folder; *Xshell* takes its export
 (*File › Export*, an `.xts` file), its `Sessions` folder or one `.xsh`
 session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
 next to the portable edition) or sessions exported from it
@@ -1126,7 +1127,11 @@ where it is wanted. ZOC's login scripts and recorded logins stay behind. Local s
 - **Saved credentials**: a session that logs in with one gets its user
   name; the password is asked at the first login.
 - **Host keys** go into PrzmTerm's `known_hosts`, so servers already trusted
-  connect without asking.
+  connect without asking: SecureCRT's, PuTTY's (the registry, an export of
+  its whole key, or `~/.putty/sshhostkeys`), Xshell's (its `HostKeys`
+  folder, or the export's), MobaXterm's (`[SSH_Hostkeys]` in
+  `MobaXterm.ini`) and ZOC's (`ssh/known_hosts` in its data folder or
+  export).
 - **Options** (off until ticked) set the options PrzmTerm also has: copy on
   select, the mouse button that pastes, the check of pasted text with line
   breaks, Alt+number for tabs and a few more; the wizard lists them.

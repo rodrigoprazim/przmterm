@@ -83,10 +83,10 @@ impl Source {
                  (a backup, OneDrive…) is looked through."
             }
             Source::PuTTY => {
-                "The sessions exported from the registry, a .reg file (reg export \
-                 HKCU\\Software\\SimonTatham\\PuTTY\\Sessions putty.reg), or the \
-                 ~/.putty/sessions folder. PuTTY keeps no passwords. A folder holding a \
-                 copy (a backup, OneDrive…) is looked through."
+                "Its key exported from the registry, a .reg file (reg export \
+                 HKCU\\Software\\SimonTatham\\PuTTY putty.reg: sessions and host keys), \
+                 or the ~/.putty/sessions folder. PuTTY keeps no passwords. A folder \
+                 holding a copy (a backup, OneDrive…) is looked through."
             }
             Source::Xshell => {
                 "Its export, an .xts file (File › Export there), or its Sessions folder \

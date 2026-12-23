@@ -96,6 +96,7 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     let mut report = Report::default();
     let mut left = Left::default();
     walk(dir, &mut Vec::new(), &mut report, &mut left);
+    report.known_hosts = host_keys_beside(dir);
     finish(report, left, dir)
 }
 
@@ -130,7 +131,72 @@ pub fn parse_xts(path: &Path) -> Result<Report, String> {
             add(&name, folder, &bytes, &mut report, &mut left);
         }
     }
+    // The host keys it accepted: com/SECSH/HostKeys/key_<host>_<port>.pub.
+    for (i, name) in archive.names() {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("/hostkeys/")
+            && let Some(file_name) = name.rsplit('/').next()
+            && let Ok(bytes) = archive.read(i, MAX_SESSION_FILE)
+            && let Some(key) = host_key(file_name, &bytes)
+        {
+            report.known_hosts.push(key);
+        }
+    }
     finish(report, left, path)
+}
+
+/// One of Xshell's host key files, `key_<host>_<port>.pub` (RFC 4716), as
+/// a `known_hosts` line.
+fn host_key(file_name: &str, bytes: &[u8]) -> Option<String> {
+    let stem = file_name.strip_suffix(".pub")?.strip_prefix("key_")?;
+    let (host, port) = stem.rsplit_once('_')?;
+    crate::hostkeys::from_rfc4716(&[host], port.parse().ok()?, &decode_text(bytes))
+}
+
+/// The host keys of the data folder a `Sessions` folder is in
+/// (`<data>\Xshell\Sessions`): its `HostKeys` folder, a few levels down.
+fn host_keys_beside(sessions: &Path) -> Vec<String> {
+    let is = |p: &Path, name: &str| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+    };
+    let Some(data) = Some(sessions)
+        .filter(|s| is(s, "Sessions"))
+        .and_then(Path::parent)
+        .filter(|x| is(x, "Xshell"))
+        .and_then(Path::parent)
+    else {
+        return Vec::new();
+    };
+    fn find(dir: &Path, depth: usize) -> Option<std::path::PathBuf> {
+        for path in sorted_entries(dir) {
+            if !path.is_dir() {
+                continue;
+            }
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("HostKeys"))
+            {
+                return Some(path);
+            }
+            if depth < 3
+                && let Some(found) = find(&path, depth + 1)
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+    let Some(keys) = find(data, 0) else {
+        return Vec::new();
+    };
+    sorted_entries(&keys)
+        .iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            host_key(&name, &std::fs::read(p).ok()?)
+        })
+        .collect()
 }
 
 /// How many sessions an export (`.xts`) has.
@@ -525,6 +591,9 @@ UserName=netops
             bytes
         };
         let session = utf16(SSH);
+        use crate::hostkeys::tests::ED;
+        let key =
+            format!("---- BEGIN SSH2 PUBLIC KEY ----\r\n{ED}\r\n---- END SSH2 PUBLIC KEY ----\r\n");
         let xts = dir.path().join("backup.xts");
         crate::archive::write_test_archive(
             &xts,
@@ -533,7 +602,12 @@ UserName=netops
                 ("Xshell/core-sw.xsh", &session),
                 ("Xshell/Lab/Edge/edge.xsh", &session),
                 ("xsl/not-a-session.xsh", &session),
+                ("com/SECSH/HostKeys/key_192.0.2.10_22.pub", key.as_bytes()),
             ],
+        );
+        assert_eq!(
+            parse_path(&xts).unwrap().known_hosts,
+            [format!("192.0.2.10 ssh-ed25519 {ED}")]
         );
         assert_eq!(xts_count(&xts), 2);
         let r = parse_path(&xts).unwrap();
@@ -557,6 +631,27 @@ UserName=netops
         assert_eq!(r.sessions.len(), 1);
         assert_eq!(r.sessions[0].name, "router");
         assert!(parse_path(&dir.path().join("x.txt")).is_err());
+    }
+
+    #[test]
+    fn host_keys_beside_the_sessions_folder() {
+        use crate::hostkeys::tests::ED;
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("NetSarang Computer").join("8");
+        let sessions = data.join("Xshell").join("Sessions");
+        write_xsh(&sessions.join("a.xsh"), SSH);
+        let keys = data.join("Common").join("SECSH").join("HostKeys");
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::write(
+            keys.join("key_192.0.2.10_2222.pub"),
+            format!("---- BEGIN SSH2 PUBLIC KEY ----\n{ED}\n---- END SSH2 PUBLIC KEY ----\n"),
+        )
+        .unwrap();
+        std::fs::write(keys.join("notes.txt"), "x").unwrap();
+        assert_eq!(
+            parse_dir(&sessions).unwrap().known_hosts,
+            [format!("[192.0.2.10]:2222 ssh-ed25519 {ED}")]
+        );
     }
 
     #[test]
