@@ -38,8 +38,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   buttons, highlight sets, colour schemes, log, description, terminal type
   and cursor; ZOC's user buttons, auto replies (as triggers), auto
   highlights, log and colours from each entry's profile; PuTTY's log,
-  keepalive, terminal type and colours; MobaXterm's colours and terminal
-  type. Buttons that seem to type a password send only at a password
+  keepalive, terminal type and colours; MobaXterm's colours, terminal type
+  and SSH gateway (as the jump host). Buttons that seem to type a password send only at a password
   prompt and are counted.
 - Import from a folder for every other terminal: *Browse…* offers a file or
   a folder, and a folder holding a copy of the program's files (a backup,

@@ -331,9 +331,12 @@ fn from_profile(s: &mut SessionSettings, profile: &Profile, file: &str) {
     s.terminal.background = profile.background.clone();
 }
 
-/// A profile's auto highlights as a keyword set: the text, its colour and
-/// background (places in the colour table; 0 is none).
+/// A profile's auto highlights as a keyword set:
+/// `<background>|<text colour>|<options>\t<text>`, the colours places in
+/// the colour table (-1 the standard one). With no options (`0`: plain
+/// text, case not ignored) the set matches case.
 fn highlight_set(highlights: &[String], palette: &HashMap<usize, String>) -> Option<KeywordSet> {
+    let mut plain = true;
     let rules: Vec<Keyword> = highlights
         .iter()
         .filter_map(|h| {
@@ -342,20 +345,22 @@ fn highlight_set(highlights: &[String], palette: &HashMap<usize, String>) -> Opt
             if text.is_empty() {
                 return None;
             }
-            let mut parts = head.split('|').skip(1);
-            let colour = |part: Option<&str>| {
-                let i: usize = part?.trim().parse().ok()?;
-                (i != 0).then(|| palette.get(&i).cloned()).flatten()
+            let parts: Vec<&str> = head.split('|').map(str::trim).collect();
+            let colour = |i: usize| {
+                let place: usize = parts.get(i)?.parse().ok()?;
+                palette.get(&place).cloned()
             };
+            plain &= parts.get(2).is_none_or(|o| *o == "0");
             Some(Keyword {
                 text: text.to_string(),
-                color: colour(parts.next()),
-                background: colour(parts.next()),
+                color: colour(1),
+                background: colour(0),
                 ..Keyword::default()
             })
         })
         .collect();
     (!rules.is_empty()).then(|| KeywordSet {
+        match_case: plain,
         rules,
         ..KeywordSet::default()
     })
@@ -1017,7 +1022,7 @@ DeviceOpts#13=EOL\r
              UserValue#04=\"script\\x.zrx\"\r\nUserValue#05=\"exit^M\"\r\nUserValue#06=EOL\r\n\
              AutoReplyIn#00=\"--More--\"\r\nAutoReplyIn#01=\"^+>\"\r\nAutoReplyIn#02=EOL\r\n\
              AutoReplyOut#00=\" \"\r\nAutoReplyOut#01=\"x^M\"\r\nAutoReplyOut#02=EOL\r\n\
-             AutoHighlight#00=\"0|10|0\tlink up\"\r\nAutoHighlight#01=\"-1|9|4\tdown\"\r\n\
+             AutoHighlight#00=\"4|10|0\tlink up\"\r\nAutoHighlight#01=\"-1|9|0\tdown\"\r\n\
              AutoHighlight#02=EOL\r\n// SESSION PROFILE: KEYS\r\nAutoMacShort#00=\"sv\"\r\n\
              AutoMacShort#01=EOL\r\n",
         )
@@ -1062,8 +1067,10 @@ DeviceOpts#13=EOL\r
         assert_eq!(name, "Lab");
         assert_eq!(set.rules[0].text, "link up");
         assert_eq!(set.rules[0].color.as_deref(), Some("#50ff50"));
-        assert_eq!(set.rules[0].background, None);
-        assert_eq!(set.rules[1].background.as_deref(), Some("#102096"));
+        assert_eq!(set.rules[0].background.as_deref(), Some("#102096"));
+        assert_eq!(set.rules[1].color.as_deref(), Some("#ff5050"));
+        assert_eq!(set.rules[1].background, None, "-1: the standard one");
+        assert!(set.match_case, "case not ignored");
         let notes = r.notes.join("\n");
         assert!(notes.contains("1 button(s) do something other"), "{notes}");
         assert!(notes.contains("1 log file name(s) lost"), "{notes}");

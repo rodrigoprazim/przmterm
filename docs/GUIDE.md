@@ -1132,7 +1132,8 @@ and the shell stays). From the other terminals, besides the connection:
   use), the log and the text and background colours.
 - **PuTTY**: the log, the keepalive, the terminal type and the colours
   changed from PuTTY's own.
-- **MobaXterm**: the colours and the terminal type.
+- **MobaXterm**: the colours, the terminal type and the SSH gateway (as
+  the jump host).
 
 A button whose label says it types a password sends only at a password
 prompt, and the summary counts it: keep the password in the vault. Log file

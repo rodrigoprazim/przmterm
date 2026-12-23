@@ -28,6 +28,8 @@ struct Left {
     key_places: Vec<String>,
     /// Serial sessions with DSR/DTR flow control.
     dsr_dtr: Vec<String>,
+    /// SSH through a proxy.
+    proxies: Vec<String>,
 }
 
 /// Reads a `MobaXterm.ini` or `.mxtsessions` file.
@@ -104,6 +106,11 @@ fn parse(text: &str) -> Report {
             "session(s) use a key in a folder of MobaXterm's: choose it in the session editor.",
         ),
         (
+            "proxy",
+            &left.proxies,
+            "session(s) connect through a proxy, which was not imported.",
+        ),
+        (
             "DSR/DTR flow control",
             &left.dsr_dtr,
             "serial session(s) use DSR/DTR flow control, which PrzmTerm does not have.",
@@ -148,6 +155,20 @@ fn convert(
                 // X11 (on by default in MobaXterm) is not taken over: here
                 // it is trusted forwarding, to turn on where it is wanted.
                 s.login_command = field(6).map(str::to_string);
+                // The SSH gateway: its host, port and user at 7, 8 and 9.
+                if let Some(host) = field(7) {
+                    let user = field(9).map(|u| format!("{u}@")).unwrap_or_default();
+                    let port = field(8)
+                        .and_then(|p| p.parse::<u16>().ok())
+                        .filter(|&p| p != 22)
+                        .map(|p| format!(":{p}"))
+                        .unwrap_or_default();
+                    s.jump_host = Some(format!("{user}{host}{port}"));
+                }
+                // A proxy: its type at 18 (0 none), its host at 19.
+                if field(18).is_some_and(|t| t != "0") && field(19).is_some() {
+                    left.proxies.push(name.to_string());
+                }
                 if let Some(key) = field(13) {
                     if key.to_ascii_lowercase().ends_with(".ppk") {
                         left.ppk.push(name.to_string());
@@ -299,7 +320,7 @@ mod tests {
             "[Bookmarks]",
             "SubRep=Lab",
             "ImgNum=41",
-            "core sw=#109#0%192.0.2.10%2222%netops%%-1%-1%sudo -i%%%%0%0%0%_ProfileDir_\\.ssh\\id_lab%%-1%0%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0#Consolas%12%0%0%-1%15%236,236,236%30,30,30%0,255,0%4%-1%-1%_MyDocuments_\\MobaXterm Logs%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1%0%#0# #-1",
+            "core sw=#109#0%192.0.2.10%2222%netops%%-1%-1%sudo -i%192.0.2.1%2200%jump%-1%0%0%_ProfileDir_\\.ssh\\id_lab%%-1%0%0%5%192.0.2.2%1080%%0%0%1%%0%%%%0%-1%-1%0#Consolas%12%0%0%-1%15%236,236,236%30,30,30%0,255,0%4%-1%-1%_MyDocuments_\\MobaXterm Logs%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1%0%#0# #-1",
             "router=#98#1%192.0.2.20%23%admin%%2%%%%%0%0%%1080%%%0%-1%0#Consolas%12%0%0%-1%15#0# #-1",
             "",
             "[Bookmarks_1]",
@@ -343,6 +364,12 @@ mod tests {
         assert_eq!(sw.port, Some(2222));
         assert_eq!(sw.username.as_deref(), Some("netops"));
         assert_eq!(sw.login_command.as_deref(), Some("sudo -i"));
+        assert_eq!(sw.jump_host.as_deref(), Some("jump@192.0.2.1:2200"));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 session(s) connect through a proxy"))
+        );
         assert_eq!(sw.x11_forwarding, None, "not taken over");
         let key = sw.identity_file.as_deref().unwrap();
         assert!(
