@@ -158,7 +158,7 @@ the session defaults. A session's or folder's settings (right-click ›
 | Serial port | Baud rate and the line (folders and defaults; a serial session has them on *Connection*) |
 | Terminal | Terminal type, Backspace, scrollback, font, colours, cursor |
 | Keywords | The keyword set, and the sets themselves |
-| Automation | Logon script, triggers |
+| Automation | Command after login, logon script, triggers |
 | Logging | Log to file, folder, file name |
 | AI access | What an assistant may do, blocked commands |
 
@@ -249,6 +249,16 @@ seconds without typing: one character, sent as it is with no Enter after it
 waits until an SSH login is over, and applies to quick connects when set in
 the global settings; a change reaches open sessions at once. SecureCRT's
 "Send string" setting is imported.
+
+### A command after the login
+
+**Command after login** (*Automation* page, `login_command`) is typed, with
+Enter, once an SSH login is over and the prompt is up (the output has been
+still for a moment), each time the session connects, reconnects included:
+`sudo -i`, `tmux attach`, `cd /var/log`… The shell stays open afterwards.
+It is saved as plain text, so it is no place for a password. For more than
+one command, or to answer questions, use a logon script (see
+[Scripts](#scripts)).
 
 ### Host keys
 
@@ -1090,8 +1100,10 @@ come in switched off), the serial line, terminal type, scrollback (up to
 100,000 lines), keepalive, anti-idle, auto-reconnect, the font and its size
 when one was chosen, the colours of its colour scheme, the cursor's shape,
 blinking and colour, what Backspace sends, the log (its file name pattern,
-the time on each line) and the description. Local shell and RDP sessions are left
-out until PrzmTerm has them.
+the time on each line) and the description; from PuTTY and Xshell, the
+remote command too, as the *Command after login* (there it runs in place
+of the shell and the session ends with it; here it is typed and the shell
+stays). Local shell and RDP sessions are left out until PrzmTerm has them.
 
 - **Saved credentials**: a session that logs in with one gets its user
   name; the password is asked at the first login.

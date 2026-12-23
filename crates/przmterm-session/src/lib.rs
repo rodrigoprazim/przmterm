@@ -416,6 +416,11 @@ pub struct SessionSettings {
     /// `<config>/scripts`, or a full path. `""` turns an inherited one off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logon_script: Option<String>,
+    /// SSH: a command typed at the first prompt after the login, followed
+    /// by Enter, each time the session connects (`sudo -i`, `tmux attach`…).
+    /// The shell stays open. `""` turns an inherited one off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_command: Option<String>,
     /// Anti-idle: one character ([`ANTI_IDLE_MAX`]) sent as it is (no
     /// Enter after it) when nothing has been typed for
     /// `anti_idle_interval` seconds, so the far end does not close an idle
@@ -464,7 +469,7 @@ pub struct SessionSettings {
 }
 
 /// Keys of the individual settings, used to compare and copy them.
-pub const FIELDS: [&str; 44] = [
+pub const FIELDS: [&str; 45] = [
     "protocol",
     "host",
     "port",
@@ -480,6 +485,7 @@ pub const FIELDS: [&str; 44] = [
     "x11_forwarding",
     "keywords",
     "logon_script",
+    "login_command",
     "anti_idle",
     "anti_idle_interval",
     "scp_shell",
@@ -530,6 +536,7 @@ impl SessionSettings {
             "x11_forwarding" => self.x11_forwarding = from.x11_forwarding,
             "keywords" => self.keywords = from.keywords.clone(),
             "logon_script" => self.logon_script = from.logon_script.clone(),
+            "login_command" => self.login_command = from.login_command.clone(),
             "anti_idle" => self.anti_idle = from.anti_idle.clone(),
             "anti_idle_interval" => self.anti_idle_interval = from.anti_idle_interval,
             "scp_shell" => self.scp_shell = from.scp_shell.clone(),
@@ -586,6 +593,7 @@ impl SessionSettings {
             "x11_forwarding" => self.x11_forwarding.map(yes_no),
             "keywords" => self.keywords.clone(),
             "logon_script" => self.logon_script.clone(),
+            "login_command" => self.login_command.clone(),
             "anti_idle" => self.anti_idle.clone(),
             "anti_idle_interval" => self.anti_idle_interval.map(|v| v.to_string()),
             "scp_shell" => self.scp_shell.clone(),
@@ -701,6 +709,7 @@ impl SessionSettings {
             x11_forwarding: pick(&self.x11_forwarding, &over.x11_forwarding),
             keywords: pick(&self.keywords, &over.keywords),
             logon_script: pick(&self.logon_script, &over.logon_script),
+            login_command: pick(&self.login_command, &over.login_command),
             anti_idle: pick(&self.anti_idle, &over.anti_idle),
             anti_idle_interval: pick(&self.anti_idle_interval, &over.anti_idle_interval),
             scp_shell: pick(&self.scp_shell, &over.scp_shell),
@@ -833,6 +842,8 @@ pub struct Session {
     pub keywords: Option<String>,
     /// See [`SessionSettings::logon_script`]; resolve with [`script_path`].
     pub logon_script: Option<String>,
+    /// See [`SessionSettings::login_command`]; SSH sessions only.
+    pub login_command: Option<String>,
     /// Text to send and the time without typing before it is sent (see
     /// [`SessionSettings::anti_idle`]); `None` when off.
     pub anti_idle: Option<(String, std::time::Duration)>,
@@ -956,6 +967,12 @@ impl Session {
                 .logon_script
                 .clone()
                 .filter(|k| !k.trim().is_empty()),
+            login_command: settings
+                .login_command
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty() && protocol == Protocol::Ssh)
+                .map(str::to_string),
             anti_idle: settings.anti_idle(),
             scp_shell: settings
                 .scp_shell
@@ -2957,6 +2974,26 @@ mod tests {
             None
         );
         assert_eq!(resolve("host = 'r1'\nanti_idle = ''"), None);
+    }
+
+    #[test]
+    fn the_command_after_login_is_for_ssh() {
+        let resolve = |toml: &str| {
+            let s = SessionSettings::from_toml(toml).unwrap();
+            Session::resolve("r1", Vec::new(), "r1.toml", &s)
+                .unwrap()
+                .login_command
+        };
+        assert_eq!(
+            resolve("host = 'r1'\nlogin_command = '  sudo -i '"),
+            Some("sudo -i".into())
+        );
+        assert_eq!(resolve("host = 'r1'\nlogin_command = ''"), None);
+        assert_eq!(
+            resolve("host = 'r1'\nprotocol = 'telnet'\nlogin_command = 'sudo -i'"),
+            None,
+            "Telnet's first prompt is the login's"
+        );
     }
 
     #[test]

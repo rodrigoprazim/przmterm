@@ -4633,7 +4633,7 @@ impl PrzmApp {
             .tabs
             .iter_mut()
             .flat_map(|t| &mut t.panes)
-            .flat_map(|p| [p.anti_idle(now), p.run_queue(now)])
+            .flat_map(|p| [p.anti_idle(now), p.login_command(now), p.run_queue(now)])
             .flatten()
             .min();
         if let Some(at) = next {
