@@ -1,5 +1,5 @@
-//! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT
-//! and Xshell keep them, and how many there are, for PrzmTerm to offer to
+//! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
+//! Xshell, MobaXterm and ZOC keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -13,6 +13,8 @@ pub enum Program {
     PuTTY,
     SecureCrt,
     Xshell,
+    MobaXterm,
+    Zoc,
 }
 
 impl Program {
@@ -21,6 +23,8 @@ impl Program {
             Program::PuTTY => "PuTTY",
             Program::SecureCrt => "SecureCRT",
             Program::Xshell => "Xshell",
+            Program::MobaXterm => "MobaXterm",
+            Program::Zoc => "ZOC",
         }
     }
 }
@@ -30,7 +34,8 @@ impl Program {
 pub enum Location {
     /// PuTTY's key in this user's registry (Windows).
     Registry,
-    /// A folder (or, for PuTTY, a `.reg` file).
+    /// A folder, or a file: PuTTY's `.reg`, MobaXterm's `MobaXterm.ini`,
+    /// ZOC's `HostDirectory.zhd`.
     Path(PathBuf),
 }
 
@@ -38,7 +43,8 @@ pub enum Location {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub program: Program,
-    /// The program's version, when there is more than one place (Xshell 7, 8).
+    /// The program's version, when there is more than one place (Xshell 7,
+    /// 8; ZOC 7, 8).
     pub version: Option<String>,
     pub location: Location,
     pub sessions: usize,
@@ -74,6 +80,8 @@ impl Found {
             (Location::Path(p), Program::PuTTY) => crate::putty::parse_file(p),
             (Location::Path(p), Program::SecureCrt) => crate::securecrt::parse_config_dir(p),
             (Location::Path(p), Program::Xshell) => crate::xshell::parse_dir(p),
+            (Location::Path(p), Program::MobaXterm) => crate::mobaxterm::parse_file(p),
+            (Location::Path(p), Program::Zoc) => crate::zoc::parse_file(p),
         }
     }
 }
@@ -182,6 +190,84 @@ fn xshell_dirs() -> Vec<(String, PathBuf)> {
     Vec::new()
 }
 
+/// MobaXterm's `MobaXterm.ini`: in `%APPDATA%\MobaXterm`, or in
+/// `Documents\MobaXterm` (older installs). The portable edition keeps its
+/// own next to the program, which is picked by hand.
+fn mobaxterm_files() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    if cfg!(windows) {
+        for dir in [dirs::config_dir(), dirs::document_dir()]
+            .into_iter()
+            .flatten()
+        {
+            files.push(dir.join("MobaXterm").join("MobaXterm.ini"));
+        }
+    }
+    files
+}
+
+/// The version in a ZOC folder's or registry key's name: `8` of
+/// `ZOC8 Files` or `ZOC8`.
+fn zoc_version(name: &str, suffix: &str) -> Option<String> {
+    let version = name.strip_prefix("ZOC")?.strip_suffix(suffix)?;
+    (!version.is_empty() && version.chars().all(|c| c.is_ascii_digit()))
+        .then(|| version.to_string())
+}
+
+/// ZOC's data folders, by version: the ones its options name (the
+/// registry, on Windows), then `ZOC<version> Files` in Documents (and, on
+/// macOS, in Application Support). Backups ZOC leaves beside them
+/// (`ZOC8 Files_PreImport_…`) are not data folders.
+fn zoc_dirs() -> Vec<(String, PathBuf)> {
+    let mut dirs: Vec<(String, PathBuf)> = Vec::new();
+    #[cfg(windows)]
+    {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+        if let Ok(emtec) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\EmTec") {
+            for name in emtec.enum_keys().filter_map(Result::ok) {
+                let Some(version) = zoc_version(&name, "") else {
+                    continue;
+                };
+                if let Ok(key) = emtec.open_subkey(&name)
+                    && let Ok(path) = key
+                        .get_value::<String, _>("UserConfigFolder")
+                        .or_else(|_| key.get_value::<String, _>("%ZOCFILES%"))
+                {
+                    dirs.push((version, PathBuf::from(path)));
+                }
+            }
+        }
+    }
+    let mut places = vec![dirs::document_dir()];
+    if cfg!(target_os = "macos") {
+        places.push(dirs::data_dir());
+    }
+    for place in places.into_iter().flatten() {
+        for path in sorted_entries(&place) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            if let Some(version) = name.and_then(|n| zoc_version(&n, " Files"))
+                && !dirs.iter().any(|(v, _)| *v == version)
+            {
+                dirs.push((version, path));
+            }
+        }
+    }
+    dirs
+}
+
+/// The newest first; no version shown when there is one.
+fn by_version(mut found: Vec<Found>) -> Vec<Found> {
+    found.sort_by(|a, b| {
+        let v = |f: &Found| f.version.as_deref().and_then(|v| v.parse::<u32>().ok());
+        v(b).cmp(&v(a))
+    });
+    if found.len() == 1 {
+        found[0].version = None;
+    }
+    found
+}
+
 /// The other terminals' sessions on this computer.
 pub fn detect() -> Vec<Found> {
     let mut found = Vec::new();
@@ -227,7 +313,7 @@ pub fn detect() -> Vec<Found> {
         }
     }
 
-    let mut xshell: Vec<Found> = xshell_dirs()
+    let xshell: Vec<Found> = xshell_dirs()
         .into_iter()
         .filter_map(|(version, data)| {
             let dir = data.join("Xshell").join("Sessions");
@@ -240,15 +326,38 @@ pub fn detect() -> Vec<Found> {
             })
         })
         .collect();
-    // The newest first.
-    xshell.sort_by(|a, b| {
-        let v = |f: &Found| f.version.as_deref().and_then(|v| v.parse::<u32>().ok());
-        v(b).cmp(&v(a))
-    });
-    if xshell.len() == 1 {
-        xshell[0].version = None;
+    found.extend(by_version(xshell));
+
+    if let Some((file, n)) = mobaxterm_files()
+        .into_iter()
+        .map(|f| {
+            let n = crate::mobaxterm::count(&f);
+            (f, n)
+        })
+        .find(|(_, n)| *n > 0)
+    {
+        found.push(Found {
+            program: Program::MobaXterm,
+            version: None,
+            location: Location::Path(file),
+            sessions: n,
+        });
     }
-    found.extend(xshell);
+
+    let zoc: Vec<Found> = zoc_dirs()
+        .into_iter()
+        .filter_map(|(version, data)| {
+            let file = data.join("Options").join("HostDirectory.zhd");
+            let n = crate::zoc::count(&file);
+            (n > 0).then_some(Found {
+                program: Program::Zoc,
+                version: Some(version),
+                location: Location::Path(file),
+                sessions: n,
+            })
+        })
+        .collect();
+    found.extend(by_version(zoc));
     found
 }
 
@@ -290,6 +399,10 @@ mod tests {
             sessions: 2,
         };
         assert_eq!(found.title(), "Xshell 8");
+        assert_eq!(zoc_version("ZOC8 Files", " Files").as_deref(), Some("8"));
+        assert_eq!(zoc_version("ZOC8 Files_PreImport_2024", " Files"), None);
+        assert_eq!(zoc_version("ZOC7", "").as_deref(), Some("7"));
+        assert_eq!(zoc_version("ZOCX", ""), None);
         assert!(
             found.read().is_ok(),
             "empty files are sessions with defaults"

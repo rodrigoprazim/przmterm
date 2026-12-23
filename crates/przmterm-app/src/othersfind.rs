@@ -187,18 +187,20 @@ mod tests {
                 (Program::SecureCrt, None, 5),
                 (Program::Xshell, Some("8"), 143),
                 (Program::Xshell, Some("7"), 169),
+                (Program::MobaXterm, None, 60),
+                (Program::Zoc, None, 346),
             ]
             .into_iter()
             .map(|(program, version, sessions)| Found {
                 program,
                 version: version.map(str::to_string),
                 location: Location::Path(
-                    r"F:\Documents\NetSarang Computer\8\Xshell\Sessions".into(),
+                    r"C:\Users\someone\Documents\NetSarang Computer\8\Xshell\Sessions".into(),
                 ),
                 sessions,
             })
             .collect(),
-            imported: vec![false; 4],
+            imported: vec![false; 6],
             error: None,
             automatic: false,
         };
@@ -224,8 +226,9 @@ mod tests {
     fn the_window_fits_its_rows() {
         for width in [1200.0, 420.0] {
             let size = size(width);
-            assert!(size.y < 400.0, "{width}: as tall as {size:?}");
+            assert!(size.y < 480.0, "{width}: as tall as {size:?}");
             assert!(size.x > 300.0, "{width}: as narrow as {size:?}");
+            assert!(size.x < 700.0, "{width}: as wide as {size:?}");
         }
     }
 }

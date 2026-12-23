@@ -1068,17 +1068,23 @@ the XML file of *File › Export Settings* in that program, or its `Config`
 folder as it is on disk; *PuTTY* takes its sessions exported from the
 registry (`reg export HKCU\Software\SimonTatham\PuTTY\Sessions
 putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its
-`Sessions` folder. **Back** in the next step returns to the window as it
-was left.
+`Sessions` folder; *MobaXterm* takes its `MobaXterm.ini` (in
+`%APPDATA%\MobaXterm`, or next to the portable edition) or sessions
+exported from it (`.mxtsessions`); *ZOC* takes its host directory,
+`HostDirectory.zhd` (in the `Options` folder of its data folder), whose tabs
+and folders become folders. **Back** in the next step returns to the window
+as it was left.
 
 **Find on This Computer…** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
-(the `Config` folder its options name, or the usual one) and Xshell (each
-version's data folder, wherever Documents is) and lists how many each has,
+(the `Config` folder its options name, or the usual one), Xshell (each
+version's data folder, wherever Documents is), MobaXterm (its
+`MobaXterm.ini`) and ZOC (each version's data folder, the one its options
+name or the one in Documents) and lists how many each has,
 with **Import…** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come
-along (PuTTY keeps none; SecureCRT and Xshell keep theirs encrypted).
+along (PuTTY keeps none; the others keep theirs encrypted).
 
 A wizard then lists what the export holds, each with a box: sessions by
 folder, keyword sets, button groups, and under *Other* the host keys and
@@ -1100,10 +1106,12 @@ come in switched off), the serial line, terminal type, scrollback (up to
 100,000 lines), keepalive, anti-idle, auto-reconnect, the font and its size
 when one was chosen, the colours of its colour scheme, the cursor's shape,
 blinking and colour, what Backspace sends, the log (its file name pattern,
-the time on each line) and the description; from PuTTY and Xshell, the
-remote command too, as the *Command after login* (there it runs in place
-of the shell and the session ends with it; here it is typed and the shell
-stays). Local shell and RDP sessions are left out until PrzmTerm has them.
+the time on each line) and the description; from PuTTY, Xshell and
+MobaXterm, the remote command too, as the *Command after login* (there it
+runs in place of the shell and the session ends with it; here it is typed
+and the shell stays). X11 forwarding is not taken from MobaXterm, which
+turns it on for every session: here it is trusted forwarding, to turn on
+where it is wanted. ZOC's login scripts and recorded logins stay behind. Local shell and RDP sessions are left out until PrzmTerm has them.
 
 - **Saved credentials**: a session that logs in with one gets its user
   name; the password is asked at the first login.

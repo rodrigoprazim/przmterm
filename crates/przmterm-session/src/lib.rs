@@ -22,6 +22,7 @@ pub mod buttons;
 pub mod commands;
 pub mod keymap;
 pub mod location;
+pub mod mobaxterm;
 pub mod others;
 pub mod preferences;
 pub mod putty;
@@ -29,6 +30,7 @@ pub mod scripts;
 pub mod securecrt;
 pub mod vault;
 pub mod xshell;
+pub mod zoc;
 
 use std::fs;
 use std::path::{Path, PathBuf};

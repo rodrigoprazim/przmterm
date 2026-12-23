@@ -6735,6 +6735,8 @@ impl PrzmApp {
             importstart::Source::SecureCrt => Some(przmterm_session::securecrt::parse_file(path)),
             importstart::Source::PuTTY => Some(przmterm_session::putty::parse_file(path)),
             importstart::Source::Xshell => Some(przmterm_session::xshell::parse_dir(path)),
+            importstart::Source::MobaXterm => Some(przmterm_session::mobaxterm::parse_file(path)),
+            importstart::Source::Zoc => Some(przmterm_session::zoc::parse_file(path)),
         };
         let error = match parsed {
             None => match przmterm_session::bundle::read_bundle(path) {

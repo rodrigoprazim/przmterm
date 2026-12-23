@@ -20,14 +20,21 @@ pub enum Source {
     PuTTY,
     /// Xshell's `Sessions` folder.
     Xshell,
+    /// MobaXterm's `MobaXterm.ini`, or sessions exported from it
+    /// (`.mxtsessions`).
+    MobaXterm,
+    /// ZOC's host directory, `HostDirectory.zhd`.
+    Zoc,
 }
 
 impl Source {
-    pub const ALL: [Source; 4] = [
+    pub const ALL: [Source; 6] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
         Source::Xshell,
+        Source::MobaXterm,
+        Source::Zoc,
     ];
 
     pub fn label(self) -> &'static str {
@@ -36,6 +43,8 @@ impl Source {
             Source::SecureCrt => "SecureCRT",
             Source::PuTTY => "PuTTY",
             Source::Xshell => "Xshell",
+            Source::MobaXterm => "MobaXterm",
+            Source::Zoc => "ZOC",
         }
     }
 
@@ -69,6 +78,15 @@ impl Source {
                 "Xshell's Sessions folder (in NetSarang Computer\\<version>\\Xshell, under \
                  Documents or the folder set in its options). Passwords stay behind."
             }
+            Source::MobaXterm => {
+                "MobaXterm.ini (in %APPDATA%\\MobaXterm, or next to the portable edition), or \
+                 sessions exported from it, an .mxtsessions file. Passwords stay behind."
+            }
+            Source::Zoc => {
+                "ZOC's host directory, HostDirectory.zhd (in the Options folder of ZOC's data \
+                 folder, e.g. Documents\\ZOC8 Files). Its tabs and folders become folders; \
+                 passwords stay behind."
+            }
         }
     }
 
@@ -78,6 +96,8 @@ impl Source {
             Source::SecureCrt => &["xml"],
             Source::PuTTY => &["reg"],
             Source::Xshell => &[],
+            Source::MobaXterm => &["ini", "mxtsessions"],
+            Source::Zoc => &["zhd"],
         }
     }
 
@@ -88,6 +108,8 @@ impl Source {
             Source::SecureCrt => "Exported settings (.xml)",
             Source::PuTTY => "PuTTY sessions (.reg)",
             Source::Xshell => "Xshell's Sessions folder",
+            Source::MobaXterm => "MobaXterm sessions (.ini, .mxtsessions)",
+            Source::Zoc => "ZOC host directory (.zhd)",
         }
     }
 }
@@ -123,7 +145,10 @@ impl ImportStart {
     fn fits(&self) -> bool {
         let path = std::path::Path::new(self.path.trim());
         if path.is_dir() {
-            return self.source != Source::PrzmTerm;
+            return matches!(
+                self.source,
+                Source::SecureCrt | Source::PuTTY | Source::Xshell
+            );
         }
         path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             self.source
@@ -191,6 +216,8 @@ impl ImportStart {
                                 Source::SecureCrt => "export.xml",
                                 Source::PuTTY => "putty.reg",
                                 Source::Xshell => "Sessions",
+                                Source::MobaXterm => "MobaXterm.ini",
+                                Source::Zoc => "HostDirectory.zhd",
                             },
                             field_width,
                             None,
@@ -216,7 +243,31 @@ impl ImportStart {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 ui.add_space(4.0);
-                ui.weak(self.source.about());
+                // As tall as the longest, so choosing another source does
+                // not change the window's size.
+                let wrap = ui.available_width();
+                let tallest = Source::ALL
+                    .iter()
+                    .map(|s| {
+                        egui::WidgetText::from(egui::RichText::new(s.about()).weak())
+                            .into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Wrap),
+                                wrap,
+                                egui::TextStyle::Body,
+                            )
+                            .size()
+                            .y
+                    })
+                    .fold(0.0, f32::max);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(wrap, tallest),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_height(tallest);
+                        ui.weak(self.source.about());
+                    },
+                );
                 ui.add_space(10.0);
                 let ready = !self.path.trim().is_empty();
                 ui.horizontal(|ui| {
@@ -249,5 +300,45 @@ impl ImportStart {
             result = StartResult::Cancel;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_source_gives_the_window_the_same_size() {
+        let ctx = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut start = ImportStart::new(Source::PrzmTerm);
+        let mut sizes = Vec::new();
+        for source in Source::ALL {
+            start.source = source;
+            for _ in 0..3 {
+                let mut out = ctx.run_ui(input(), |ui| {
+                    start.show(ui.ctx());
+                });
+                out.textures_delta.clear();
+            }
+            let size = ctx
+                .memory(|m| m.area_rect(egui::Id::unique("import-start")))
+                .expect("the window was shown")
+                .size();
+            sizes.push((source, size));
+        }
+        let first = sizes[0].1;
+        for (source, size) in &sizes {
+            assert!(
+                (size.x - first.x).abs() < 1.0 && (size.y - first.y).abs() < 1.0,
+                "{source:?}: {size:?}, not {first:?}"
+            );
+        }
     }
 }
