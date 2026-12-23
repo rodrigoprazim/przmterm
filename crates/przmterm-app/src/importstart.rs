@@ -238,12 +238,13 @@ impl ImportStart {
                                 .map(|p| p.display().to_string())
                         };
                         let field = if source == Source::PrzmTerm {
-                            crate::widgets::path_field(
+                            crate::widgets::path_field_labelled(
                                 ui,
                                 &mut self.path,
                                 hint,
                                 field_width,
                                 None,
+                                "Browse",
                                 file,
                             )
                         } else {
@@ -371,5 +372,21 @@ mod tests {
                 "{source:?}: {size:?}, not {first:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use super::*;
+
+    #[test]
+    #[ignore = "writes a picture to look at"]
+    fn snapshot_start() {
+        let mut start = ImportStart::new(Source::Zoc);
+        start.path = r"C:\Users\someone\OneDrive\Backup".into();
+        let path = crate::snapshot::snapshot("start", egui::vec2(800.0, 520.0), |ctx| {
+            start.show(ctx);
+        });
+        eprintln!("{}", path.display());
     }
 }

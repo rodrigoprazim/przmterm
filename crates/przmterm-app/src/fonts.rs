@@ -333,7 +333,7 @@ fn drop_bitmap_strikes(font: &mut [u8]) -> bool {
 /// font for symbols the proportional one lacks (arrows such as ⇶ and ⇅,
 /// boxes such as ◫ and ▤), so they show the same on every system instead
 /// of as empty squares.
-fn base_definitions() -> egui::FontDefinitions {
+pub(crate) fn base_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     // A copy of Hack for those symbols, raised and enlarged a little so they
     // sit on the line of the Ubuntu text around them (Hack's symbols are

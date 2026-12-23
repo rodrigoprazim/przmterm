@@ -17,6 +17,7 @@ mod grid;
 mod highlights;
 mod icons;
 mod importstart;
+mod importui;
 mod importwizard;
 mod input;
 mod keymap;
@@ -36,6 +37,8 @@ mod scriptlist;
 mod settings;
 mod sftp;
 mod shell;
+#[cfg(test)]
+mod snapshot;
 mod theme;
 mod titlebar;
 mod transfer;

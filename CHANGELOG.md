@@ -47,9 +47,14 @@ All notable changes to PrzmTerm are recorded here. The format follows
   for its sessions and exports; what is found is listed, the newest first,
   so the program need not be installed.
 - *Import* › *Find on This Computer…* lists the sessions of PuTTY,
-  SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import…* beside
+  SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import* beside
   each; the first time PrzmTerm starts it looks by itself and offers what
   it finds. The window stays in the middle (it cannot be dragged).
+- The windows of an import from another terminal look new: each program
+  found on a card with its badge and how many sessions it has; the wizard
+  with a header saying what was found, a list box of a fixed height with
+  folders that open and close, icons for each kind of session and counts
+  in small labels.
 
 ### Changed
 

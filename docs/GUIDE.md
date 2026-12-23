@@ -1082,7 +1082,7 @@ The program does not need to be installed: a folder holding a copy of its
 files (a backup, OneDrive, a disk from the old computer) can be chosen as
 it is. PrzmTerm looks through it and the folders in it (five levels down)
 for that program's sessions and exports and lists what it finds, the newest
-first, with **Import…** beside each (straight to the wizard when there is
+first, with **Import** beside each (straight to the wizard when there is
 just one; **Back** returns to the Import window). Looking reads names, and
 only the few files that tell whose they are.
 
@@ -1092,7 +1092,7 @@ only the few files that tell whose they are.
 version's data folder, wherever Documents is), MobaXterm (its
 `MobaXterm.ini`) and ZOC (each version's data folder, the one its options
 name or the one in Documents) and lists how many each has,
-with **Import…** beside each. The first time PrzmTerm starts it looks by
+with **Import** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come
 along (PuTTY keeps none; the others keep theirs encrypted).
