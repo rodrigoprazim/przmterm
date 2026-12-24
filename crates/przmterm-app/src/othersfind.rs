@@ -272,7 +272,7 @@ impl OthersWindow {
                                         1 => "1 session".to_string(),
                                         n => format!("{n} sessions"),
                                     },
-                                    crate::importui::program_color(found.program.name()),
+                                    crate::importui::program_text_color(ui, found.program.name()),
                                 );
                             });
                             ui.add(
@@ -431,6 +431,15 @@ mod snapshots {
         let path = crate::snapshot::snapshot("others", egui::vec2(900.0, 620.0), |ctx| {
             window.show(ctx);
         });
+        eprintln!("{}", path.display());
+        let path = crate::snapshot::snapshot_in(
+            "others-light",
+            egui::vec2(900.0, 620.0),
+            przmterm_session::preferences::Look::Light,
+            |ctx| {
+                window.show(ctx);
+            },
+        );
         eprintln!("{}", path.display());
         let mut empty = OthersWindow {
             search: None,

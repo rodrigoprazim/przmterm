@@ -13,18 +13,31 @@ use eframe::egui;
 pub fn snapshot(
     name: &str,
     size: egui::Vec2,
+    show: impl FnMut(&egui::Context),
+) -> std::path::PathBuf {
+    snapshot_in(name, size, przmterm_session::preferences::Look::Dark, show)
+}
+
+/// As [`snapshot`], in the look given.
+pub fn snapshot_in(
+    name: &str,
+    size: egui::Vec2,
+    look: przmterm_session::preferences::Look,
     mut show: impl FnMut(&egui::Context),
 ) -> std::path::PathBuf {
     let ctx = egui::Context::default();
     ctx.set_fonts(crate::fonts::base_definitions());
-    crate::theme::apply(&ctx, przmterm_session::preferences::Look::Dark);
+    crate::theme::apply(&ctx, look);
     let ppp = 2.0;
     ctx.set_pixels_per_point(ppp);
     let mut textures: HashMap<egui::TextureId, (usize, Vec<egui::Color32>)> = HashMap::new();
     let mut last = None;
-    for _ in 0..4 {
+    // A second between frames, so windows have faded in by the last.
+    for i in 0..4 {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            time: Some(f64::from(i)),
+            predicted_dt: 1.0,
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| show(ui.ctx()));

@@ -54,7 +54,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   found on a card with its badge and how many sessions it has; the wizard
   with a header saying what was found, a list box of a fixed height with
   folders that open and close, icons for each kind of session and counts
-  in small labels.
+  in small labels. Each program's badge is filled with the colour its own icon is
+  mostly drawn in.
 
 ### Changed
 

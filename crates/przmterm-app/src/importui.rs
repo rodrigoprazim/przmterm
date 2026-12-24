@@ -54,29 +54,63 @@ pub fn monogram(program: &str) -> String {
     }
 }
 
-/// A program's colour, the same each time.
+/// A program's colour: the colour its own icon is mostly drawn in, so
+/// its badge is told apart at a glance. Others get one of the group
+/// colours, the same each time.
 pub fn program_color(program: &str) -> Color32 {
-    let i = match program {
-        "PuTTY" => 4,
-        "SecureCRT" => 0,
-        "Xshell" => 1,
-        "MobaXterm" => 2,
-        "ZOC" => 3,
-        other => other.bytes().map(usize::from).sum::<usize>(),
-    };
-    crate::theme::GROUP_COLORS[i % crate::theme::GROUP_COLORS.len()]
+    match program {
+        "PuTTY" => Color32::from_rgb(0x10, 0x22, 0xE0),
+        "SecureCRT" => Color32::from_rgb(0x78, 0xA8, 0xF0),
+        "Xshell" => Color32::from_rgb(0xE0, 0x3C, 0x24),
+        "MobaXterm" => Color32::from_rgb(0xB4, 0xE6, 0x00),
+        "ZOC" => Color32::from_rgb(0x0C, 0x26, 0x44),
+        other => {
+            let i = other.bytes().map(usize::from).sum::<usize>();
+            crate::theme::GROUP_COLORS[i % crate::theme::GROUP_COLORS.len()]
+        }
+    }
 }
 
-/// A program's badge: its mark on a rounded square of its colour.
+/// How light a colour looks, 0 (black) to 1 (white).
+fn lightness(c: Color32) -> f32 {
+    (0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b())) / 255.0
+}
+
+/// A program's colour made readable as text on the window: lighter on
+/// a dark window when it is deep (PuTTY's blue, ZOC's navy), darker on
+/// a light one when it is pale (MobaXterm's green).
+pub fn program_text_color(ui: &egui::Ui, program: &str) -> Color32 {
+    let c = program_color(program);
+    if ui.visuals().dark_mode {
+        let l = lightness(c);
+        if l < 0.45 {
+            return mix(c, Color32::WHITE, (0.45 - l) / (1.0 - l) + 0.15);
+        }
+    } else {
+        let l = lightness(c);
+        if l > 0.5 {
+            return mix(c, Color32::BLACK, (l - 0.5) / l + 0.1);
+        }
+    }
+    c
+}
+
+/// A program's badge: its mark on a rounded square filled with its
+/// colour, the mark white or dark, whichever reads.
 pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
     let color = program_color(program);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let painter = ui.painter();
+    let edge = if ui.visuals().dark_mode {
+        Color32::from_white_alpha(28)
+    } else {
+        Color32::from_black_alpha(28)
+    };
     painter.rect(
         rect,
         CornerRadius::same((size / 4.0) as u8),
-        color.gamma_multiply(0.18),
-        Stroke::new(1.0, color.gamma_multiply(0.45)),
+        color,
+        Stroke::new(1.0, edge),
         egui::StrokeKind::Inside,
     );
     let mark = monogram(program);
@@ -88,13 +122,12 @@ pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
         },
         crate::theme::semibold(),
     );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        mark,
-        font,
-        color,
-    );
+    let ink = if lightness(color) > 0.6 {
+        Color32::from_rgb(0x1A, 0x1C, 0x20)
+    } else {
+        Color32::WHITE
+    };
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, mark, font, ink);
     response
 }
 
