@@ -27,7 +27,9 @@ How to use PrzmTerm, task by task. Two references go with it: the
 
 The first time PrzmTerm starts with no settings (a new install, a new
 portable copy), the **Setup Assistant** opens: seven short steps, each
-optional, whose choices are all in *Settings* too. The theme; where the
+optional, whose choices are all in *Settings* too. The theme, and the
+terminal's colours and cursor (shape, colour, blinking) with a preview of
+them, kept in the session defaults; where the
 settings live (a synced folder can be chosen before any session comes
 in); copy on select and the mouse button that pastes; whether every
 session is logged, in which folder and with the time on each line (kept

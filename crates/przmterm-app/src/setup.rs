@@ -3,12 +3,14 @@
 //! copy), and from *Help › Setup Assistant* at any time. Each step is
 //! optional and what it sets is in Settings too: the look, where the
 //! settings live, copying and pasting with the mouse, session logs, the
-//! sessions of other terminals and the password vault.
+//! sessions of other terminals and the password vault. The terminal's
+//! colours and cursor, on the first step, are the session defaults.
 //!
 //! What a step sets is applied when it is left with *Next* (the look at
 //! once, to be seen); *Skip setup* leaves the rest as it is.
 
 use eframe::egui;
+use przmterm_session::CursorShape;
 use przmterm_session::preferences::{Look, PasteButton, Preferences};
 
 use crate::icons::Icon;
@@ -52,8 +54,8 @@ impl Step {
     fn about(self) -> &'static str {
         match self {
             Step::Look => {
-                "A few choices to make it yours, a minute at most. Each one can be \
-                 changed later in Settings, and any step can be skipped."
+                "A few choices to make it yours. Each one can be changed later in \
+                 Settings, and any step can be skipped."
             }
             Step::Folder => {
                 "Sessions, defaults, buttons, scripts and the password vault are kept \
@@ -91,6 +93,8 @@ pub enum SetupResult {
     },
     /// Keep these log choices in the session defaults.
     Logging(LogChoice),
+    /// Keep these terminal colours and cursor in the session defaults.
+    Terminal(TermChoice),
     /// Open the Settings folder window.
     ChooseFolder,
     /// Import the other terminal's sessions in this row.
@@ -110,6 +114,16 @@ pub struct LogChoice {
     /// `None`: the default folder, `<settings>/logs`.
     pub dir: Option<String>,
     pub timestamp: bool,
+}
+
+/// The terminal's colours and cursor, for the session defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TermChoice {
+    pub background: [u8; 3],
+    pub foreground: [u8; 3],
+    pub cursor: CursorShape,
+    pub cursor_color: [u8; 3],
+    pub cursor_blink: bool,
 }
 
 /// What the assistant shows of the app.
@@ -138,11 +152,12 @@ pub struct SetupWizard {
     log: LogChoice,
     /// What the log folder field holds.
     log_dir: String,
+    term: TermChoice,
 }
 
 impl SetupWizard {
     /// Starts at the first step, with what is set now.
-    pub fn new(prefs: &Preferences, log: LogChoice) -> Self {
+    pub fn new(prefs: &Preferences, log: LogChoice, term: TermChoice) -> Self {
         Self {
             step: 0,
             look: prefs.look,
@@ -150,6 +165,7 @@ impl SetupWizard {
             paste: prefs.mouse.paste.then_some(prefs.mouse.paste_button),
             log_dir: log.dir.clone().unwrap_or_default(),
             log,
+            term,
         }
     }
 
@@ -160,6 +176,7 @@ impl SetupWizard {
     /// What leaving the current step with *Next* keeps.
     fn leaving(&self) -> SetupResult {
         match self.current() {
+            Step::Look => SetupResult::Terminal(self.term),
             Step::Mouse => SetupResult::Mouse {
                 copy_on_select: self.copy_on_select,
                 paste: self.paste,
@@ -306,6 +323,41 @@ impl SetupWizard {
             "System follows the computer's light or dark mode",
             |ui| segmented_control(ui, &mut self.look, &Look::ALL.map(|l| (l, l.label()))),
         );
+        let term = &mut self.term;
+        settings_row(
+            ui,
+            "Terminal colors",
+            "Of every session, unless one sets its own",
+            |ui| {
+                ui.horizontal(|ui| {
+                    crate::colorpick::button(ui, &mut term.background);
+                    ui.label("Background");
+                    ui.add_space(12.0);
+                    crate::colorpick::button(ui, &mut term.foreground);
+                    ui.label("Text");
+                });
+            },
+        );
+        settings_row(ui, "Cursor", "", |ui| {
+            segmented_control(
+                ui,
+                &mut term.cursor,
+                &[
+                    (CursorShape::Block, "Block"),
+                    (CursorShape::Underline, "Underline"),
+                    (CursorShape::Bar, "Bar"),
+                ],
+            )
+        });
+        settings_row(ui, "Cursor color", "", |ui| {
+            ui.horizontal(|ui| {
+                crate::colorpick::button(ui, &mut term.cursor_color);
+                ui.add_space(12.0);
+                toggle_switch(ui, &mut term.cursor_blink, "Blinking");
+            });
+        });
+        ui.add_space(6.0);
+        preview(ui, term);
         if self.look != before {
             SetupResult::Look(self.look)
         } else {
@@ -381,6 +433,48 @@ impl SetupWizard {
         });
         SetupResult::Open
     }
+}
+
+/// The terminal as the choices make it: a prompt in its colours, and the
+/// cursor after it in its shape and colour.
+fn preview(ui: &mut egui::Ui, term: &TermChoice) {
+    let pal = crate::theme::p();
+    let font = egui::FontId::monospace(crate::theme::TEXT_BODY);
+    let prompt = "user@host:~$ ";
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
+    let cell = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        egui::CornerRadius::same(6),
+        crate::view::rgb(term.background),
+        egui::Stroke::new(1.0, pal.border_subtle),
+        egui::StrokeKind::Inside,
+    );
+    let text = painter.text(
+        egui::pos2(rect.left() + 12.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        prompt,
+        font.clone(),
+        crate::view::rgb(term.foreground),
+    );
+    let height = text.height();
+    let cursor = match term.cursor {
+        CursorShape::Block => egui::Rect::from_min_size(
+            egui::pos2(text.right(), text.top()),
+            egui::vec2(cell, height),
+        ),
+        CursorShape::Underline => egui::Rect::from_min_size(
+            egui::pos2(text.right(), text.bottom() - 2.0),
+            egui::vec2(cell, 2.0),
+        ),
+        CursorShape::Bar => egui::Rect::from_min_size(
+            egui::pos2(text.right(), text.top()),
+            egui::vec2(2.0, height),
+        ),
+    };
+    painter.rect_filled(cursor, 0.0, crate::view::rgb(term.cursor_color));
 }
 
 fn folder_step(ui: &mut egui::Ui, app: &Context) -> SetupResult {
@@ -571,6 +665,13 @@ mod tests {
             dir: None,
             timestamp: false,
         };
+        let term = TermChoice {
+            background: przmterm_session::DEFAULT_BACKGROUND,
+            foreground: przmterm_session::DEFAULT_FOREGROUND,
+            cursor: CursorShape::Block,
+            cursor_color: [110, 200, 255],
+            cursor_blink: false,
+        };
         let folder =
             std::path::PathBuf::from("/Users/someone/Library/Application Support/PrzmTerm");
         let found = [
@@ -592,7 +693,7 @@ mod tests {
         .collect();
         let mut others = OthersWindow::with_found(found);
         for step in 0..Step::ALL.len() {
-            let mut wizard = SetupWizard::new(&prefs, log.clone());
+            let mut wizard = SetupWizard::new(&prefs, log.clone(), term);
             wizard.step = step;
             let name = format!("setup-{}", step + 1);
             let path = crate::snapshot::snapshot(&name, egui::vec2(900.0, 640.0), |ctx| {

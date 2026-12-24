@@ -1617,6 +1617,28 @@ fn log_choice(dir: &std::path::Path) -> setup::LogChoice {
     }
 }
 
+/// The terminal colours and cursor of the session defaults in `dir`, for
+/// the setup assistant.
+fn term_choice(dir: &std::path::Path) -> setup::TermChoice {
+    let defaults =
+        przmterm_session::read_session_settings(&dir.join(przmterm_session::DEFAULTS_FILE))
+            .unwrap_or_default();
+    let t = &defaults.terminal;
+    let color = |c: &Option<String>, default: [u8; 3]| {
+        c.as_deref()
+            .and_then(przmterm_session::parse_color)
+            .unwrap_or(default)
+    };
+    let cursor = crate::view::CURSOR;
+    setup::TermChoice {
+        background: color(&t.background, przmterm_session::DEFAULT_BACKGROUND),
+        foreground: color(&t.foreground, przmterm_session::DEFAULT_FOREGROUND),
+        cursor: t.cursor.unwrap_or_default(),
+        cursor_color: color(&t.cursor_color, [cursor.r(), cursor.g(), cursor.b()]),
+        cursor_blink: t.cursor_blink.unwrap_or(false),
+    }
+}
+
 fn nothing_to_import(report: &przmterm_session::securecrt::Report) -> bool {
     report.sessions.is_empty()
         && report.keyword_sets.is_empty()
@@ -1857,7 +1879,11 @@ impl PrzmApp {
         let Some(dir) = self.config_dir.clone() else {
             return;
         };
-        self.setup = Some(setup::SetupWizard::new(&self.prefs, log_choice(&dir)));
+        self.setup = Some(setup::SetupWizard::new(
+            &self.prefs,
+            log_choice(&dir),
+            term_choice(&dir),
+        ));
         let mut others = othersfind::OthersWindow::search(ctx, automatic);
         others.embedded = true;
         self.others = Some(others);
@@ -1866,6 +1892,35 @@ impl PrzmApp {
     /// Keeps the log choices of the setup assistant in the session
     /// defaults (`defaults.toml`), leaving the rest of them as they are.
     fn save_log_choice(&mut self, choice: &setup::LogChoice) {
+        self.edit_defaults(|defaults| {
+            // What is the default is left unset, to be inherited.
+            defaults.log.enabled = (!choice.enabled).then_some(false);
+            defaults.log.dir = choice.dir.clone();
+            defaults.log.timestamp = choice.timestamp.then_some(true);
+        });
+    }
+
+    /// Keeps the terminal colours and cursor of the setup assistant in the
+    /// session defaults; a default value is left unset, to be inherited.
+    fn save_term_choice(&mut self, choice: &setup::TermChoice) {
+        use przmterm_session::{DEFAULT_BACKGROUND, DEFAULT_FOREGROUND, color_text};
+        let cursor = crate::view::CURSOR;
+        let default_cursor = [cursor.r(), cursor.g(), cursor.b()];
+        let set = |value: [u8; 3], default: [u8; 3]| (value != default).then(|| color_text(value));
+        self.edit_defaults(|defaults| {
+            let t = &mut defaults.terminal;
+            t.background = set(choice.background, DEFAULT_BACKGROUND);
+            t.foreground = set(choice.foreground, DEFAULT_FOREGROUND);
+            t.cursor_color = set(choice.cursor_color, default_cursor);
+            t.cursor = (choice.cursor != przmterm_session::CursorShape::default())
+                .then_some(choice.cursor);
+            t.cursor_blink = choice.cursor_blink.then_some(true);
+        });
+    }
+
+    /// Changes the session defaults (`defaults.toml`) and reloads the
+    /// sessions, which inherit them.
+    fn edit_defaults(&mut self, change: impl FnOnce(&mut przmterm_session::SessionSettings)) {
         let Some(dir) = self.config_dir.clone() else {
             return;
         };
@@ -1874,19 +1929,16 @@ impl PrzmApp {
             match przmterm_session::read_session_settings(&path) {
                 Ok(d) => d,
                 Err(e) => {
-                    self.notice = Some(format!("Log settings not saved: {e}"));
+                    self.notice = Some(format!("Defaults not saved: {e}"));
                     return;
                 }
             }
         } else {
             przmterm_session::SessionSettings::default()
         };
-        // What is the default is left unset, to be inherited.
-        defaults.log.enabled = (!choice.enabled).then_some(false);
-        defaults.log.dir = choice.dir.clone();
-        defaults.log.timestamp = choice.timestamp.then_some(true);
+        change(&mut defaults);
         if let Err(e) = przmterm_session::write_defaults(&dir, &defaults) {
-            self.notice = Some(format!("Log settings not saved: {e}"));
+            self.notice = Some(format!("Defaults not saved: {e}"));
             return;
         }
         self.reload_sessions();
@@ -1946,6 +1998,7 @@ impl PrzmApp {
                 self.save_prefs();
             }
             setup::SetupResult::Logging(choice) => self.save_log_choice(&choice),
+            setup::SetupResult::Terminal(choice) => self.save_term_choice(&choice),
             setup::SetupResult::ChooseFolder => {
                 self.app_command(ctx, appmenu::AppCommand::SettingsFolder);
             }
