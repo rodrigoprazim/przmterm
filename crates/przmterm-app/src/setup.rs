@@ -218,18 +218,27 @@ impl SetupWizard {
                         ui.set_min_height(BODY_HEIGHT);
                         ui.set_max_height(BODY_HEIGHT);
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                        let picked = match step {
-                            Step::Look => self.look_step(ui),
-                            Step::Folder => folder_step(ui, &app),
-                            Step::Mouse => self.mouse_step(ui),
-                            Step::Logging => self.logging_step(ui, &app),
-                            Step::Import => import_step(ui, &mut app),
-                            Step::Vault => vault_step(ui, &app),
-                            Step::Done => done_step(ui),
-                        };
-                        if picked != SetupResult::Open {
-                            result = picked;
-                        }
+                        // What does not fit (many programs found, larger
+                        // text) scrolls, with a bar that shows it.
+                        ui.spacing_mut().scroll = crate::theme::visible_scroll();
+                        egui::ScrollArea::vertical()
+                            .id_salt(("setup-step", self.step))
+                            .max_height(BODY_HEIGHT)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                let picked = match step {
+                                    Step::Look => self.look_step(ui),
+                                    Step::Folder => folder_step(ui, &app),
+                                    Step::Mouse => self.mouse_step(ui),
+                                    Step::Logging => self.logging_step(ui, &app),
+                                    Step::Import => import_step(ui, &mut app),
+                                    Step::Vault => vault_step(ui, &app),
+                                    Step::Done => done_step(ui),
+                                };
+                                if picked != SetupResult::Open {
+                                    result = picked;
+                                }
+                            });
                     },
                 );
                 ui.add_space(14.0);
@@ -567,18 +576,11 @@ fn import_step(ui: &mut egui::Ui, app: &mut Context) -> SetupResult {
     let mut result = SetupResult::Open;
     match app.others.as_deref_mut() {
         Some(others) if others.searching() || !others.found.is_empty() => {
-            // A bar that shows there is more below (more than three).
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            egui::ScrollArea::vertical()
-                .max_height(BODY_HEIGHT - 34.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    let mut asked = OthersResult::Open;
-                    others.body(ui, &mut asked);
-                    if let OthersResult::Import(row) = asked {
-                        result = SetupResult::Import(row);
-                    }
-                });
+            let mut asked = OthersResult::Open;
+            others.body(ui, &mut asked);
+            if let OthersResult::Import(row) = asked {
+                result = SetupResult::Import(row);
+            }
         }
         _ => {
             crate::importui::card(ui, |ui| {
