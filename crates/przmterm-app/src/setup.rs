@@ -189,6 +189,7 @@ impl SetupWizard {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.set_width(crate::theme::dialog_width(ui, WIDTH));
+                ui.add_space(6.0);
                 self.progress(ui);
                 ui.add_space(14.0);
                 self.heading(ui, step);
@@ -244,25 +245,31 @@ impl SetupWizard {
         result
     }
 
-    /// Where the steps are: a bar each, the done ones and the current one
-    /// lit, and "Step n of 7".
+    /// Where the steps are: a bar across the window, a part per step, the
+    /// done ones and the current one lit; "Step n of 7" centred under it.
     fn progress(&self, ui: &mut egui::Ui) {
         let pal = crate::theme::p();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for i in 0..Step::ALL.len() {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 4.0), egui::Sense::hover());
-                let color = if i <= self.step {
-                    pal.primary
-                } else {
-                    pal.border_strong
-                };
-                ui.painter()
-                    .rect_filled(rect, egui::CornerRadius::same(2), color);
-            }
-            ui.add_space(8.0);
+        let steps = Step::ALL.len();
+        let gap = 4.0;
+        let width = ui.available_width();
+        let part = (width - gap * (steps - 1) as f32) / steps as f32;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 4.0), egui::Sense::hover());
+        for i in 0..steps {
+            let left = rect.left() + i as f32 * (part + gap);
+            let bar =
+                egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(part, 4.0));
+            let color = if i <= self.step {
+                pal.primary
+            } else {
+                pal.border_strong
+            };
+            ui.painter()
+                .rect_filled(bar, egui::CornerRadius::same(2), color);
+        }
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
             ui.label(
-                egui::RichText::new(format!("Step {} of {}", self.step + 1, Step::ALL.len()))
+                egui::RichText::new(format!("Step {} of {steps}", self.step + 1))
                     .small()
                     .color(pal.text_secondary),
             );
@@ -429,6 +436,8 @@ fn import_step(ui: &mut egui::Ui, app: &mut Context) -> SetupResult {
     let mut result = SetupResult::Open;
     match app.others.as_deref_mut() {
         Some(others) if others.searching() || !others.found.is_empty() => {
+            // A bar that shows there is more below (more than three).
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             egui::ScrollArea::vertical()
                 .max_height(BODY_HEIGHT - 34.0)
                 .auto_shrink([false, true])
@@ -568,6 +577,8 @@ mod tests {
             (Program::SecureCrt, 58),
             (Program::Xshell, 143),
             (Program::PuTTY, 12),
+            (Program::MobaXterm, 31),
+            (Program::Zoc, 357),
         ]
         .into_iter()
         .map(|(program, sessions)| Found {
