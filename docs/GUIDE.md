@@ -1115,7 +1115,8 @@ only the few files that tell whose they are.
 
 **Find on This Computer** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
-(the `Config` folder its options name, or the usual one), Xshell (each
+(the `Config` folder its options name, in the Windows registry or its
+macOS preferences, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its
 `MobaXterm.ini`), ZOC (each version's data folder, the one its options
 name or the one in Documents; on macOS the one in Application Support,

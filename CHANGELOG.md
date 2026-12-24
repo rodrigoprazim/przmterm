@@ -76,6 +76,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- On macOS, SecureCRT's sessions are also looked for in the `Config`
+  folder chosen in its options (its preferences' *Config Path*), as on
+  Windows through the registry.
 - On macOS, ZOC's sessions are looked for in Application Support (where
   ZOC keeps them) and no longer in Documents, so the first start does not
   make macOS ask for access to Documents.

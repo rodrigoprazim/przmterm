@@ -163,7 +163,8 @@ fn xshell_sessions(dir: &Path) -> usize {
 }
 
 /// SecureCRT's configuration folders to look in: the one its options name
-/// (Windows' registry), then the usual one of this system.
+/// (Windows' registry, macOS' preferences), then the usual one of this
+/// system.
 fn securecrt_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(windows)]
@@ -182,6 +183,13 @@ fn securecrt_dirs() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     if let Some(home) = dirs::home_dir() {
+        let prefs = home.join("Library/Preferences/com.vandyke.SecureCRT.plist");
+        if let Some(path) = std::fs::read(&prefs)
+            .ok()
+            .and_then(|bytes| securecrt_config_path(&bytes))
+        {
+            dirs.push(path);
+        }
         dirs.push(home.join("Library/Application Support/VanDyke/SecureCRT/Config"));
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -189,6 +197,25 @@ fn securecrt_dirs() -> Vec<PathBuf> {
         dirs.push(home.join(".vandyke/SecureCRT/Config"));
     }
     dirs
+}
+
+/// The configuration folder SecureCRT's macOS preferences name (`Config
+/// Path`): a path, `~/…` or a `file://` address.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn securecrt_config_path(plist: &[u8]) -> Option<PathBuf> {
+    let value = plist::Value::from_reader(std::io::Cursor::new(plist)).ok()?;
+    let text = value
+        .as_dictionary()?
+        .get("Config Path")?
+        .as_string()?
+        .trim();
+    let text = text.strip_prefix("file://").unwrap_or(text);
+    let text = text.replace("%20", " ");
+    let path = match text.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir()?.join(rest),
+        None => PathBuf::from(text),
+    };
+    path.is_absolute().then_some(path)
 }
 
 /// Xshell's data folders, by version: the ones its options name (the
@@ -631,6 +658,32 @@ pub fn detect() -> Vec<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn securecrt_names_its_folder_in_its_macos_preferences() {
+        let plist = |value: &str| {
+            let mut dict = plist::Dictionary::new();
+            dict.insert("Config Path".into(), plist::Value::String(value.into()));
+            dict.insert("Other".into(), plist::Value::Boolean(true));
+            let mut bytes = Vec::new();
+            plist::Value::Dictionary(dict)
+                .to_writer_binary(&mut bytes)
+                .unwrap();
+            bytes
+        };
+        assert_eq!(
+            securecrt_config_path(&plist("/Volumes/Data/SecureCRT/Config")),
+            Some(PathBuf::from("/Volumes/Data/SecureCRT/Config"))
+        );
+        assert_eq!(
+            securecrt_config_path(&plist("file:///Users/someone/My%20Config/")),
+            Some(PathBuf::from("/Users/someone/My Config/"))
+        );
+        let home = securecrt_config_path(&plist("~/Sync/Config")).unwrap();
+        assert!(home.ends_with("Sync/Config") && home.is_absolute());
+        assert_eq!(securecrt_config_path(&plist("relative")), None);
+        assert_eq!(securecrt_config_path(b"not a plist"), None);
+    }
 
     #[test]
     fn counts_sessions_but_not_templates_or_folder_files() {
