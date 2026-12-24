@@ -26,16 +26,19 @@ pub enum Source {
     MobaXterm,
     /// ZOC's host directory, `HostDirectory.zhd`.
     Zoc,
+    /// OpenSSH's client configuration, `~/.ssh/config`.
+    SshConfig,
 }
 
 impl Source {
-    pub const ALL: [Source; 6] = [
+    pub const ALL: [Source; 7] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
         Source::Xshell,
         Source::MobaXterm,
         Source::Zoc,
+        Source::SshConfig,
     ];
 
     pub fn label(self) -> &'static str {
@@ -46,6 +49,7 @@ impl Source {
             Source::Xshell => "Xshell",
             Source::MobaXterm => "MobaXterm",
             Source::Zoc => "ZOC",
+            Source::SshConfig => "SSH config (~/.ssh/config)",
         }
     }
 
@@ -58,6 +62,7 @@ impl Source {
             Source::Xshell => Some(Program::Xshell),
             Source::MobaXterm => Some(Program::MobaXterm),
             Source::Zoc => Some(Program::Zoc),
+            Source::SshConfig => Some(Program::SshConfig),
         }
     }
 
@@ -99,10 +104,22 @@ impl Source {
                  folder holding a copy (a backup, OneDrive…) is looked through."
             }
             Source::Zoc => {
-                "Its export, a .zcfg file (File › Export Configuration there), or its host \
-                 directory, HostDirectory.zhd (Options, in Documents\\ZOC8 Files). Tabs and \
-                 folders become folders; passwords stay behind. A folder holding a copy (a \
-                 backup, OneDrive…) is looked through."
+                if cfg!(target_os = "macos") {
+                    "Its export, a .zcfg file (File › Export Configuration there), or its host \
+                     directory, HostDirectory.zhd (Options, in Application Support/ZOC<version> Files). \
+                     Tabs and folders become folders; passwords stay behind. A folder holding a \
+                     copy (a backup, OneDrive…) is looked through."
+                } else {
+                    "Its export, a .zcfg file (File › Export Configuration there), or its host \
+                     directory, HostDirectory.zhd (Options, in Documents\\ZOC<version> Files). Tabs \
+                     and folders become folders; passwords stay behind. A folder holding a copy \
+                     (a backup, OneDrive…) is looked through."
+                }
+            }
+            Source::SshConfig => {
+                "OpenSSH's configuration, ~/.ssh/config: each host named in a Host line \
+                 becomes a session, with its address, user, port, key, jump host and tunnels. \
+                 Include is followed. A folder holding a copy is looked through."
             }
         }
     }
@@ -115,6 +132,8 @@ impl Source {
             Source::Xshell => &["xts", "xsh"],
             Source::MobaXterm => &["ini", "mxtsessions"],
             Source::Zoc => &["zcfg", "zhd"],
+            // `config`, with no extension: any file.
+            Source::SshConfig => &[],
         }
     }
 
@@ -127,6 +146,7 @@ impl Source {
             Source::Xshell => "Xshell export (.xts) or session (.xsh)",
             Source::MobaXterm => "MobaXterm sessions (.ini, .mxtsessions)",
             Source::Zoc => "ZOC export (.zcfg) or host directory (.zhd)",
+            Source::SshConfig => "SSH configuration (config)",
         }
     }
 }
@@ -229,13 +249,16 @@ impl ImportStart {
                             Source::Xshell => "export.xts or Sessions",
                             Source::MobaXterm => "MobaXterm.ini",
                             Source::Zoc => "export.zcfg or HostDirectory.zhd",
+                            Source::SshConfig => "~/.ssh/config",
                         };
                         let file = || {
-                            rfd::FileDialog::new()
-                                .set_title(source.pick_title())
-                                .add_filter(source.label(), source.extensions())
-                                .pick_file()
-                                .map(|p| p.display().to_string())
+                            let dialog = rfd::FileDialog::new().set_title(source.pick_title());
+                            let dialog = if source.extensions().is_empty() {
+                                dialog
+                            } else {
+                                dialog.add_filter(source.label(), source.extensions())
+                            };
+                            dialog.pick_file().map(|p| p.display().to_string())
                         };
                         let field = if source == Source::PrzmTerm {
                             crate::widgets::path_field_labelled(

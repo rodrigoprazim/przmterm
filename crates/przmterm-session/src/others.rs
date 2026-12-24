@@ -1,5 +1,5 @@
 //! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
-//! Xshell, MobaXterm and ZOC keep them, and how many there are, for PrzmTerm to offer to
+//! Xshell, MobaXterm, ZOC and OpenSSH (`~/.ssh/config`) keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -15,15 +15,18 @@ pub enum Program {
     Xshell,
     MobaXterm,
     Zoc,
+    /// OpenSSH's client configuration, `~/.ssh/config`.
+    SshConfig,
 }
 
 impl Program {
-    pub const ALL: [Program; 5] = [
+    pub const ALL: [Program; 6] = [
         Program::PuTTY,
         Program::SecureCrt,
         Program::Xshell,
         Program::MobaXterm,
         Program::Zoc,
+        Program::SshConfig,
     ];
 
     /// "PuTTY, SecureCRT, Xshell, MobaXterm and ZOC", or with `or`.
@@ -40,6 +43,7 @@ impl Program {
             Program::Xshell => "Xshell",
             Program::MobaXterm => "MobaXterm",
             Program::Zoc => "ZOC",
+            Program::SshConfig => "SSH config",
         }
     }
 }
@@ -97,6 +101,7 @@ impl Found {
             (Location::Path(p), Program::Xshell) => crate::xshell::parse_path(p),
             (Location::Path(p), Program::MobaXterm) => crate::mobaxterm::parse_file(p),
             (Location::Path(p), Program::Zoc) => crate::zoc::parse_file(p),
+            (Location::Path(p), Program::SshConfig) => crate::sshconfig::parse_file(p),
         }
     }
 }
@@ -230,9 +235,10 @@ fn zoc_version(name: &str, suffix: &str) -> Option<String> {
 }
 
 /// ZOC's data folders, by version: the ones its options name (the
-/// registry, on Windows), then `ZOC<version> Files` in Documents (and, on
-/// macOS, in Application Support). Backups ZOC leaves beside them
-/// (`ZOC8 Files_PreImport_…`) are not data folders.
+/// registry, on Windows), then `ZOC<version> Files` in Documents (on
+/// macOS in Application Support, where ZOC keeps it: Documents is not
+/// looked at there, which macOS would ask the user to allow). Backups ZOC
+/// leaves beside them (`ZOC8 Files_PreImport_…`) are not data folders.
 fn zoc_dirs() -> Vec<(String, PathBuf)> {
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     #[cfg(windows)]
@@ -254,10 +260,11 @@ fn zoc_dirs() -> Vec<(String, PathBuf)> {
             }
         }
     }
-    let mut places = vec![dirs::document_dir()];
-    if cfg!(target_os = "macos") {
-        places.push(dirs::data_dir());
-    }
+    let places = if cfg!(target_os = "macos") {
+        vec![dirs::data_dir()]
+    } else {
+        vec![dirs::document_dir()]
+    };
     for place in places.into_iter().flatten() {
         for path in sorted_entries(&place) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -295,7 +302,7 @@ const FIND_MAX: usize = 30;
 /// it): SecureCRT's `Config` folder or XML export, PuTTY's `sessions`
 /// folder or `.reg` export, Xshell's `Sessions` folder or `.xts` export,
 /// MobaXterm's `MobaXterm.ini` or `.mxtsessions`, ZOC's
-/// `HostDirectory.zhd` or `.zcfg` export. The newest first. Only names
+/// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`. The newest first. Only names
 /// are read, and the few files that say whether they are the program's.
 pub fn find_in(program: Program, dir: &Path) -> Vec<Found> {
     let mut found = Vec::new();
@@ -447,6 +454,12 @@ fn file_found(program: Program, path: &Path) -> Option<Found> {
         Program::Zoc if lower.ends_with(".zcfg") => {
             found_at(program, None, path, crate::zoc::zcfg_count(path))
         }
+        Program::SshConfig
+            if (lower == "config" || lower == "ssh_config")
+                && crate::sshconfig::looks_like(&head(path)) =>
+        {
+            found_at(program, None, path, crate::sshconfig::count(path))
+        }
         _ => None,
     }
 }
@@ -541,6 +554,18 @@ pub fn detect() -> Vec<Found> {
         })
         .collect();
     found.extend(by_version(zoc));
+
+    if let Some(file) = crate::sshconfig::user_config() {
+        let n = crate::sshconfig::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::SshConfig,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
     found
 }
 

@@ -31,6 +31,7 @@ pub mod preferences;
 pub mod putty;
 pub mod scripts;
 pub mod securecrt;
+pub mod sshconfig;
 pub mod vault;
 pub mod xshell;
 pub mod zoc;

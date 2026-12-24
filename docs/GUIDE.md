@@ -1075,8 +1075,16 @@ session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
 next to the portable edition) or sessions exported from it
 (`.mxtsessions`); *ZOC* takes its export (*File › Export Configuration*, a
 `.zcfg` file) or its host directory, `HostDirectory.zhd` (in the `Options`
-folder of its data folder), whose tabs and folders become folders. **Back**
-in the next step returns to the window as it was left.
+folder of its data folder), whose tabs and folders become folders; *SSH
+config* takes OpenSSH's `~/.ssh/config`, where each host named in a `Host`
+line (not a pattern such as `*` or `lab-*`) becomes a session with what
+applies to it, the first value winning as in `ssh`: `HostName`, `User`,
+`Port`, the first `IdentityFile`, `ProxyJump` (as the jump host; of a
+chain, the last), the `LocalForward`, `RemoteForward` and `DynamicForward`
+tunnels, `ForwardX11`, `ServerAliveInterval` (the keepalive) and
+`RemoteCommand` (the *Command after login*). `Include` is followed;
+`Match` blocks and `ProxyCommand` are left out and counted. **Back** in
+the next step returns to the window as it was left.
 
 The program does not need to be installed: a folder holding a copy of its
 files (a backup, OneDrive, a disk from the old computer) can be chosen as
@@ -1090,8 +1098,10 @@ only the few files that tell whose they are.
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
 (the `Config` folder its options name, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its
-`MobaXterm.ini`) and ZOC (each version's data folder, the one its options
-name or the one in Documents) and lists how many each has,
+`MobaXterm.ini`), ZOC (each version's data folder, the one its options
+name or the one in Documents; on macOS the one in Application Support,
+and Documents is not looked at there) and OpenSSH (`~/.ssh/config`) and
+lists how many each has,
 with **Import** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come

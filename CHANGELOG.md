@@ -9,6 +9,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Import from OpenSSH's `~/.ssh/config` (*SSH config* in *Import from*,
+  and found by *Find on This Computer*): each host named in a `Host` line
+  becomes a session with its address, user, port, key, jump host,
+  tunnels, X11, keepalive and remote command; `Include` is followed.
 - **Command after login** (*Automation* page of the session settings,
   `login_command`): an SSH session types it, with Enter, once the login is
   over and the prompt is up, each time it connects (`sudo -i`,
@@ -62,6 +66,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- On macOS, ZOC's sessions are looked for in Application Support (where
+  ZOC keeps them) and no longer in Documents, so the first start does not
+  make macOS ask for access to Documents.
 - After an import, the summary says how many: sessions imported, skipped
   (by reason) and what to look at, one short line each, without listing
   the sessions (the session list shows them; the names go to the
