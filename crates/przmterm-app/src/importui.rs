@@ -76,16 +76,22 @@ fn lightness(c: Color32) -> f32 {
     (0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b())) / 255.0
 }
 
-/// A program's colour made readable as text on the window: lighter on
-/// a dark window when it is deep (PuTTY's blue, ZOC's navy), darker on
-/// a light one when it is pale (MobaXterm's green).
+/// A program's colour made readable as text on the window: brighter on
+/// a dark window (PuTTY's blue, ZOC's navy), darker on a light one when
+/// it is pale (MobaXterm's green).
 pub fn program_text_color(ui: &egui::Ui, program: &str) -> Color32 {
     let c = program_color(program);
     if ui.visuals().dark_mode {
+        // Brighter first, keeping the hue and how strong it is (ZOC's
+        // navy turns a bright blue, not grey), then towards white.
+        let top = c.r().max(c.g()).max(c.b()).max(1);
+        let up = |x: u8| (u32::from(x) * 255 / u32::from(top)) as u8;
+        let c = Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()));
         let l = lightness(c);
         if l < 0.45 {
             return mix(c, Color32::WHITE, (0.45 - l) / (1.0 - l) + 0.15);
         }
+        return c;
     } else {
         let l = lightness(c);
         if l > 0.5 {
@@ -95,22 +101,17 @@ pub fn program_text_color(ui: &egui::Ui, program: &str) -> Color32 {
     c
 }
 
-/// A program's badge: its mark on a rounded square filled with its
-/// colour, the mark white or dark, whichever reads.
+/// A program's badge: its mark in its colour, on a see-through square
+/// of the same colour with a brighter edge, so it glows.
 pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
-    let color = program_color(program);
+    let color = program_text_color(ui, program);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let painter = ui.painter();
-    let edge = if ui.visuals().dark_mode {
-        Color32::from_white_alpha(28)
-    } else {
-        Color32::from_black_alpha(28)
-    };
     painter.rect(
         rect,
         CornerRadius::same((size / 4.0) as u8),
-        color,
-        Stroke::new(1.0, edge),
+        color.gamma_multiply(0.18),
+        Stroke::new(1.0, color.gamma_multiply(0.45)),
         egui::StrokeKind::Inside,
     );
     let mark = monogram(program);
@@ -122,12 +123,13 @@ pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
         },
         crate::theme::semibold(),
     );
-    let ink = if lightness(color) > 0.6 {
-        Color32::from_rgb(0x1A, 0x1C, 0x20)
-    } else {
-        Color32::WHITE
-    };
-    painter.text(rect.center(), egui::Align2::CENTER_CENTER, mark, font, ink);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        mark,
+        font,
+        color,
+    );
     response
 }
 
