@@ -5472,7 +5472,7 @@ impl PrzmApp {
                                 let mb = |b: u64| b as f64 / 1_048_576.0;
                                 theme::progress(
                                     ui,
-                                    (*total > 0).then(|| *done as f32 / *total as f32),
+                                    (*total > 0).then_some(*done as f32 / *total as f32),
                                     &format!(
                                         "Downloading… {:.1} of {:.1} MB",
                                         mb(*done),
