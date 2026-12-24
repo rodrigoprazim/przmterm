@@ -22,10 +22,15 @@ describes every file and key. It also states what stays compatible from
 PrzmTerm looks for the settings folder (`<config>` below) in this order:
 
 1. `$PRZMTERM_HOME`, when the variable is set.
-2. The folder chosen in *Settings folder*. Its path is kept in
+2. A portable copy's own: `PrzmTerm Data` beside the program, when its
+   name has "portable" in it (the portable Windows program,
+   `…-portable.exe`) or a file or folder named `portable` is next to it.
+   Its logs go to `PrzmTerm Data/logs`, and nothing is written in the
+   system's folders.
+3. The folder chosen in *Settings folder*. Its path is kept in
    `location.toml` in the system folder (next item), and that is the only
    file left there.
-3. The system folder for application settings:
+4. The system folder for application settings:
 
    | System | Folder |
    | --- | --- |

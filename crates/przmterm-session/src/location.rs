@@ -5,6 +5,11 @@
 //! `%APPDATA%\PrzmTerm`). Another folder can be chosen, a synced one for
 //! instance: its path is then kept in `location.toml` in the default folder,
 //! which is the only file left there. `$PRZMTERM_HOME` overrides both.
+//!
+//! A portable copy keeps them beside itself instead, in `PrzmTerm Data`:
+//! one whose program name has "portable" in it (the portable download,
+//! `…-portable.exe`), or one with a file or folder named `portable` next
+//! to it. Nothing is then written in the system's folders.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,6 +75,29 @@ fn rename_old(parent: &Path, old: &str, new: &str) {
     {
         let _ = fs::rename(&between, parent.join(old));
     }
+}
+
+/// The folder a portable copy keeps its settings in, next to it.
+pub const PORTABLE_DATA: &str = "PrzmTerm Data";
+
+/// What marks a copy as portable when put next to it.
+pub const PORTABLE_MARKER: &str = "portable";
+
+/// The settings folder of a portable copy whose program is `exe`; `None`
+/// when it is not one.
+pub fn portable_dir_for(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let named = exe
+        .file_stem()
+        .is_some_and(|s| s.to_string_lossy().to_lowercase().contains(PORTABLE_MARKER));
+    (named || dir.join(PORTABLE_MARKER).exists()).then(|| dir.join(PORTABLE_DATA))
+}
+
+/// The settings folder of this copy, when it is portable.
+pub fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    portable_dir_for(&exe)
 }
 
 /// `$PRZMTERM_HOME`, when set: it wins over any choice.
@@ -229,6 +257,25 @@ pub fn copy_settings(from: &Path, to: &Path) -> Result<usize, SessionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_portable_copy_keeps_its_settings_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = dir
+            .path()
+            .join("przmterm-1.0.0-windows-x86_64-portable.exe");
+        assert_eq!(
+            portable_dir_for(&named),
+            Some(dir.path().join(PORTABLE_DATA))
+        );
+        let plain = dir.path().join("PrzmTerm.exe");
+        assert_eq!(portable_dir_for(&plain), None);
+        std::fs::write(dir.path().join(PORTABLE_MARKER), "").unwrap();
+        assert_eq!(
+            portable_dir_for(&plain),
+            Some(dir.path().join(PORTABLE_DATA))
+        );
+    }
 
     #[test]
     fn a_chosen_folder_is_kept_and_forgotten() {

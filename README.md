@@ -43,7 +43,12 @@ longer want your sessions (see
   Apps*. It installs over a copy from the setup program of 1.0.0-rc.20 and
   earlier, in the same folder, and takes its place in *Apps*.
   Or unpack the `.zip` anywhere and run `PrzmTerm.exe` (the desktop app)
-  or `przm.exe`. The files are not signed yet (see
+  or `przm.exe`. Or take the portable program, `…-portable.exe`: one file
+  that needs no installing and keeps its settings, sessions and vault in
+  *PrzmTerm Data* beside it, not in your user folder, so it can live on a
+  USB stick or in a folder of its own. It stays portable while "portable"
+  is in its name; any copy becomes portable with a file or folder named
+  `portable` next to it. The files are not signed yet (see
   [Code signing policy](#code-signing-policy)), so the first time Windows
   shows *Windows protected your PC*: choose *More info › Run anyway*.
 - **macOS:** open the `.dmg` and drag PrzmTerm to Applications. The app is
@@ -54,10 +59,13 @@ longer want your sessions (see
   allow it, or hosts on your network cannot be reached. The command line is
   inside the app; to type `przm` in Terminal:
   `sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm`.
-- **Linux** (x86_64, Ubuntu 22.04, Debian 12 or newer, a desktop with
-  OpenGL or Vulkan): on Ubuntu and Debian, open the `.deb` (or
-  `sudo apt install ./przmterm-…-linux-x86_64.deb`); it puts PrzmTerm in the
-  applications menu and `przm` on the PATH. Elsewhere, unpack the
+- **Linux** (x86_64, Ubuntu 22.04, Debian 12, Fedora 36, RHEL / Rocky /
+  AlmaLinux 9 or newer, a desktop with OpenGL or Vulkan): on Ubuntu and
+  Debian, open the `.deb` (or
+  `sudo apt install ./przmterm-…-linux-x86_64.deb`); on Fedora, RHEL, Rocky,
+  AlmaLinux and openSUSE, the `.rpm` (or
+  `sudo dnf install ./przmterm-…-linux-x86_64.rpm`). Both put PrzmTerm in
+  the applications menu and `przm` on the PATH. Elsewhere, unpack the
   `.tar.gz` and run `przmterm`. For serial ports, add yourself to the
   `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
 
@@ -68,9 +76,9 @@ shows a newer version in the status bar. The window shows what is new.
 checksums below, and replaces this copy: PrzmTerm.app on macOS, the
 programs in their folder elsewhere; a copy installed with the Windows
 `.msi` (or the setup program before it) is updated by the new `.msi`, for
-everyone or for you as before, and one installed from the `.deb` by the
-new package (Linux asks
-for your password). When it cannot (no right to write
+everyone or for you as before, one installed from the `.deb` or the `.rpm`
+by the new package (Linux asks for your password), and the portable
+program by the new portable program, under the same name. When it cannot (no right to write
 there), the checked file is left in Downloads and opened. The download
 goes to a new folder of a random name (for you alone on Linux and macOS),
 and the file is checked against the signed checksum again right where it

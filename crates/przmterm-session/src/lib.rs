@@ -1977,10 +1977,13 @@ pub fn write_defaults(config_dir: &Path, settings: &SessionSettings) -> Result<(
     fs::write(&path, settings.to_toml()).map_err(|source| SessionError::Io { path, source })
 }
 
-/// The configuration directory: `$PRZMTERM_HOME`, else the folder chosen
-/// in PrzmTerm, else the OS config dir (see [`location`]).
+/// The configuration directory: `$PRZMTERM_HOME`, else a portable copy's
+/// own (beside it), else the folder chosen in PrzmTerm, else the OS config
+/// dir (see [`location`]).
 pub fn default_config_dir() -> Option<PathBuf> {
-    location::env_dir().or_else(|| location::standard_dir().map(|d| location::resolve(&d)))
+    location::env_dir()
+        .or_else(location::portable_dir)
+        .or_else(|| location::standard_dir().map(|d| location::resolve(&d)))
 }
 
 /// Expands a log file name template:

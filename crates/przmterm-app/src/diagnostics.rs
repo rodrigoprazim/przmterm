@@ -34,8 +34,12 @@ static GRAPHICS: OnceLock<Graphics> = OnceLock::new();
 static GPU_ERRORS: AtomicUsize = AtomicUsize::new(0);
 const GPU_ERRORS_LOGGED: usize = 20;
 
-/// Where the logs go: not the settings folder, which may be synced.
+/// Where the logs go: not the settings folder, which may be synced; a
+/// portable copy's beside it, with its settings.
 pub fn log_dir() -> Option<PathBuf> {
+    if let Some(dir) = przmterm_session::location::portable_dir() {
+        return Some(dir.join("logs"));
+    }
     if cfg!(target_os = "macos") {
         return dirs::home_dir().map(|h| h.join("Library/Logs/PrzmTerm"));
     }

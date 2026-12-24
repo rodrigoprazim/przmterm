@@ -5711,13 +5711,20 @@ impl PrzmApp {
             return;
         };
         let standard = location::standard_dir();
-        let forced = location::env_dir().is_some();
+        let env = location::env_dir().is_some();
+        let portable = !env && location::portable_dir().is_some();
+        let forced = env || portable;
         let current = self.config_dir.clone();
         let wanted = przmterm_session::expand_tilde(typed.trim());
         // What choosing the typed folder would do, and whether it can.
-        let (note, ok) = if forced {
+        let (note, ok) = if env {
             (
                 "PRZMTERM_HOME is set: it decides the folder while it is.",
+                None,
+            )
+        } else if portable {
+            (
+                "This is a portable copy: it keeps its settings in PrzmTerm Data, beside it.",
                 None,
             )
         } else if typed.trim().is_empty() {

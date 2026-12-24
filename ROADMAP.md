@@ -205,6 +205,9 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   (no administrator needed): a Windows Installer package (`.msi`, WiX)
   since 1.0.0-rc.21, the Inno Setup program before
 - [x] Debian / Ubuntu package (`.deb`), beside the `.tar.gz`
+- [x] RPM package (`.rpm`) for Fedora, RHEL, Rocky, AlmaLinux and openSUSE
+- [x] Portable Windows program (`…-portable.exe`): one file, settings
+  beside it in *PrzmTerm Data*, updated in place
 - [x] Installer artwork: a styled macOS disk image window and branded
   Windows installer pages (`scripts/installer-art.py`)
 - [x] Find in the session (history and screen; every pane of a split tab

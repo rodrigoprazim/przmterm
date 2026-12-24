@@ -9,6 +9,15 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- **Portable Windows program** (`…-windows-x86_64-portable.exe` in each
+  release): one file, nothing to install; it keeps its settings, sessions,
+  vault and logs in *PrzmTerm Data* beside it, and *Install and Restart*
+  puts the new version in its place under the same name. Any copy becomes
+  portable with a file or folder named `portable` next to it.
+- **RPM package** (`…-linux-x86_64.rpm`) for Fedora, RHEL, Rocky,
+  AlmaLinux and openSUSE, with the menu entry, icon and `.przm` file type
+  of the `.deb`; a copy installed from it is updated by the new package
+  (`pkexec rpm -U`).
 - **Command after login** (*Automation* page of the session settings,
   `login_command`): an SSH session types it, with Enter, once the login is
   over and the prompt is up, each time it connects (`sudo -i`,

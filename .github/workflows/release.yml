@@ -140,6 +140,10 @@ jobs:
               cp windows-bin/PrzmTerm.exe windows-bin/przm.exe "$dir/"
               7z a "$dir.zip" "$dir" > /dev/null
               echo "ASSET=$dir.zip" >> "$GITHUB_ENV"
+              # The portable program, one file: "portable" in its name keeps
+              # its settings beside it (PrzmTerm Data), not in AppData.
+              cp windows-bin/PrzmTerm.exe "$dir-portable.exe"
+              echo "PORTABLE=$dir-portable.exe" >> "$GITHUB_ENV"
               ;;
             macos-*)
               # Universal binaries, in PrzmTerm.app (ad-hoc signed) on a
@@ -164,6 +168,10 @@ jobs:
               # And the Debian / Ubuntu package.
               scripts/linux-deb.sh "$version" target/${{ matrix.target }}/release "$dir.deb"
               echo "DEB=$dir.deb" >> "$GITHUB_ENV"
+              # And the RPM package (Fedora, RHEL, Rocky, openSUSE).
+              sudo apt-get install -y -qq rpm > /dev/null
+              scripts/linux-rpm.sh "$version" target/${{ matrix.target }}/release "$dir.rpm"
+              echo "RPM=$dir.rpm" >> "$GITHUB_ENV"
               ;;
           esac
 
@@ -191,10 +199,22 @@ jobs:
           path: ${{ env.MSI }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: startsWith(matrix.name, 'windows')
+        with:
+          name: release-${{ matrix.name }}-portable
+          path: ${{ env.PORTABLE }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'linux')
         with:
           name: release-${{ matrix.name }}-deb
           path: ${{ env.DEB }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: startsWith(matrix.name, 'linux')
+        with:
+          name: release-${{ matrix.name }}-rpm
+          path: ${{ env.RPM }}
 
   publish:
     name: Publish release
