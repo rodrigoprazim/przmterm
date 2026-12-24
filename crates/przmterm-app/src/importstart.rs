@@ -316,7 +316,16 @@ impl ImportStart {
                             result = StartResult::Cancel;
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            if crate::widgets::secondary_button(ui, "Find on This Computer…")
+                            let find = crate::icons::icon_text_button(
+                                ui,
+                                crate::icons::Icon::Search,
+                                ui.visuals().text_color(),
+                                "Find on This Computer",
+                                None,
+                                None,
+                            );
+                            crate::widgets::focus_ring(ui, &find);
+                            if find
                                 .on_hover_text(
                                     "Look for other terminals' sessions on this computer",
                                 )

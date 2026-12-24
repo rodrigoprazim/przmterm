@@ -694,7 +694,7 @@ color = "#ff55ff"
 bold = true
 ```
 
-Keyword lists come in with *Import from Another Terminal…*, and open
+Keyword lists come in with *Import from Another Terminal*, and open
 sessions that use them highlight with them at once. Only text the remote side left uncoloured is
 recoloured, so `ls --color` or `vim` keep their own colours.
 
@@ -1059,12 +1059,12 @@ newer version knows is left out by an older one, which says so (see
 
 ## Moving from another terminal
 
-*File* › *Restore or Import…* and *File* › *Import from Another Terminal…*
+*File* › *Restore or Import* and *File* › *Import from Another Terminal*
 (also in **+** next to *Sessions*) open the same window: choose where from in
 *Import from*, pick the file or folder (*Browse…* offers both), and
 **Next**. *PrzmTerm backup or export*
-(chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
-or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
+(chosen by *Restore or Import*) takes a `.przm` file and goes on to restore
+or import it; *SecureCRT* (chosen by *Import from Another Terminal*) takes
 the XML file of *File › Export Settings* in that program, or its `Config`
 folder as it is on disk; *PuTTY* takes its key exported from the
 registry (`reg export HKCU\Software\SimonTatham\PuTTY putty.reg`: the
@@ -1086,7 +1086,7 @@ first, with **Import** beside each (straight to the wizard when there is
 just one; **Back** returns to the Import window). Looking reads names, and
 only the few files that tell whose they are.
 
-**Find on This Computer…** in that window looks for the sessions of PuTTY
+**Find on This Computer** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
 (the `Config` folder its options name, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its

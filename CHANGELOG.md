@@ -46,7 +46,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
   OneDrive, the old computer's disk) is looked through, five levels down,
   for its sessions and exports; what is found is listed, the newest first,
   so the program need not be installed.
-- *Import* › *Find on This Computer…* lists the sessions of PuTTY,
+- *Import* › *Find on This Computer* lists the sessions of PuTTY,
   SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import* beside
   each; the first time PrzmTerm starts it looks by itself and offers what
   it finds. The window stays in the middle (it cannot be dragged).
@@ -56,6 +56,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   folders that open and close, icons for each kind of session and counts
   in small labels. Each program's badge glows in the colour its own icon is mostly
   drawn in.
+- *Restore or Import*, *Import from Another Terminal* (in *File* and in
+  **+**) and *Find on This Computer* lose their "…"; the last has a
+  magnifier before it.
 
 ### Changed
 

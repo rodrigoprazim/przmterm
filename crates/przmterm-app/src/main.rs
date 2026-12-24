@@ -3064,7 +3064,7 @@ impl PrzmApp {
                     }
                     ui.separator();
                     if ui
-                        .button("Restore or Import…")
+                        .button("Restore or Import")
                         .on_hover_text("A backup or sessions exported from PrzmTerm")
                         .clicked()
                     {
@@ -3072,7 +3072,7 @@ impl PrzmApp {
                         self.open_import(importstart::Source::PrzmTerm);
                     }
                     if ui
-                        .button("Import from Another Terminal…")
+                        .button("Import from Another Terminal")
                         .on_hover_text(
                             "Another terminal's export: sessions, keyword lists, buttons",
                         )
