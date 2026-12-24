@@ -64,7 +64,7 @@ fn words(line: &str) -> Vec<String> {
 }
 
 /// `~/x` with the home folder.
-fn expand_home(path: &str) -> String {
+pub(crate) fn expand_home(path: &str) -> String {
     if let Some(rest) = path.strip_prefix("~/").or(path.strip_prefix("~\\"))
         && let Some(home) = dirs::home_dir()
     {

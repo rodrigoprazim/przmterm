@@ -13,6 +13,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
   and found by *Find on This Computer*): each host named in a `Host` line
   becomes a session with its address, user, port, key, jump host,
   tunnels, X11, keepalive and remote command; `Include` is followed.
+- Import from iTerm2 (its profiles saved as JSON, or its preferences,
+  found on this computer on macOS): profiles that run `ssh` become
+  sessions with what the command line says, the font, scrollback and
+  terminal type, in folders named after their first tag.
+- Import from Royal TSX and Royal TS (an `.rtsz` document): folders, and
+  terminal connections (SSH and Telnet) as sessions with host, port,
+  user, key file and description.
 - **Command after login** (*Automation* page of the session settings,
   `login_command`): an SSH session types it, with Enter, once the login is
   over and the prompt is up, each time it connects (`sudo -i`,

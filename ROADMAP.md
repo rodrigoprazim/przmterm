@@ -254,7 +254,9 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   computer too
 - [x] Import from OpenSSH's `~/.ssh/config` (hosts, keys, jump hosts,
   tunnels; `Include` followed), found on this computer too
-- [ ] Import from Termius, Royal TSX / Royal TS, iTerm2 and Core Shell
+- [x] Import from iTerm2 (JSON export, preferences) and Royal TSX /
+  Royal TS (`.rtsz` documents)
+- [ ] Import from Core Shell and Termius
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

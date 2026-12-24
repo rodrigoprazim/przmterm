@@ -1,5 +1,6 @@
 //! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
-//! Xshell, MobaXterm, ZOC and OpenSSH (`~/.ssh/config`) keep them, and how many there are, for PrzmTerm to offer to
+//! Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2 and Royal TS
+//! keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -17,16 +18,22 @@ pub enum Program {
     Zoc,
     /// OpenSSH's client configuration, `~/.ssh/config`.
     SshConfig,
+    /// iTerm2's profiles (macOS).
+    ITerm2,
+    /// A Royal TSX (macOS) or Royal TS (Windows) document.
+    RoyalTs,
 }
 
 impl Program {
-    pub const ALL: [Program; 6] = [
+    pub const ALL: [Program; 8] = [
         Program::PuTTY,
         Program::SecureCrt,
         Program::Xshell,
         Program::MobaXterm,
         Program::Zoc,
         Program::SshConfig,
+        Program::ITerm2,
+        Program::RoyalTs,
     ];
 
     /// "PuTTY, SecureCRT, Xshell, MobaXterm and ZOC", or with `or`.
@@ -44,6 +51,9 @@ impl Program {
             Program::MobaXterm => "MobaXterm",
             Program::Zoc => "ZOC",
             Program::SshConfig => "SSH config",
+            Program::ITerm2 => "iTerm2",
+            Program::RoyalTs if cfg!(target_os = "macos") => "Royal TSX",
+            Program::RoyalTs => "Royal TS",
         }
     }
 }
@@ -102,6 +112,8 @@ impl Found {
             (Location::Path(p), Program::MobaXterm) => crate::mobaxterm::parse_file(p),
             (Location::Path(p), Program::Zoc) => crate::zoc::parse_file(p),
             (Location::Path(p), Program::SshConfig) => crate::sshconfig::parse_file(p),
+            (Location::Path(p), Program::ITerm2) => crate::iterm2::parse_file(p),
+            (Location::Path(p), Program::RoyalTs) => crate::royal::parse_file(p),
         }
     }
 }
@@ -302,7 +314,8 @@ const FIND_MAX: usize = 30;
 /// it): SecureCRT's `Config` folder or XML export, PuTTY's `sessions`
 /// folder or `.reg` export, Xshell's `Sessions` folder or `.xts` export,
 /// MobaXterm's `MobaXterm.ini` or `.mxtsessions`, ZOC's
-/// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`. The newest first. Only names
+/// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`, iTerm2's
+/// preferences or JSON export, a Royal TS document (`.rtsz`). The newest first. Only names
 /// are read, and the few files that say whether they are the program's.
 pub fn find_in(program: Program, dir: &Path) -> Vec<Found> {
     let mut found = Vec::new();
@@ -460,6 +473,15 @@ fn file_found(program: Program, path: &Path) -> Option<Found> {
         {
             found_at(program, None, path, crate::sshconfig::count(path))
         }
+        Program::ITerm2
+            if lower == "com.googlecode.iterm2.plist"
+                || (lower.ends_with(".json") && crate::iterm2::looks_like(&head(path))) =>
+        {
+            found_at(program, None, path, crate::iterm2::count(path))
+        }
+        Program::RoyalTs if lower.ends_with(".rtsz") || lower.ends_with(".rtsx") => {
+            found_at(program, None, path, crate::royal::count(path))
+        }
         _ => None,
     }
 }
@@ -554,6 +576,19 @@ pub fn detect() -> Vec<Found> {
         })
         .collect();
     found.extend(by_version(zoc));
+
+    #[cfg(target_os = "macos")]
+    if let Some(file) = crate::iterm2::preferences() {
+        let n = crate::iterm2::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::ITerm2,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
 
     if let Some(file) = crate::sshconfig::user_config() {
         let n = crate::sshconfig::count(&file);

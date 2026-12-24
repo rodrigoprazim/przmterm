@@ -51,6 +51,8 @@ pub fn monogram(program: &str) -> String {
         "MobaXterm" => "Mx".into(),
         "ZOC" => "ZOC".into(),
         "SSH config" => "SSH".into(),
+        "iTerm2" => "iT".into(),
+        "Royal TS" | "Royal TSX" => "RTS".into(),
         other => other.chars().take(2).collect(),
     }
 }

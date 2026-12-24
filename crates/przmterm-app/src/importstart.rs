@@ -28,10 +28,14 @@ pub enum Source {
     Zoc,
     /// OpenSSH's client configuration, `~/.ssh/config`.
     SshConfig,
+    /// iTerm2's profiles exported as JSON, or its preferences.
+    ITerm2,
+    /// A Royal TSX or Royal TS document (`.rtsz`).
+    RoyalTs,
 }
 
 impl Source {
-    pub const ALL: [Source; 7] = [
+    pub const ALL: [Source; 9] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
@@ -39,6 +43,8 @@ impl Source {
         Source::MobaXterm,
         Source::Zoc,
         Source::SshConfig,
+        Source::ITerm2,
+        Source::RoyalTs,
     ];
 
     pub fn label(self) -> &'static str {
@@ -50,6 +56,9 @@ impl Source {
             Source::MobaXterm => "MobaXterm",
             Source::Zoc => "ZOC",
             Source::SshConfig => "SSH config (~/.ssh/config)",
+            Source::ITerm2 => "iTerm2",
+            Source::RoyalTs if cfg!(target_os = "macos") => "Royal TSX",
+            Source::RoyalTs => "Royal TS",
         }
     }
 
@@ -63,6 +72,8 @@ impl Source {
             Source::MobaXterm => Some(Program::MobaXterm),
             Source::Zoc => Some(Program::Zoc),
             Source::SshConfig => Some(Program::SshConfig),
+            Source::ITerm2 => Some(Program::ITerm2),
+            Source::RoyalTs => Some(Program::RoyalTs),
         }
     }
 
@@ -121,6 +132,18 @@ impl Source {
                  becomes a session, with its address, user, port, key, jump host and tunnels. \
                  Include is followed. A folder holding a copy is looked through."
             }
+            Source::ITerm2 => {
+                "Its profiles exported as JSON (Settings › Profiles › Other Actions › Save All \
+                 Profiles as JSON there), or its preferences, com.googlecode.iterm2.plist. Each \
+                 profile that runs ssh becomes a session, in a folder named after its first \
+                 tag. A folder holding a copy is looked through."
+            }
+            Source::RoyalTs => {
+                "A document, an .rtsz file saved without a document password. Its folders \
+                 come along; terminal connections (SSH and Telnet) become sessions, the others \
+                 are listed as not imported; passwords stay behind. A folder holding a copy is \
+                 looked through."
+            }
         }
     }
 
@@ -134,6 +157,8 @@ impl Source {
             Source::Zoc => &["zcfg", "zhd"],
             // `config`, with no extension: any file.
             Source::SshConfig => &[],
+            Source::ITerm2 => &["json", "plist"],
+            Source::RoyalTs => &["rtsz", "rtsx"],
         }
     }
 
@@ -147,6 +172,8 @@ impl Source {
             Source::MobaXterm => "MobaXterm sessions (.ini, .mxtsessions)",
             Source::Zoc => "ZOC export (.zcfg) or host directory (.zhd)",
             Source::SshConfig => "SSH configuration (config)",
+            Source::ITerm2 => "iTerm2 profiles (.json) or preferences (.plist)",
+            Source::RoyalTs => "Royal TS document (.rtsz)",
         }
     }
 }
@@ -250,6 +277,8 @@ impl ImportStart {
                             Source::MobaXterm => "MobaXterm.ini",
                             Source::Zoc => "export.zcfg or HostDirectory.zhd",
                             Source::SshConfig => "~/.ssh/config",
+                            Source::ITerm2 => "Profiles.json",
+                            Source::RoyalTs => "document.rtsz",
                         };
                         let file = || {
                             let dialog = rfd::FileDialog::new().set_title(source.pick_title());
