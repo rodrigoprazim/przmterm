@@ -1072,7 +1072,7 @@ impl SftpBrowser {
                             match &t.state {
                                 State::Running => {
                                     let fraction =
-                                        (t.total > 0).then(|| t.done as f32 / t.total as f32);
+                                        (t.total > 0).then_some(t.done as f32 / t.total as f32);
                                     crate::theme::progress(
                                         ui,
                                         fraction,
