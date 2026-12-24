@@ -249,6 +249,9 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
 - [x] Import from PuTTY (registry, `.reg`, `~/.putty`), Xshell (`.xsh`)
   and SecureCRT's `Config` folder; their sessions found on this computer
   and offered once at the first start (*Find on This Computer…* later)
+- [x] Import from MobaXterm (`MobaXterm.ini`, `.mxtsessions`) and ZOC
+  (`HostDirectory.zhd`, tabs and folders as folders), found on this
+  computer too
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

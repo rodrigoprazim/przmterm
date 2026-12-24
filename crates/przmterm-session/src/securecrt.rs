@@ -759,8 +759,29 @@ pub(crate) fn decode_text(bytes: &[u8]) -> String {
         [0xff, 0xfe, ..] => utf16(true),
         [0xfe, 0xff, ..] => utf16(false),
         [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        _ => String::from_utf8_lossy(bytes).into_owned(),
+        // Without a mark: UTF-8 when it is, else Windows-1252 (MobaXterm,
+        // older Windows programs).
+        _ => match std::str::from_utf8(bytes) {
+            Ok(text) => text.to_string(),
+            Err(_) => windows_1252(bytes),
+        },
     }
+}
+
+/// Windows-1252 text: Latin-1 but for 0x80–0x9F.
+pub(crate) fn windows_1252(bytes: &[u8]) -> String {
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    bytes
+        .iter()
+        .map(|&b| match b {
+            0x80..=0x9f => HIGH[usize::from(b - 0x80)],
+            _ => char::from(b),
+        })
+        .collect()
 }
 
 /// The settings of one of SecureCRT's `.ini` files: a line per value,
@@ -1951,6 +1972,8 @@ mod tests {
         assert_eq!(decode_text(&[0xff, 0xfe, b'a', 0, b'b', 0]), "ab");
         assert_eq!(decode_text(&[0xfe, 0xff, 0, b'a', 0, b'b']), "ab");
         assert_eq!(decode_text(b"ab"), "ab");
+        assert_eq!(decode_text("comunicação".as_bytes()), "comunicação");
+        assert_eq!(decode_text(b"comunica\xe7\xe3o \x80"), "comunicação €");
     }
 
     #[test]

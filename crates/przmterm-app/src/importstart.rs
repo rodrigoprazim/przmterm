@@ -7,6 +7,7 @@ use crate::theme::FitScreen as _;
 use std::path::PathBuf;
 
 use eframe::egui;
+use przmterm_session::others::Program;
 
 /// What an import reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,14 +21,21 @@ pub enum Source {
     PuTTY,
     /// Xshell's `Sessions` folder.
     Xshell,
+    /// MobaXterm's `MobaXterm.ini`, or sessions exported from it
+    /// (`.mxtsessions`).
+    MobaXterm,
+    /// ZOC's host directory, `HostDirectory.zhd`.
+    Zoc,
 }
 
 impl Source {
-    pub const ALL: [Source; 4] = [
+    pub const ALL: [Source; 6] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
         Source::Xshell,
+        Source::MobaXterm,
+        Source::Zoc,
     ];
 
     pub fn label(self) -> &'static str {
@@ -36,17 +44,30 @@ impl Source {
             Source::SecureCrt => "SecureCRT",
             Source::PuTTY => "PuTTY",
             Source::Xshell => "Xshell",
+            Source::MobaXterm => "MobaXterm",
+            Source::Zoc => "ZOC",
         }
     }
 
-    /// A folder is picked rather than a file.
-    fn folder(self) -> bool {
-        self == Source::Xshell
+    /// The program, for another terminal's sessions.
+    pub fn program(self) -> Option<Program> {
+        match self {
+            Source::PrzmTerm => None,
+            Source::SecureCrt => Some(Program::SecureCrt),
+            Source::PuTTY => Some(Program::PuTTY),
+            Source::Xshell => Some(Program::Xshell),
+            Source::MobaXterm => Some(Program::MobaXterm),
+            Source::Zoc => Some(Program::Zoc),
+        }
     }
 
     /// The name of the field.
     fn field(self) -> &'static str {
-        if self.folder() { "Folder" } else { "File" }
+        if self == Source::PrzmTerm {
+            "File"
+        } else {
+            "File or folder"
+        }
     }
 
     /// What file to pick, under the choice.
@@ -57,17 +78,31 @@ impl Source {
             }
             Source::SecureCrt => {
                 "The export of all settings, an .xml file (File › Export Settings there), or \
-                 SecureCRT's Config folder. Sessions, keyword lists, button bars, credentials, \
-                 host keys and options come along; passwords stay behind."
+                 its Config folder. Sessions, keyword lists, button bars, credentials, host \
+                 keys and options come along; passwords stay behind. A folder holding a copy \
+                 (a backup, OneDrive…) is looked through."
             }
             Source::PuTTY => {
                 "The sessions exported from the registry, a .reg file (reg export \
                  HKCU\\Software\\SimonTatham\\PuTTY\\Sessions putty.reg), or the \
-                 ~/.putty/sessions folder. PuTTY keeps no passwords."
+                 ~/.putty/sessions folder. PuTTY keeps no passwords. A folder holding a \
+                 copy (a backup, OneDrive…) is looked through."
             }
             Source::Xshell => {
-                "Xshell's Sessions folder (in NetSarang Computer\\<version>\\Xshell, under \
-                 Documents or the folder set in its options). Passwords stay behind."
+                "Its export, an .xts file (File › Export there), or its Sessions folder \
+                 (NetSarang Computer\\<version>\\Xshell, in Documents). Passwords stay \
+                 behind. A folder holding a copy (a backup, OneDrive…) is looked through."
+            }
+            Source::MobaXterm => {
+                "MobaXterm.ini (in %APPDATA%\\MobaXterm, or next to the portable edition), or \
+                 sessions exported from it, an .mxtsessions file. Passwords stay behind. A \
+                 folder holding a copy (a backup, OneDrive…) is looked through."
+            }
+            Source::Zoc => {
+                "Its export, a .zcfg file (File › Export Configuration there), or its host \
+                 directory, HostDirectory.zhd (Options, in Documents\\ZOC8 Files). Tabs and \
+                 folders become folders; passwords stay behind. A folder holding a copy (a \
+                 backup, OneDrive…) is looked through."
             }
         }
     }
@@ -77,7 +112,9 @@ impl Source {
             Source::PrzmTerm => &[przmterm_session::bundle::EXTENSION],
             Source::SecureCrt => &["xml"],
             Source::PuTTY => &["reg"],
-            Source::Xshell => &[],
+            Source::Xshell => &["xts", "xsh"],
+            Source::MobaXterm => &["ini", "mxtsessions"],
+            Source::Zoc => &["zcfg", "zhd"],
         }
     }
 
@@ -87,7 +124,9 @@ impl Source {
             Source::PrzmTerm => "PrzmTerm backup or export",
             Source::SecureCrt => "Exported settings (.xml)",
             Source::PuTTY => "PuTTY sessions (.reg)",
-            Source::Xshell => "Xshell's Sessions folder",
+            Source::Xshell => "Xshell export (.xts) or session (.xsh)",
+            Source::MobaXterm => "MobaXterm sessions (.ini, .mxtsessions)",
+            Source::Zoc => "ZOC export (.zcfg) or host directory (.zhd)",
         }
     }
 }
@@ -183,29 +222,48 @@ impl ImportStart {
                         ui.end_row();
                         ui.label(self.source.field());
                         let source = self.source;
-                        let field = crate::widgets::path_field(
-                            ui,
-                            &mut self.path,
-                            match source {
-                                Source::PrzmTerm => "backup.przm",
-                                Source::SecureCrt => "export.xml",
-                                Source::PuTTY => "putty.reg",
-                                Source::Xshell => "Sessions",
-                            },
-                            field_width,
-                            None,
-                            || {
-                                let dialog = rfd::FileDialog::new().set_title(source.pick_title());
-                                if source.folder() {
-                                    dialog.pick_folder()
-                                } else {
-                                    dialog
-                                        .add_filter(source.label(), source.extensions())
-                                        .pick_file()
-                                }
+                        let hint = match source {
+                            Source::PrzmTerm => "backup.przm",
+                            Source::SecureCrt => "export.xml or Config",
+                            Source::PuTTY => "putty.reg or sessions",
+                            Source::Xshell => "export.xts or Sessions",
+                            Source::MobaXterm => "MobaXterm.ini",
+                            Source::Zoc => "export.zcfg or HostDirectory.zhd",
+                        };
+                        let file = || {
+                            rfd::FileDialog::new()
+                                .set_title(source.pick_title())
+                                .add_filter(source.label(), source.extensions())
+                                .pick_file()
                                 .map(|p| p.display().to_string())
-                            },
-                        );
+                        };
+                        let field = if source == Source::PrzmTerm {
+                            crate::widgets::path_field(
+                                ui,
+                                &mut self.path,
+                                hint,
+                                field_width,
+                                None,
+                                file,
+                            )
+                        } else {
+                            crate::widgets::path_or_folder_field(
+                                ui,
+                                &mut self.path,
+                                hint,
+                                field_width,
+                                |pick| match pick {
+                                    crate::widgets::Pick::File => file(),
+                                    crate::widgets::Pick::Folder => rfd::FileDialog::new()
+                                        .set_title(format!(
+                                            "A folder with {}'s sessions",
+                                            source.label()
+                                        ))
+                                        .pick_folder()
+                                        .map(|p| p.display().to_string()),
+                                },
+                            )
+                        };
                         if field.changed() {
                             self.error = None;
                         }
@@ -216,7 +274,31 @@ impl ImportStart {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 ui.add_space(4.0);
-                ui.weak(self.source.about());
+                // As tall as the longest, so choosing another source does
+                // not change the window's size.
+                let wrap = ui.available_width();
+                let tallest = Source::ALL
+                    .iter()
+                    .map(|s| {
+                        egui::WidgetText::from(egui::RichText::new(s.about()).weak())
+                            .into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Wrap),
+                                wrap,
+                                egui::TextStyle::Body,
+                            )
+                            .size()
+                            .y
+                    })
+                    .fold(0.0, f32::max);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(wrap, tallest),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_height(tallest);
+                        ui.weak(self.source.about());
+                    },
+                );
                 ui.add_space(10.0);
                 let ready = !self.path.trim().is_empty();
                 ui.horizontal(|ui| {
@@ -235,7 +317,7 @@ impl ImportStart {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if crate::widgets::secondary_button(ui, "Find on This Computer…")
                                 .on_hover_text(
-                                    "Look for the sessions of PuTTY, SecureCRT and Xshell here",
+                                    "Look for other terminals' sessions on this computer",
                                 )
                                 .clicked()
                             {
@@ -249,5 +331,45 @@ impl ImportStart {
             result = StartResult::Cancel;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_source_gives_the_window_the_same_size() {
+        let ctx = egui::Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut start = ImportStart::new(Source::PrzmTerm);
+        let mut sizes = Vec::new();
+        for source in Source::ALL {
+            start.source = source;
+            for _ in 0..3 {
+                let mut out = ctx.run_ui(input(), |ui| {
+                    start.show(ui.ctx());
+                });
+                out.textures_delta.clear();
+            }
+            let size = ctx
+                .memory(|m| m.area_rect(egui::Id::unique("import-start")))
+                .expect("the window was shown")
+                .size();
+            sizes.push((source, size));
+        }
+        let first = sizes[0].1;
+        for (source, size) in &sizes {
+            assert!(
+                (size.x - first.x).abs() < 1.0 && (size.y - first.y).abs() < 1.0,
+                "{source:?}: {size:?}, not {first:?}"
+            );
+        }
     }
 }

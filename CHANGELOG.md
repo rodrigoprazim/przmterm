@@ -21,10 +21,23 @@ All notable changes to PrzmTerm are recorded here. The format follows
   user, protocol (SSH, Telnet, serial with its line settings), tunnels,
   X11, font and scrollback, in a folder named after the program. Passwords
   never come along.
+- Import from MobaXterm (its `MobaXterm.ini`, or an `.mxtsessions` export)
+  and from ZOC (its host directory, `HostDirectory.zhd`; its tabs and folders
+  become folders): SSH, Telnet and serial sessions with host, port, user,
+  key file, the serial line and its flow control, MobaXterm's remote
+  command and font. Passwords never come along.
+- Import from an export of Xshell (*File › Export*, `.xts`) or of ZOC
+  (*Export Configuration*, `.zcfg`), and from a single Xshell session
+  (`.xsh`).
+- Import from a folder for every other terminal: *Browse…* offers a file or
+  a folder, and a folder holding a copy of the program's files (a backup,
+  OneDrive, the old computer's disk) is looked through, five levels down,
+  for its sessions and exports; what is found is listed, the newest first,
+  so the program need not be installed.
 - *Import* › *Find on This Computer…* lists the sessions of PuTTY,
-  SecureCRT and Xshell found here, with *Import…* beside each; the first
-  time PrzmTerm starts it looks by itself and offers what it finds. The
-  window stays in the middle (it cannot be dragged).
+  SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import…* beside
+  each; the first time PrzmTerm starts it looks by itself and offers what
+  it finds. The window stays in the middle (it cannot be dragged).
 
 ### Changed
 

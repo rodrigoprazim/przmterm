@@ -5469,7 +5469,7 @@ impl PrzmApp {
                                 let mb = |b: u64| b as f64 / 1_048_576.0;
                                 theme::progress(
                                     ui,
-                                    (*total > 0).then(|| *done as f32 / *total as f32),
+                                    (*total > 0).then_some(*done as f32 / *total as f32),
                                     &format!(
                                         "Downloading… {:.1} of {:.1} MB",
                                         mb(*done),
@@ -6730,12 +6730,16 @@ impl PrzmApp {
         let Some(mut start) = self.import_start.take() else {
             return;
         };
-        let parsed = match source {
-            importstart::Source::PrzmTerm => None,
-            importstart::Source::SecureCrt => Some(przmterm_session::securecrt::parse_file(path)),
-            importstart::Source::PuTTY => Some(przmterm_session::putty::parse_file(path)),
-            importstart::Source::Xshell => Some(przmterm_session::xshell::parse_dir(path)),
-        };
+        // Another terminal's export or file, read as its program reads it.
+        let parsed = source.program().map(|program| {
+            przmterm_session::others::Found {
+                program,
+                version: None,
+                location: przmterm_session::others::Location::Path(path.to_path_buf()),
+                sessions: 0,
+            }
+            .read()
+        });
         let error = match parsed {
             None => match przmterm_session::bundle::read_bundle(path) {
                 Ok(_) => {
@@ -7674,6 +7678,19 @@ impl PrzmApp {
             match start.show(ctx) {
                 importstart::StartResult::Open => {}
                 importstart::StartResult::Cancel => self.import_start = None,
+                // A folder: what it holds of that program, found in the
+                // background and listed (a backup or a synced copy).
+                importstart::StartResult::Next(source, path)
+                    if path.is_dir()
+                        && let Some(program) = source.program() =>
+                {
+                    if let Some(start) = self.import_start.take() {
+                        tracing::info!("import from {}: looking in a folder", source.label());
+                        self.others = Some(othersfind::OthersWindow::search_in(
+                            ctx, program, path, start,
+                        ));
+                    }
+                }
                 importstart::StartResult::Next(source, path) => self.import_next(source, &path),
                 importstart::StartResult::Others => {
                     self.import_start = None;
@@ -7682,15 +7699,23 @@ impl PrzmApp {
             }
         }
         let mut checked = false;
+        let mut only_one = false;
         if let Some(others) = &mut self.others
             && others.poll().is_some()
-            && others.automatic
         {
-            // Offered once: nothing found is an answer too.
-            checked = true;
-            if others.found.is_empty() {
-                self.others = None;
+            if others.automatic {
+                // Offered once: nothing found is an answer too.
+                checked = true;
+                if others.found.is_empty() {
+                    self.others = None;
+                }
+            } else if others.folder.is_some() && others.found.len() == 1 {
+                // One place in the folder: straight to its sessions.
+                only_one = true;
             }
+        }
+        if only_one {
+            self.import_other(0);
         }
         if checked {
             self.prefs.others_checked = true;
@@ -7704,6 +7729,9 @@ impl PrzmApp {
                 othersfind::OthersResult::Open => {}
                 othersfind::OthersResult::Close => self.others = None,
                 othersfind::OthersResult::Import(row) => self.import_other(row),
+                othersfind::OthersResult::Back => {
+                    self.import_start = self.others.take().and_then(|o| o.back_to);
+                }
             }
         }
         if let Some(lines) = &self.import_result {

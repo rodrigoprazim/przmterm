@@ -1,5 +1,7 @@
 //! Import from Xshell's session files (`.xsh`, in its `Sessions` folder; a
-//! folder there is a session folder).
+//! folder there is a session folder), or from its export (*File › Export*,
+//! an `.xts` file: a ZIP archive whose `Xshell` folder holds the sessions
+//! as they are in `Sessions`).
 //!
 //! A session file is an INI file (UTF-16 since Xshell 6): `[CONNECTION]`
 //! has the host, port and protocol, `[CONNECTION:AUTHENTICATION]` the user
@@ -13,6 +15,7 @@ use std::path::Path;
 use przmterm_core::Protocol;
 use przmterm_core::forward::{Forward, ForwardKind, HostPort};
 
+use crate::archive::Archive;
 use crate::securecrt::{Imported, MAX_SCROLLBACK, Report, clean_name, decode_text, sorted_entries};
 use crate::{SessionSettings, TerminalSettings};
 
@@ -58,6 +61,33 @@ struct Left {
     flow: Vec<String>,
 }
 
+/// Reads Xshell's `Sessions` folder, an export of it (`.xts`) or one
+/// session file (`.xsh`).
+pub fn parse_path(path: &Path) -> Result<Report, String> {
+    let extension = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    match extension.as_deref() {
+        _ if path.is_dir() => parse_dir(path),
+        Some("xts") => parse_xts(path),
+        Some("xsh") => {
+            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let name = path
+                .file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut report = Report::default();
+            let mut left = Left::default();
+            add(&name, Vec::new(), &bytes, &mut report, &mut left);
+            finish(report, left, path)
+        }
+        _ => Err(format!(
+            "{}: not Xshell's Sessions folder, an export (.xts) or a session (.xsh)",
+            path.display()
+        )),
+    }
+}
+
 /// Reads Xshell's `Sessions` folder.
 pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     if !dir.is_dir() {
@@ -66,10 +96,69 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     let mut report = Report::default();
     let mut left = Left::default();
     walk(dir, &mut Vec::new(), &mut report, &mut left);
+    finish(report, left, dir)
+}
+
+/// The `.xsh` files of an export (`.xts`): those in its `Xshell` folder,
+/// with the folders under it.
+fn xts_sessions(archive: &mut Archive) -> Vec<(usize, Vec<String>, String)> {
+    archive
+        .names()
+        .into_iter()
+        .filter_map(|(i, name)| {
+            let mut parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty()).collect();
+            let file = parts.pop()?;
+            let stem = file
+                .strip_suffix(".xsh")
+                .or_else(|| file.strip_suffix(".XSH"))?;
+            if !parts.first()?.eq_ignore_ascii_case("Xshell") {
+                return None;
+            }
+            let folder = parts[1..].iter().map(|p| clean_name(p)).collect();
+            Some((i, folder, stem.to_string()))
+        })
+        .collect()
+}
+
+/// Reads an export of Xshell's sessions (`.xts`).
+pub fn parse_xts(path: &Path) -> Result<Report, String> {
+    let mut archive = Archive::open(path)?;
+    let mut report = Report::default();
+    let mut left = Left::default();
+    for (i, folder, name) in xts_sessions(&mut archive) {
+        if let Ok(bytes) = archive.read(i, MAX_SESSION_FILE) {
+            add(&name, folder, &bytes, &mut report, &mut left);
+        }
+    }
+    finish(report, left, path)
+}
+
+/// How many sessions an export (`.xts`) has.
+pub fn xts_count(path: &Path) -> usize {
+    Archive::open(path).map_or(0, |mut a| xts_sessions(&mut a).len())
+}
+
+/// A session file is a few kilobytes; one larger is not one.
+const MAX_SESSION_FILE: u64 = 1 << 20;
+
+/// One session file's contents, into `report`.
+fn add(name: &str, folder: Vec<String>, bytes: &[u8], report: &mut Report, left: &mut Left) {
+    let file = sections(&decode_text(bytes));
+    if let Some(settings) = convert(name, &file, report, left) {
+        report.sessions.push(Imported {
+            folder,
+            name: clean_name(name),
+            settings,
+        });
+    }
+}
+
+/// The notes, once every session is read; an error when there was none.
+fn finish(mut report: Report, left: Left, from: &Path) -> Result<Report, String> {
     if report.sessions.is_empty() && report.skipped.is_empty() {
         return Err(format!(
             "{}: no Xshell sessions (.xsh) in it",
-            dir.display()
+            from.display()
         ));
     }
     for (what, names, note) in [
@@ -112,14 +201,7 @@ fn walk(dir: &Path, trail: &mut Vec<String>, report: &mut Report, left: &mut Lef
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        let file = sections(&decode_text(&bytes));
-        if let Some(settings) = convert(name, &file, report, left) {
-            report.sessions.push(Imported {
-                folder: trail.clone(),
-                name: clean_name(name),
-                settings,
-            });
-        }
+        add(name, trail.clone(), &bytes, report, left);
     }
 }
 
@@ -430,6 +512,51 @@ UserName=netops
             notes.contains("1 serial session(s) use flow control"),
             "{notes}"
         );
+    }
+
+    #[test]
+    fn reads_an_export_and_a_single_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let utf16 = |text: &str| {
+            let mut bytes = vec![0xff, 0xfe];
+            for unit in text.replace('\n', "\r\n").encode_utf16() {
+                bytes.extend(unit.to_le_bytes());
+            }
+            bytes
+        };
+        let session = utf16(SSH);
+        let xts = dir.path().join("backup.xts");
+        crate::archive::write_test_archive(
+            &xts,
+            &[
+                ("xts.zcf", b"[SessionInfo]\r\nVersion=6.0\r\n"),
+                ("Xshell/core-sw.xsh", &session),
+                ("Xshell/Lab/Edge/edge.xsh", &session),
+                ("xsl/not-a-session.xsh", &session),
+            ],
+        );
+        assert_eq!(xts_count(&xts), 2);
+        let r = parse_path(&xts).unwrap();
+        let got: Vec<_> = r
+            .sessions
+            .iter()
+            .map(|s| (s.folder.join("/"), s.name.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("".to_string(), "core-sw"),
+                ("Lab/Edge".to_string(), "edge")
+            ]
+        );
+        assert_eq!(r.sessions[0].settings.host.as_deref(), Some("192.0.2.10"));
+
+        let one = dir.path().join("router.xsh");
+        std::fs::write(&one, &session).unwrap();
+        let r = parse_path(&one).unwrap();
+        assert_eq!(r.sessions.len(), 1);
+        assert_eq!(r.sessions[0].name, "router");
+        assert!(parse_path(&dir.path().join("x.txt")).is_err());
     }
 
     #[test]
