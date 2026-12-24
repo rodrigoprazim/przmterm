@@ -9,6 +9,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- **Setup Assistant**: the first time PrzmTerm starts with no settings, a
+  few optional steps set the theme, the settings folder, copy on select
+  and paste, session logs (on or off, folder, time on each line), import
+  the sessions of other terminals found on the computer and make the
+  password vault. *Help › Setup Assistant* opens it again. It takes the
+  place of the window of other terminals' sessions at the first start.
 - **Portable Windows program** (`…-windows-x86_64-portable.exe` in each
   release): one file, nothing to install; it keeps its settings, sessions,
   vault and logs in *PrzmTerm Data* beside it, and *Install and Restart*

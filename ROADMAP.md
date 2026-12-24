@@ -208,6 +208,8 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
 - [x] RPM package (`.rpm`) for Fedora, RHEL, Rocky, AlmaLinux and openSUSE
 - [x] Portable Windows program (`…-portable.exe`): one file, settings
   beside it in *PrzmTerm Data*, updated in place
+- [x] Setup Assistant at the first start (theme, settings folder, copy
+  and paste, logs, import from other terminals, password vault)
 - [x] Installer artwork: a styled macOS disk image window and branded
   Windows installer pages (`scripts/installer-art.py`)
 - [x] Find in the session (history and screen; every pane of a split tab
