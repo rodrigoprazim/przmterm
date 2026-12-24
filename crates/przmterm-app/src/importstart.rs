@@ -32,10 +32,12 @@ pub enum Source {
     ITerm2,
     /// A Royal TSX or Royal TS document (`.rtsz`).
     RoyalTs,
+    /// WezTerm's configuration, `wezterm.lua`.
+    WezTerm,
 }
 
 impl Source {
-    pub const ALL: [Source; 9] = [
+    pub const ALL: [Source; 10] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
@@ -45,6 +47,7 @@ impl Source {
         Source::SshConfig,
         Source::ITerm2,
         Source::RoyalTs,
+        Source::WezTerm,
     ];
 
     pub fn label(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Source {
             Source::ITerm2 => "iTerm2",
             Source::RoyalTs if cfg!(target_os = "macos") => "Royal TSX",
             Source::RoyalTs => "Royal TS",
+            Source::WezTerm => "WezTerm",
         }
     }
 
@@ -74,6 +78,7 @@ impl Source {
             Source::SshConfig => Some(Program::SshConfig),
             Source::ITerm2 => Some(Program::ITerm2),
             Source::RoyalTs => Some(Program::RoyalTs),
+            Source::WezTerm => Some(Program::WezTerm),
         }
     }
 
@@ -144,6 +149,12 @@ impl Source {
                  are listed as not imported; passwords stay behind. A folder holding a copy is \
                  looked through."
             }
+            Source::WezTerm => {
+                "Its configuration, wezterm.lua, read and never run: the ssh_domains and the \
+                 launch menu items that run ssh, as written there. Hosts that are in \
+                 ~/.ssh/config too are left out (import them from SSH config); lists built by \
+                 code cannot be read."
+            }
         }
     }
 
@@ -159,6 +170,7 @@ impl Source {
             Source::SshConfig => &[],
             Source::ITerm2 => &["json", "plist"],
             Source::RoyalTs => &["rtsz", "rtsx"],
+            Source::WezTerm => &["lua"],
         }
     }
 
@@ -174,6 +186,7 @@ impl Source {
             Source::SshConfig => "SSH configuration (config)",
             Source::ITerm2 => "iTerm2 profiles (.json) or preferences (.plist)",
             Source::RoyalTs => "Royal TS document (.rtsz)",
+            Source::WezTerm => "WezTerm configuration (wezterm.lua)",
         }
     }
 }
@@ -279,6 +292,7 @@ impl ImportStart {
                             Source::SshConfig => "~/.ssh/config",
                             Source::ITerm2 => "Profiles.json",
                             Source::RoyalTs => "document.rtsz",
+                            Source::WezTerm => "~/.wezterm.lua",
                         };
                         let file = || {
                             let dialog = rfd::FileDialog::new().set_title(source.pick_title());

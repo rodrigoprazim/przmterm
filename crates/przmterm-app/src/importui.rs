@@ -53,6 +53,7 @@ pub fn monogram(program: &str) -> String {
         "SSH config" => "SSH".into(),
         "iTerm2" => "iT".into(),
         "Royal TS" | "Royal TSX" => "RTS".into(),
+        "WezTerm" => "Wz".into(),
         other => other.chars().take(2).collect(),
     }
 }

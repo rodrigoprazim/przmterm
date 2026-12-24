@@ -36,6 +36,7 @@ pub mod securecrt;
 pub(crate) mod sshcmd;
 pub mod sshconfig;
 pub mod vault;
+pub mod wezterm;
 pub mod xshell;
 pub mod zoc;
 

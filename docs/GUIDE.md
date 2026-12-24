@@ -1096,8 +1096,14 @@ named after its first tag (`a/b` for folders in folders); *Royal TS*
 document password, whose folders come along and whose terminal
 connections (SSH and Telnet) become sessions with their host, port, user
 (their own or their folder's), key file and description; other kinds of
-connection are listed as not imported. **Back** in the next step returns
-to the window as it was left.
+connection are listed as not imported; *WezTerm* takes its
+configuration, `wezterm.lua` (in your home folder, or in
+`~/.config/wezterm`), which is read and never run: the `ssh_domains` and
+the `launch_menu` items that run `ssh`, as they are written there (a list
+built by code, such as a loop, cannot be read and is counted). WezTerm
+also uses the hosts of `~/.ssh/config` by itself: those are left out here
+and come in with *SSH config*. **Back** in the next step returns to the
+window as it was left.
 
 The program does not need to be installed: a folder holding a copy of its
 files (a backup, OneDrive, a disk from the old computer) can be chosen as
@@ -1113,8 +1119,9 @@ only the few files that tell whose they are.
 version's data folder, wherever Documents is), MobaXterm (its
 `MobaXterm.ini`), ZOC (each version's data folder, the one its options
 name or the one in Documents; on macOS the one in Application Support,
-and Documents is not looked at there), OpenSSH (`~/.ssh/config`) and, on
-macOS, iTerm2 (its preferences) and lists how many each has,
+and Documents is not looked at there), OpenSSH (`~/.ssh/config`),
+WezTerm (`wezterm.lua`) and, on macOS, iTerm2 (its preferences) and lists
+how many each has,
 with **Import** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come

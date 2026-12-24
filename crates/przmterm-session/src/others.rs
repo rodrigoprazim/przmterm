@@ -1,6 +1,6 @@
 //! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
-//! Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2 and Royal TS
-//! keep them, and how many there are, for PrzmTerm to offer to
+//! Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2, Royal TS and
+//! WezTerm keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -22,10 +22,12 @@ pub enum Program {
     ITerm2,
     /// A Royal TSX (macOS) or Royal TS (Windows) document.
     RoyalTs,
+    /// WezTerm's configuration, `wezterm.lua`.
+    WezTerm,
 }
 
 impl Program {
-    pub const ALL: [Program; 8] = [
+    pub const ALL: [Program; 9] = [
         Program::PuTTY,
         Program::SecureCrt,
         Program::Xshell,
@@ -34,6 +36,7 @@ impl Program {
         Program::SshConfig,
         Program::ITerm2,
         Program::RoyalTs,
+        Program::WezTerm,
     ];
 
     /// "PuTTY, SecureCRT, Xshell, MobaXterm and ZOC", or with `or`.
@@ -54,6 +57,7 @@ impl Program {
             Program::ITerm2 => "iTerm2",
             Program::RoyalTs if cfg!(target_os = "macos") => "Royal TSX",
             Program::RoyalTs => "Royal TS",
+            Program::WezTerm => "WezTerm",
         }
     }
 }
@@ -114,6 +118,7 @@ impl Found {
             (Location::Path(p), Program::SshConfig) => crate::sshconfig::parse_file(p),
             (Location::Path(p), Program::ITerm2) => crate::iterm2::parse_file(p),
             (Location::Path(p), Program::RoyalTs) => crate::royal::parse_file(p),
+            (Location::Path(p), Program::WezTerm) => crate::wezterm::parse_file(p),
         }
     }
 }
@@ -315,7 +320,8 @@ const FIND_MAX: usize = 30;
 /// folder or `.reg` export, Xshell's `Sessions` folder or `.xts` export,
 /// MobaXterm's `MobaXterm.ini` or `.mxtsessions`, ZOC's
 /// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`, iTerm2's
-/// preferences or JSON export, a Royal TS document (`.rtsz`). The newest first. Only names
+/// preferences or JSON export, a Royal TS document (`.rtsz`), WezTerm's
+/// `wezterm.lua`. The newest first. Only names
 /// are read, and the few files that say whether they are the program's.
 pub fn find_in(program: Program, dir: &Path) -> Vec<Found> {
     let mut found = Vec::new();
@@ -482,6 +488,12 @@ fn file_found(program: Program, path: &Path) -> Option<Found> {
         Program::RoyalTs if lower.ends_with(".rtsz") || lower.ends_with(".rtsx") => {
             found_at(program, None, path, crate::royal::count(path))
         }
+        Program::WezTerm
+            if (lower == "wezterm.lua" || lower == ".wezterm.lua")
+                && crate::wezterm::looks_like(&head(path)) =>
+        {
+            found_at(program, None, path, crate::wezterm::count(path))
+        }
         _ => None,
     }
 }
@@ -583,6 +595,18 @@ pub fn detect() -> Vec<Found> {
         if n > 0 {
             found.push(Found {
                 program: Program::ITerm2,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
+
+    if let Some(file) = crate::wezterm::user_config() {
+        let n = crate::wezterm::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::WezTerm,
                 version: None,
                 location: Location::Path(file),
                 sessions: n,

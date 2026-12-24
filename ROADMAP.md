@@ -256,7 +256,8 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   tunnels; `Include` followed), found on this computer too
 - [x] Import from iTerm2 (JSON export, preferences) and Royal TSX /
   Royal TS (`.rtsz` documents)
-- [ ] Import from Core Shell and Termius
+- [x] Import from WezTerm (`wezterm.lua`: SSH domains and launch menu
+  items written out there)
 
 **Gate:** the maintainer's own automation scripts in daily use and no open
 critical bugs.

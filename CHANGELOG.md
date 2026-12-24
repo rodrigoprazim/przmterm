@@ -20,6 +20,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Import from Royal TSX and Royal TS (an `.rtsz` document): folders, and
   terminal connections (SSH and Telnet) as sessions with host, port,
   user, key file and description.
+- Import from WezTerm (`wezterm.lua`, read and never run): the
+  `ssh_domains` and the launch menu items that run `ssh`; hosts that are
+  in `~/.ssh/config` too are left out, as they come in from there.
 - **Command after login** (*Automation* page of the session settings,
   `login_command`): an SSH session types it, with Enter, once the login is
   over and the prompt is up, each time it connects (`sudo -i`,
