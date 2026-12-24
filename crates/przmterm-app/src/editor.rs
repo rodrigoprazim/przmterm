@@ -228,6 +228,7 @@ pub struct Editor {
     x11_forwarding: Option<bool>,
     keywords: Option<String>,
     logon_script: String,
+    login_command: String,
     /// Kept as typed: a single space is a usual anti-idle text.
     anti_idle: String,
     anti_idle_interval: String,
@@ -317,6 +318,7 @@ fn field_label(key: &str) -> &'static str {
         "x11_forwarding" => "X11 forwarding",
         "keywords" => "keyword highlighting",
         "logon_script" => "logon script",
+        "login_command" => "command after login",
         "anti_idle" => "anti-idle text",
         "anti_idle_interval" => "anti-idle interval",
         "scp_shell" => "SCP shell",
@@ -386,6 +388,7 @@ impl Context {
             "x11_forwarding" => "no".into(),
             "keywords" => "none".into(),
             "logon_script" => "none".into(),
+            "login_command" => "none".into(),
             "anti_idle" => "off".into(),
             "anti_idle_interval" => przmterm_session::DEFAULT_ANTI_IDLE_INTERVAL.to_string(),
             "scp_shell" => "Default".into(),
@@ -661,6 +664,7 @@ impl Editor {
             x11_forwarding: s.x11_forwarding,
             keywords: s.keywords.clone(),
             logon_script: text(&s.logon_script),
+            login_command: text(&s.login_command),
             anti_idle: s.anti_idle.clone().unwrap_or_default(),
             anti_idle_interval: text(&s.anti_idle_interval),
             scp_shell: text(&s.scp_shell),
@@ -756,6 +760,7 @@ impl Editor {
             x11_forwarding: self.x11_forwarding,
             keywords: self.keywords.clone(),
             logon_script: opt(&self.logon_script),
+            login_command: opt(&self.login_command),
             anti_idle: (!self.anti_idle.is_empty()).then(|| self.anti_idle.clone()),
             anti_idle_interval: number("Anti-idle interval", &self.anti_idle_interval)?,
             scp_shell: opt(&self.scp_shell),
@@ -1155,7 +1160,7 @@ impl Editor {
                 Page::Ssh
             }
             "keywords" => Page::Keywords,
-            "logon_script" | "trigger" => Page::Automation,
+            "logon_script" | "login_command" | "trigger" => Page::Automation,
             k if k.starts_with("terminal.") => Page::Terminal,
             k if k.starts_with("log.") => Page::Logging,
             k if k.starts_with("mcp.") => Page::Mcp,
@@ -1217,7 +1222,7 @@ impl Editor {
                 "terminal.backspace",
             ],
             Page::Keywords => vec!["keywords"],
-            Page::Automation => vec!["logon_script", "trigger"],
+            Page::Automation => vec!["login_command", "logon_script", "trigger"],
             Page::Logging => vec![
                 "log.enabled",
                 "log.path",
@@ -1281,6 +1286,7 @@ impl Editor {
             "terminal.backspace" => self.backspace = None,
             "keywords" => self.keywords = None,
             "logon_script" => self.logon_script.clear(),
+            "login_command" => self.login_command.clear(),
             "trigger" => self.triggers = None,
             "log.enabled" => self.log = None,
             "log.path" => {
@@ -2265,8 +2271,25 @@ impl Editor {
         );
     }
 
-    /// The logon script and the triggers.
+    /// The command after login, the logon script and the triggers.
     fn automation_page(&mut self, ui: &mut egui::Ui, cx: &Context, errors: &Errors) {
+        section(ui, "Command after login", "", |ui| {
+            settings_row_help(
+                ui,
+                "Command",
+                "Typed at the first prompt (SSH)",
+                "Typed with Enter once the login is over and the prompt is up, each \
+                 time the session connects: sudo -i, tmux attach… The shell stays \
+                 open. Saved as plain text: keep passwords out of it.",
+                |ui| {
+                    Field::new(&mut self.login_command)
+                        .hint(&cx.hint("login_command"))
+                        .mono()
+                        .width(FIELD_WIDTH)
+                        .show(ui);
+                },
+            );
+        });
         section(ui, "Logon script", "", |ui| {
             let hint = cx.hint("logon_script");
             settings_row_help(

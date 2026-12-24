@@ -191,6 +191,13 @@ fn release_log_path(path: &std::path::Path) {
 /// The next pane's [`Pane::id`].
 static NEXT_PANE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// How long the output stays still before the command after login is
+/// typed: the prompt is up.
+const LOGIN_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
+/// The command after login is typed this long after the login, even if the
+/// output never stops.
+const LOGIN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// One terminal and the connection behind it.
 pub struct Pane {
     /// Stays the same while the pane lives, wherever it moves (another
@@ -221,6 +228,10 @@ pub struct Pane {
     last_sent: std::time::Instant,
     /// Output arrived since the connection started: the far end is up.
     heard: bool,
+    /// The session's command after login, until it is typed.
+    login_command: Option<String>,
+    /// When the login was first seen done, for the command after it.
+    logged_in_at: Option<std::time::Instant>,
     /// When output last arrived from the far end.
     pub last_output: Option<std::time::Instant>,
     /// Output arrived that nobody has seen: the pane was not on screen
@@ -365,6 +376,8 @@ impl Pane {
             launcher: None,
             last_sent: std::time::Instant::now(),
             heard: false,
+            login_command: None,
+            logged_in_at: None,
             last_output: None,
             unseen: false,
             alert: None,
@@ -729,6 +742,7 @@ impl Pane {
         if session.log_enabled {
             pane.start_log(env);
         }
+        pane.login_command = session.login_command.clone();
         pane.start_logon_script(env, waker);
         pane
     }
@@ -1009,6 +1023,38 @@ impl Pane {
         Some(now + every)
     }
 
+    /// Types the session's command after login, once: when the login is
+    /// over and the output has been still for [`LOGIN_QUIET`] (the prompt is
+    /// up), or [`LOGIN_WAIT`] after the login if it never is. Returns when
+    /// to check again.
+    pub fn login_command(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        self.login_command.as_ref()?;
+        if self.transport.is_closed() {
+            // The next connection (a reconnect) sets it again.
+            self.login_command = None;
+            return None;
+        }
+        // Not into the password or keychain question of the login.
+        if !self.heard || !self.transport.logged_in() || self.in_band_transfer() {
+            return Some(now + std::time::Duration::from_millis(250));
+        }
+        let since = *self.logged_in_at.get_or_insert(now);
+        let due = match self.last_output {
+            // Output since the login: the prompt, once it stops.
+            Some(t) if t >= since => (t + LOGIN_QUIET).min(since + LOGIN_WAIT),
+            _ => since + LOGIN_WAIT,
+        };
+        if now < due {
+            return Some(due);
+        }
+        let text = self.login_command.take()?;
+        // What the command is stays out of the log.
+        tracing::info!("typing the command after login");
+        self.enqueue(&[Chunk::Bytes(format!("{text}\r").into_bytes())]);
+        self.last_sent = now;
+        None
+    }
+
     /// Connects again on the same screen, keeping the scrollback and the log.
     pub fn reconnect(&mut self, env: &Env, waker: Waker) {
         let Some(session) = self.origin.clone() else {
@@ -1028,6 +1074,8 @@ impl Pane {
         self.transport = connect(&session, env, self.size(), waker.clone());
         self.closed_announced = false;
         self.heard = false;
+        self.login_command = session.login_command.clone();
+        self.logged_in_at = None;
         self.last_sent = std::time::Instant::now();
         if let Some(engine) = &mut self.triggers {
             engine.reset();
@@ -1634,6 +1682,47 @@ mod tests {
         assert!(pane.anti_idle(now + Duration::from_secs(5)).is_some());
         pane.run_queue(now + Duration::from_secs(5));
         assert_eq!(&*written.lock().unwrap(), b"#");
+    }
+
+    #[test]
+    fn the_command_after_login_waits_for_the_prompt() {
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+        let transport = Open {
+            written: Default::default(),
+            logged_in: Default::default(),
+        };
+        let (written, logged_in) = (transport.written.clone(), transport.logged_in.clone());
+        let mut pane = Pane::launcher();
+        pane.origin = Some(Session::quick_connect("10.0.0.1").unwrap());
+        pane.transport = Box::new(transport);
+        pane.login_command = Some("sudo -i".into());
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        // Nothing heard yet, then the password question: not now.
+        assert_eq!(pane.login_command(now), Some(now + ms(250)));
+        pane.heard = true;
+        pane.last_output = Some(now);
+        assert_eq!(pane.login_command(now), Some(now + ms(250)));
+        // Logged in, but no prompt yet: at the latest after LOGIN_WAIT.
+        logged_in.store(true, Ordering::Relaxed);
+        let t = now + ms(100);
+        assert_eq!(pane.login_command(t), Some(t + LOGIN_WAIT));
+        // The prompt arrives; typed once the output is still.
+        pane.last_output = Some(t + ms(200));
+        assert_eq!(
+            pane.login_command(t + ms(300)),
+            Some(t + ms(200) + LOGIN_QUIET)
+        );
+        pane.run_queue(t + ms(300));
+        assert!(written.lock().unwrap().is_empty());
+        assert_eq!(pane.login_command(t + ms(600)), None);
+        pane.run_queue(t + ms(600));
+        assert_eq!(&*written.lock().unwrap(), b"sudo -i\r");
+        // Only once.
+        assert_eq!(pane.login_command(t + ms(2000)), None);
+        pane.run_queue(t + ms(2000));
+        assert_eq!(&*written.lock().unwrap(), b"sudo -i\r");
     }
 
     #[test]

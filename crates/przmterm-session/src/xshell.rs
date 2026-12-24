@@ -52,8 +52,6 @@ fn number<T: std::str::FromStr>(s: &Sections, section: &str, key: &str) -> Optio
 /// What sessions do that PrzmTerm does not take over, for the notes.
 #[derive(Default)]
 struct Left {
-    /// Sessions that run a command after logging in.
-    commands: Vec<String>,
     /// Sessions that log in with a key from Xshell's own key store.
     stored_keys: Vec<String>,
     /// Serial sessions with flow control, which is not taken over.
@@ -75,11 +73,6 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
         ));
     }
     for (what, names, note) in [
-        (
-            "command after login",
-            &left.commands,
-            "session(s) run a command after logging in, which PrzmTerm does not do.",
-        ),
         (
             "flow control",
             &left.flow,
@@ -170,9 +163,7 @@ fn convert(
         if get(f, "CONNECTION:AUTHENTICATION", "UserKey").is_some() {
             left.stored_keys.push(name.to_string());
         }
-        if get(f, "CONNECTION:SSH", "RemoteCommand").is_some() {
-            left.commands.push(name.to_string());
-        }
+        s.login_command = get(f, "CONNECTION:SSH", "RemoteCommand").map(str::to_string);
         if number::<u8>(f, "CONNECTION:SSH", "ForwardX11") == Some(1) {
             s.x11_forwarding = Some(true);
         }
@@ -390,6 +381,7 @@ UserName=netops
         );
 
         let sw = &report.sessions[0].settings;
+        assert_eq!(sw.login_command.as_deref(), Some("uptime"));
         assert_eq!(sw.protocol, None, "SSH");
         assert_eq!(sw.host.as_deref(), Some("192.0.2.10"));
         assert_eq!(sw.port, Some(2222));
@@ -432,10 +424,7 @@ UserName=netops
         assert!(report.skipped.is_empty(), "{:?}", report.skipped);
         let notes = report.notes.join("\n");
         assert!(notes.contains("1 saved password"), "{notes}");
-        assert!(
-            notes.contains("1 session(s) run a command after logging in"),
-            "{notes}"
-        );
+        assert!(!notes.contains("command"), "imported, not a note: {notes}");
         assert!(notes.contains("capped"), "{notes}");
         assert!(
             notes.contains("1 serial session(s) use flow control"),

@@ -9,6 +9,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- **Command after login** (*Automation* page of the session settings,
+  `login_command`): an SSH session types it, with Enter, once the login is
+  over and the prompt is up, each time it connects (`sudo -i`,
+  `tmux attach`); the shell stays open. Importing from PuTTY or Xshell fills
+  it with their remote command.
+
 - Import from PuTTY (its registry key on Windows, a `.reg` file exported
   from it, or `~/.putty/sessions`), from Xshell (its `Sessions` folder) and
   from SecureCRT's `Config` folder as well as its XML export: host, port,

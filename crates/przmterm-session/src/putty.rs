@@ -201,7 +201,6 @@ pub fn registry_count() -> usize {
 #[derive(Default)]
 struct Left {
     ppk: Vec<String>,
-    commands: Vec<String>,
     proxies: Vec<String>,
 }
 
@@ -226,11 +225,6 @@ fn convert_all(sessions: Vec<(String, Values)>) -> Report {
             "PuTTY key",
             &left.ppk,
             "session(s) use a PuTTY key (.ppk): convert it in PuTTYgen (Conversions › Export OpenSSH key) and choose it in the session editor.",
-        ),
-        (
-            "command after login",
-            &left.commands,
-            "session(s) run a command after logging in, which PrzmTerm does not do.",
         ),
         (
             "proxy",
@@ -312,9 +306,7 @@ fn convert(
         if text(v, "PublicKeyFile").is_some() {
             left.ppk.push(name.to_string());
         }
-        if text(v, "RemoteCommand").is_some() {
-            left.commands.push(name.to_string());
-        }
+        s.login_command = text(v, "RemoteCommand").map(str::to_string);
         if number(v, "X11Forward") == Some(1) {
             s.x11_forwarding = Some(true);
         }
@@ -402,6 +394,7 @@ mod tests {
 "Protocol"="ssh"
 "PortNumber"=dword:000008ae
 "UserName"="netops"
+"RemoteCommand"="sudo -i"
 "PublicKeyFile"="C:\\Users\\someone\\keys\\lab.ppk"
 "ProxyMethod"=dword:00000000
 "Font"="Consolas"
@@ -445,6 +438,7 @@ mod tests {
         assert_eq!(sw.host.as_deref(), Some("192.0.2.10"));
         assert_eq!(sw.port, Some(2222));
         assert_eq!(sw.username.as_deref(), Some("netops"));
+        assert_eq!(sw.login_command.as_deref(), Some("sudo -i"));
         assert_eq!(sw.identity_file, None, "a .ppk key is not read");
         assert_eq!(sw.terminal.font.as_deref(), Some("Consolas"));
         assert_eq!(sw.terminal.font_size, Some(11));

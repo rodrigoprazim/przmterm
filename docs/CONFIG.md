@@ -183,6 +183,7 @@ Used when `protocol = "serial"`.
 | --- | --- | --- | --- |
 | `keywords` | text | none | Keyword set used to highlight the output: `<config>/keywords/<name>.toml`. Optional; deleting a set takes it out of the files that chose it, renaming one renames it there. |
 | `logon_script` | text | none | Script run each time the session connects. A bare name is looked for in `<config>/scripts`; a full path (or `~/…`) is used as it is. |
+| `login_command` | text | none | SSH: typed with Enter at the first prompt after the login, each time the session connects (`sudo -i`, `tmux attach`). The shell stays open. `""` turns an inherited one off. |
 | `anti_idle` | one character | none | Sent (without Enter) after `anti_idle_interval` seconds without typing, so the far end keeps an idle session open. |
 | `anti_idle_interval` | seconds | 60 | `0` turns anti-idle off. |
 | `scp_shell` | text | the login shell | The shell SCP file browsing runs its commands in: `/bin/bash`, `sudo su -`… |
