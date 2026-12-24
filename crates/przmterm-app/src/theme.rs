@@ -865,11 +865,15 @@ pub fn color_swatches(
 pub fn visible_scroll() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         foreground_color: true,
-        bar_width: 7.0,
-        dormant_background_opacity: 0.12,
-        dormant_handle_opacity: 0.45,
-        active_handle_opacity: 0.6,
-        interact_handle_opacity: 0.8,
+        bar_width: 8.0,
+        handle_min_length: 24.0,
+        bar_inner_margin: 6.0,
+        dormant_background_opacity: 0.18,
+        active_background_opacity: 0.3,
+        interact_background_opacity: 0.4,
+        dormant_handle_opacity: 0.5,
+        active_handle_opacity: 0.7,
+        interact_handle_opacity: 0.9,
         ..egui::style::ScrollStyle::solid()
     }
 }

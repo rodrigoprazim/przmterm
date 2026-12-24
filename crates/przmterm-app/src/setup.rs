@@ -15,7 +15,7 @@ use przmterm_session::preferences::{Look, PasteButton, Preferences};
 
 use crate::icons::Icon;
 use crate::othersfind::{OthersResult, OthersWindow};
-use crate::widgets::{segmented_control, settings_row, toggle_switch};
+use crate::widgets::{segmented_control, toggle_switch};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
@@ -141,8 +141,37 @@ pub struct Context<'a> {
 /// The height of a step's title and words, and of its content: every step
 /// is as tall, so the window keeps its size from one to the next.
 const HEAD_HEIGHT: f32 = 66.0;
-const BODY_HEIGHT: f32 = 340.0;
-const WIDTH: f32 = 560.0;
+const BODY_HEIGHT: f32 = 400.0;
+const WIDTH: f32 = 580.0;
+
+// The layout's measures, in one place to tune them.
+/// Inside a card, around its options.
+const CARD_PADDING: i8 = 18;
+/// The height of an option with a line about it, and of one without.
+const ROW_HEIGHT: f32 = 54.0;
+const ROW_HEIGHT_SINGLE: f32 = 44.0;
+/// Between an option and the line under it, above and below.
+const DIVIDER_GAP: f32 = 6.0;
+/// How strong a line between options is (0 to 1).
+const DIVIDER_ALPHA: f32 = 0.85;
+/// The least room between an option's words and its control.
+const LABEL_GAP: f32 = 24.0;
+/// Between two controls of one option, and a swatch and its name.
+const CONTROL_GAP: f32 = 20.0;
+const SWATCH_LABEL_GAP: f32 = 8.0;
+/// Between a group's name and its card, and after the card.
+const GROUP_TITLE_GAP: f32 = 6.0;
+const GROUP_GAP: f32 = 16.0;
+/// The terminal preview: room above it, inside it, and its height.
+const PREVIEW_GAP: f32 = 16.0;
+const PREVIEW_PADDING: f32 = 14.0;
+const PREVIEW_HEIGHT: f32 = 48.0;
+/// Between the content and the footer's line, and the line and buttons.
+const FOOTER_GAP: f32 = 12.0;
+/// Between an option's icon and its name.
+const ICON_GAP: f32 = 12.0;
+/// Between a card and the words under it.
+const NOTE_GAP: f32 = 2.0;
 
 pub struct SetupWizard {
     step: usize,
@@ -241,7 +270,9 @@ impl SetupWizard {
                             });
                     },
                 );
-                ui.add_space(14.0);
+                ui.add_space(FOOTER_GAP);
+                divider_line(ui);
+                ui.add_space(FOOTER_GAP);
                 ui.horizontal(|ui| {
                     if !last && ui.link("Skip setup").clicked() {
                         result = SetupResult::Close;
@@ -329,26 +360,25 @@ impl SetupWizard {
         let look = &mut self.look;
         let term = &mut self.term;
         group(ui, "Appearance", |ui| {
-            settings_row(ui, "Theme", "System follows the computer's mode", |ui| {
+            option_row(ui, "Theme", "System follows the computer's mode", |ui| {
                 segmented_control(ui, look, &Look::ALL.map(|l| (l, l.label())))
             });
             divider(ui);
-            settings_row(
+            option_row(
                 ui,
                 "Terminal colors",
                 "Unless a session sets its own",
                 |ui| {
-                    ui.horizontal(|ui| {
-                        crate::colorpick::button(ui, &mut term.background);
-                        ui.label("Background");
-                        ui.add_space(12.0);
-                        crate::colorpick::button(ui, &mut term.foreground);
-                        ui.label("Text");
-                    });
+                    ui.spacing_mut().item_spacing.x = SWATCH_LABEL_GAP;
+                    crate::colorpick::button(ui, &mut term.background);
+                    ui.label("Background");
+                    ui.add_space(CONTROL_GAP);
+                    crate::colorpick::button(ui, &mut term.foreground);
+                    ui.label("Text");
                 },
             );
             divider(ui);
-            settings_row(ui, "Cursor", "", |ui| {
+            option_row(ui, "Cursor", "", |ui| {
                 segmented_control(
                     ui,
                     &mut term.cursor,
@@ -360,14 +390,12 @@ impl SetupWizard {
                 )
             });
             divider(ui);
-            settings_row(ui, "Cursor color", "", |ui| {
-                ui.horizontal(|ui| {
-                    crate::colorpick::button(ui, &mut term.cursor_color);
-                    ui.add_space(12.0);
-                    toggle_switch(ui, &mut term.cursor_blink, "Blinking");
-                });
+            option_row(ui, "Cursor color", "", |ui| {
+                crate::colorpick::button(ui, &mut term.cursor_color);
+                ui.add_space(CONTROL_GAP);
+                toggle_switch(ui, &mut term.cursor_blink, "Blinking");
             });
-            divider(ui);
+            ui.add_space(PREVIEW_GAP);
             preview(ui, term);
         });
         if self.look != before {
@@ -379,14 +407,14 @@ impl SetupWizard {
 
     fn mouse_step(&mut self, ui: &mut egui::Ui) -> SetupResult {
         group(ui, "Mouse", |ui| {
-            settings_row(
+            option_row(
                 ui,
                 "Copy on select",
                 "What you select is copied at once, without a key",
                 |ui| toggle_switch(ui, &mut self.copy_on_select, ""),
             );
             divider(ui);
-            settings_row(
+            option_row(
                 ui,
                 "Paste with",
                 if self.paste == Some(PasteButton::Right) {
@@ -412,7 +440,7 @@ impl SetupWizard {
 
     fn logging_step(&mut self, ui: &mut egui::Ui, app: &Context) -> SetupResult {
         group(ui, "Logs", |ui| {
-            settings_row(
+            option_row(
                 ui,
                 "Log every session",
                 "A session can still turn it off or on in its own settings",
@@ -424,7 +452,7 @@ impl SetupWizard {
                     .folder
                     .map(|d| d.join(przmterm_session::LOGS_DIR).display().to_string())
                     .unwrap_or_default();
-                crate::widgets::settings_row_wide(ui, "Folder", "", |ui| {
+                wide_row(ui, "Folder", "Where the log files go", |ui| {
                     let width = ui.available_width();
                     crate::widgets::path_field_labelled(
                         ui,
@@ -442,7 +470,7 @@ impl SetupWizard {
                     );
                 });
                 divider(ui);
-                settings_row(
+                option_row(
                     ui,
                     "Time on each line",
                     "Each line starts with the time it arrived",
@@ -452,6 +480,174 @@ impl SetupWizard {
         });
         SetupResult::Open
     }
+}
+
+/// An option across the card: its name (and a line about it, smaller and
+/// grey) on the left, its control against the card's right edge, the two
+/// centred on each other in a row of at least [`ROW_HEIGHT`] (or
+/// [`ROW_HEIGHT_SINGLE`]). The sizes of the last frame, kept in memory,
+/// place the control at the right and in the middle; the row settles in
+/// the first frames.
+fn option_row<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    about: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    option_row_with(ui, None, label, about, add)
+}
+
+/// [`option_row`] with an icon before the name; the control may be
+/// nothing, and the words then take the whole width.
+fn option_row_with<R>(
+    ui: &mut egui::Ui,
+    icon: Option<(Icon, egui::Color32)>,
+    label: &str,
+    about: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let pal = crate::theme::p();
+    let id = ui.scope_id().with(("setup-option", label));
+    let interact = ui.spacing().interact_size.y;
+    // Words' height, control's height and width, as last drawn (the width
+    // below 0 before the first time).
+    let (left_h, right_h, right_w) = ui
+        .data(|d| d.get_temp::<(f32, f32, f32)>(id))
+        .unwrap_or((interact, interact, -1.0));
+    let width = ui.available_width();
+    let least = if about.is_empty() {
+        ROW_HEIGHT_SINGLE
+    } else {
+        ROW_HEIGHT
+    };
+    let row_h = left_h.max(right_h).max(least);
+    let top = ui.cursor().min;
+    // The words take what the control leaves (half, before the control's
+    // width is known: nothing may stick out of the window even once, as a
+    // window does not shrink back).
+    let right_w = right_w.min(width - 140.0 - LABEL_GAP);
+    let left_w = if right_w > 0.0 {
+        width - right_w - LABEL_GAP
+    } else if right_w == 0.0 {
+        width
+    } else {
+        width / 2.0 - LABEL_GAP
+    };
+    let left_rect = egui::Rect::from_min_size(
+        egui::pos2(top.x, top.y + (row_h - left_h) / 2.0),
+        egui::vec2(left_w, left_h.max(1.0)),
+    );
+    let left = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(left_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| {
+                ui.set_width(left_w);
+                let words = |ui: &mut egui::Ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.label(
+                        egui::RichText::new(label)
+                            .font(egui::FontId::new(
+                                crate::theme::TEXT_BODY,
+                                crate::theme::medium(),
+                            ))
+                            .color(pal.text_primary),
+                    );
+                    if !about.is_empty() {
+                        ui.label(
+                            egui::RichText::new(about)
+                                .font(crate::theme::caption_font())
+                                .color(pal.text_secondary),
+                        );
+                    }
+                };
+                match icon {
+                    Some((icon, color)) => {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = ICON_GAP;
+                            crate::icons::label(ui, icon, color);
+                            ui.vertical(words);
+                        });
+                    }
+                    None => words(ui),
+                }
+            },
+        )
+        .response
+        .rect;
+    // The control: left to right inside, against the right edge.
+    let right_left = if right_w >= 0.0 {
+        top.x + width - right_w
+    } else {
+        top.x + left_w + LABEL_GAP
+    };
+    // Only as tall as the control, in the row's middle: a centred layout
+    // fills the height it is given, which would be measured as the
+    // control's and keep the row as tall as it ever was.
+    let right_rect = egui::Rect::from_min_max(
+        egui::pos2(right_left, top.y + (row_h - right_h) / 2.0),
+        egui::pos2(top.x + width, top.y + (row_h + right_h) / 2.0),
+    );
+    let right = ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(right_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            // A control's words keep to one line.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            add(ui)
+        },
+    );
+    let drawn = right.response.rect;
+    let sizes = (left.height(), drawn.height(), drawn.width());
+    let moved = (sizes.0 - left_h).abs() > 0.5
+        || (sizes.1 - right_h).abs() > 0.5
+        || (sizes.2 - right_w).abs() > 0.5;
+    if moved {
+        ui.data_mut(|d| d.insert_temp(id, sizes));
+        ui.ctx().request_repaint();
+    }
+    let height = sizes.0.max(sizes.1).max(least);
+    ui.allocate_rect(
+        egui::Rect::from_min_size(top, egui::vec2(width, height)),
+        egui::Sense::hover(),
+    );
+    right.inner
+}
+
+/// An option whose control takes the card's width (a path): its name and
+/// line above, the control under them, with the room above and below of
+/// an [`option_row`].
+fn wide_row<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    about: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let pal = crate::theme::p();
+    let pad = (ROW_HEIGHT_SINGLE - ui.spacing().interact_size.y) / 2.0;
+    ui.add_space(pad);
+    ui.label(
+        egui::RichText::new(label)
+            .font(egui::FontId::new(
+                crate::theme::TEXT_BODY,
+                crate::theme::medium(),
+            ))
+            .color(pal.text_primary),
+    );
+    if !about.is_empty() {
+        ui.add_space(3.0);
+        ui.label(
+            egui::RichText::new(about)
+                .font(crate::theme::caption_font())
+                .color(pal.text_secondary),
+        );
+    }
+    ui.add_space(8.0);
+    let inner = add(ui);
+    ui.add_space(pad);
+    inner
 }
 
 /// A group of options: its name in small capitals, then a card holding
@@ -464,42 +660,70 @@ fn group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             .strong()
             .color(pal.text_secondary),
     );
-    ui.add_space(4.0);
-    crate::importui::card(ui, add);
-    ui.add_space(12.0);
+    ui.add_space(GROUP_TITLE_GAP);
+    egui::Frame::new()
+        .fill(crate::importui::mix(pal.bg_surface, pal.bg_input, 0.55))
+        .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(CARD_PADDING, CARD_PADDING - 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+    ui.add_space(GROUP_GAP);
 }
 
-/// A thin line across a card, between two options.
+/// The line between two options in a card, with room above and below.
 fn divider(ui: &mut egui::Ui) {
-    ui.add_space(4.0);
+    ui.add_space(DIVIDER_GAP);
+    divider_line(ui);
+    ui.add_space(DIVIDER_GAP);
+}
+
+/// A thin, soft line across.
+fn divider_line(ui: &mut egui::Ui) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().hline(
         rect.x_range(),
         rect.top(),
-        egui::Stroke::new(1.0, crate::theme::p().border_subtle),
+        egui::Stroke::new(
+            1.0,
+            crate::theme::p()
+                .border_subtle
+                .gamma_multiply(DIVIDER_ALPHA),
+        ),
     );
-    ui.add_space(5.0);
+    ui.add_space(1.0);
 }
 
 /// The terminal as the choices make it: a prompt in its colours, and the
 /// cursor after it in its shape and colour.
 fn preview(ui: &mut egui::Ui, term: &TermChoice) {
     let pal = crate::theme::p();
+    ui.label(
+        egui::RichText::new("Preview")
+            .font(crate::theme::caption_font())
+            .color(pal.text_secondary),
+    );
+    ui.add_space(6.0);
     let font = egui::FontId::monospace(crate::theme::TEXT_BODY);
     let prompt = "user@host:~$ ";
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), PREVIEW_HEIGHT),
+        egui::Sense::hover(),
+    );
     let cell = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
     let painter = ui.painter();
     painter.rect(
         rect,
-        egui::CornerRadius::same(6),
+        egui::CornerRadius::same(8),
         crate::view::rgb(term.background),
-        egui::Stroke::new(1.0, pal.border_subtle),
+        egui::Stroke::new(1.0, pal.border_strong),
         egui::StrokeKind::Inside,
     );
     let text = painter.text(
-        egui::pos2(rect.left() + 12.0, rect.center().y),
+        egui::pos2(rect.left() + PREVIEW_PADDING, rect.center().y),
         egui::Align2::LEFT_CENTER,
         prompt,
         font.clone(),
@@ -530,43 +754,27 @@ fn folder_step(ui: &mut egui::Ui, app: &Context) -> SetupResult {
         .folder
         .map(|d| d.display().to_string())
         .unwrap_or_default();
-    crate::importui::card(ui, |ui| {
-        ui.horizontal(|ui| {
-            crate::icons::label(ui, Icon::Folder, pal.folder);
-            ui.add_space(4.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    group(ui, "Settings folder", |ui| {
+        option_row_with(
+            ui,
+            Some((Icon::Folder, pal.folder)),
+            "In use",
+            &place,
+            |ui| {
                 if app.folder_fixed.is_none()
                     && crate::widgets::secondary_button(ui, "Change").clicked()
                 {
                     result = SetupResult::ChooseFolder;
                 }
-                ui.add_space(8.0);
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.label(
-                        egui::RichText::new("In use")
-                            .small()
-                            .color(pal.text_secondary),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(&place)
-                                .font(egui::FontId::monospace(crate::theme::TEXT_SMALL))
-                                .color(pal.text_primary),
-                        )
-                        .truncate(),
-                    )
-                    .on_hover_text(&place);
-                });
-            });
-        });
+            },
+        );
     });
-    ui.add_space(10.0);
-    ui.label(
-        egui::RichText::new(app.folder_fixed.unwrap_or(
+    note(
+        ui,
+        app.folder_fixed.unwrap_or(
             "Choose another folder now, before sessions come in, or keep this one: \
              it can be changed later in Settings › General.",
-        ))
-        .color(pal.text_secondary),
+        ),
     );
     result
 }
@@ -581,22 +789,27 @@ fn import_step(ui: &mut egui::Ui, app: &mut Context) -> SetupResult {
             if let OthersResult::Import(row) = asked {
                 result = SetupResult::Import(row);
             }
+            ui.add_space(8.0);
+            if ui.link("Import from a file").clicked() {
+                result = SetupResult::ImportFile;
+            }
         }
         _ => {
-            crate::importui::card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    crate::icons::label(ui, Icon::Search, pal.text_secondary);
-                    ui.label(
-                        "No sessions of other terminals were found on this computer. \
-                         An export or a backup can be imported from a file.",
-                    );
-                });
+            group(ui, "Other terminals", |ui| {
+                option_row_with(
+                    ui,
+                    Some((Icon::Search, pal.text_secondary)),
+                    "Nothing found",
+                    "No sessions of other terminals are on this computer. An export or \
+                     a backup can be imported from a file.",
+                    |ui| {
+                        if crate::widgets::secondary_button(ui, "Import from a File").clicked() {
+                            result = SetupResult::ImportFile;
+                        }
+                    },
+                );
             });
         }
-    }
-    ui.add_space(8.0);
-    if ui.link("Import from a file").clicked() {
-        result = SetupResult::ImportFile;
     }
     result
 }
@@ -604,37 +817,33 @@ fn import_step(ui: &mut egui::Ui, app: &mut Context) -> SetupResult {
 fn vault_step(ui: &mut egui::Ui, app: &Context) -> SetupResult {
     let pal = crate::theme::p();
     let mut result = SetupResult::Open;
-    crate::importui::card(ui, |ui| {
-        ui.horizontal(|ui| {
-            if app.vault_made {
-                crate::icons::label(ui, Icon::Check, pal.success);
-                ui.label("The vault is ready. Sessions can keep their passwords in it.");
-            } else {
-                crate::icons::label(ui, Icon::Lock, pal.text_secondary);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    group(ui, "Vault", |ui| {
+        if app.vault_made {
+            option_row_with(
+                ui,
+                Some((Icon::Check, pal.success)),
+                "The vault is ready",
+                "Sessions can keep their passwords in it",
+                |_| {},
+            );
+        } else {
+            option_row_with(
+                ui,
+                Some((Icon::Lock, pal.text_secondary)),
+                "No vault yet",
+                "It can also be made later, from Tools",
+                |ui| {
                     if crate::widgets::primary_button(ui, "Create the Vault").clicked() {
                         result = SetupResult::CreateVault;
                     }
-                    ui.add_space(8.0);
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.label("No vault yet.");
-                        ui.label(
-                            egui::RichText::new("It can also be made later, from Tools.")
-                                .small()
-                                .color(pal.text_secondary),
-                        );
-                    });
-                });
-            }
-        });
+                },
+            );
+        }
     });
-    ui.add_space(10.0);
-    ui.label(
-        egui::RichText::new(
-            "Keep the master password somewhere safe: without it, what the vault holds \
-             cannot be read, not even by PrzmTerm.",
-        )
-        .color(pal.text_secondary),
+    note(
+        ui,
+        "Keep the master password somewhere safe: without it, what the vault holds \
+         cannot be read, not even by PrzmTerm.",
     );
     result
 }
@@ -663,29 +872,21 @@ fn done_step(ui: &mut egui::Ui) -> SetupResult {
             "Opens again from Help › Setup Assistant.",
         ),
     ];
-    for (i, (icon, title, text)) in tips.into_iter().enumerate() {
-        if i > 0 {
-            ui.add_space(6.0);
+    group(ui, "Good to know", |ui| {
+        for (i, (icon, title, text)) in tips.into_iter().enumerate() {
+            if i > 0 {
+                divider(ui);
+            }
+            option_row_with(ui, Some((icon, pal.primary)), title, text, |_| {});
         }
-        crate::importui::card(ui, |ui| {
-            ui.horizontal(|ui| {
-                crate::icons::label(ui, icon, pal.primary);
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(title)
-                            .font(egui::FontId::new(
-                                crate::theme::TEXT_BODY,
-                                crate::theme::semibold(),
-                            ))
-                            .color(pal.text_primary),
-                    );
-                    ui.label(egui::RichText::new(text).small().color(pal.text_secondary));
-                });
-            });
-        });
-    }
+    });
     SetupResult::Open
+}
+
+/// Words under a card, in the secondary colour.
+fn note(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(NOTE_GAP);
+    ui.label(egui::RichText::new(text).color(crate::theme::p().text_secondary));
 }
 
 #[cfg(test)]
@@ -735,7 +936,7 @@ mod tests {
             let mut wizard = SetupWizard::new(&prefs, log.clone(), term);
             wizard.step = step;
             let name = format!("setup-{}", step + 1);
-            let path = crate::snapshot::snapshot(&name, egui::vec2(900.0, 640.0), |ctx| {
+            let path = crate::snapshot::snapshot(&name, egui::vec2(900.0, 780.0), |ctx| {
                 wizard.show(
                     ctx,
                     Context {
@@ -747,6 +948,22 @@ mod tests {
                 );
             });
             eprintln!("{}", path.display());
+        }
+        // Nothing found, and a vault already made.
+        for (name, step, vault_made) in [("setup-5-empty", 4, false), ("setup-6-ready", 5, true)] {
+            let mut wizard = SetupWizard::new(&prefs, log.clone(), term);
+            wizard.step = step;
+            crate::snapshot::snapshot(name, egui::vec2(900.0, 780.0), |ctx| {
+                wizard.show(
+                    ctx,
+                    Context {
+                        folder: Some(&folder),
+                        folder_fixed: None,
+                        others: None,
+                        vault_made,
+                    },
+                );
+            });
         }
     }
 }
