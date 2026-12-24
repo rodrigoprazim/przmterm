@@ -26,13 +26,15 @@ pub enum AppCommand {
     SettingsFolder,
     ScriptGuide,
     Website,
+    /// The setup assistant.
+    SetupAssistant,
     /// Quit, asking first when sessions are open (unlike the system's).
     Quit,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl AppCommand {
-    const ALL: [AppCommand; 10] = [
+    const ALL: [AppCommand; 11] = [
         Self::About,
         Self::CheckUpdates,
         Self::Appearance,
@@ -42,6 +44,7 @@ impl AppCommand {
         Self::SettingsFolder,
         Self::ScriptGuide,
         Self::Website,
+        Self::SetupAssistant,
         Self::Quit,
     ];
 
@@ -56,6 +59,7 @@ impl AppCommand {
             Self::SettingsFolder => "settings-folder",
             Self::ScriptGuide => "script-guide",
             Self::Website => "website",
+            Self::SetupAssistant => "setup-assistant",
             Self::Quit => "quit",
         }
     }

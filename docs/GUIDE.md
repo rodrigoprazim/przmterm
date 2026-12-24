@@ -25,6 +25,18 @@ How to use PrzmTerm, task by task. Two references go with it: the
 
 ## First steps
 
+The first time PrzmTerm starts with no settings (a new install, a new
+portable copy), the **Setup Assistant** opens: seven short steps, each
+optional, whose choices are all in *Settings* too. The theme; where the
+settings live (a synced folder can be chosen before any session comes
+in); copy on select and the mouse button that pastes; whether every
+session is logged, in which folder and with the time on each line (kept
+in the session defaults); the sessions of other terminals found on this
+computer, each imported with one click (or an export, from a file); the
+password vault; and a few things worth knowing. *Next* keeps what a step
+set, *Skip setup* leaves the rest as it is, and *Help › Setup Assistant*
+opens it again at any time.
+
 The window has the **menus** and **Quick connect** at the top, the
 **side panel** on the left, the **tabs** on the right and the **status
 bar** at the bottom. The side panel shows the sessions or the scripts: its
