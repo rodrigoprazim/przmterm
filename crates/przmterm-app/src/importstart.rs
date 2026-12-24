@@ -83,10 +83,10 @@ impl Source {
                  (a backup, OneDrive…) is looked through."
             }
             Source::PuTTY => {
-                "The sessions exported from the registry, a .reg file (reg export \
-                 HKCU\\Software\\SimonTatham\\PuTTY\\Sessions putty.reg), or the \
-                 ~/.putty/sessions folder. PuTTY keeps no passwords. A folder holding a \
-                 copy (a backup, OneDrive…) is looked through."
+                "Its key exported from the registry, a .reg file (reg export \
+                 HKCU\\Software\\SimonTatham\\PuTTY putty.reg: sessions and host keys), \
+                 or the ~/.putty/sessions folder. PuTTY keeps no passwords. A folder \
+                 holding a copy (a backup, OneDrive…) is looked through."
             }
             Source::Xshell => {
                 "Its export, an .xts file (File › Export there), or its Sessions folder \
@@ -238,12 +238,13 @@ impl ImportStart {
                                 .map(|p| p.display().to_string())
                         };
                         let field = if source == Source::PrzmTerm {
-                            crate::widgets::path_field(
+                            crate::widgets::path_field_labelled(
                                 ui,
                                 &mut self.path,
                                 hint,
                                 field_width,
                                 None,
+                                "Browse",
                                 file,
                             )
                         } else {
@@ -315,7 +316,16 @@ impl ImportStart {
                             result = StartResult::Cancel;
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            if crate::widgets::secondary_button(ui, "Find on This Computer…")
+                            let find = crate::icons::icon_text_button(
+                                ui,
+                                crate::icons::Icon::Search,
+                                ui.visuals().text_color(),
+                                "Find on This Computer",
+                                None,
+                                None,
+                            );
+                            crate::widgets::focus_ring(ui, &find);
+                            if find
                                 .on_hover_text(
                                     "Look for other terminals' sessions on this computer",
                                 )
@@ -371,5 +381,21 @@ mod tests {
                 "{source:?}: {size:?}, not {first:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use super::*;
+
+    #[test]
+    #[ignore = "writes a picture to look at"]
+    fn snapshot_start() {
+        let mut start = ImportStart::new(Source::Zoc);
+        start.path = r"C:\Users\someone\OneDrive\Backup".into();
+        let path = crate::snapshot::snapshot("start", egui::vec2(800.0, 520.0), |ctx| {
+            start.show(ctx);
+        });
+        eprintln!("{}", path.display());
     }
 }

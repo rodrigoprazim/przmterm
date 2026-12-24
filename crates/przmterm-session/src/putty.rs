@@ -71,9 +71,16 @@ fn number(v: &Values, key: &str) -> Option<u32> {
 /// or *Export* in the Registry Editor): UTF-16 or UTF-8.
 pub fn parse_reg(text: &str) -> Result<Report, String> {
     let mut sessions: Vec<(String, Values)> = Vec::new();
+    // PuTTY's accepted host keys, when the export has them (all of PuTTY's
+    // key exported, not only its sessions).
+    let mut host_keys: Vec<String> = Vec::new();
+    let mut in_host_keys = false;
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         if let Some(path) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            in_host_keys = path
+                .to_ascii_lowercase()
+                .ends_with(r"\simontatham\putty\sshhostkeys");
             let marker = r"\simontatham\putty\sessions\";
             // Another key (the host keys, PuTTY's own): an empty name, so
             // that its values are dropped below.
@@ -94,6 +101,16 @@ pub fn parse_reg(text: &str) -> Result<Report, String> {
         let Some((name, value)) = rest.split_once("\"=") else {
             continue;
         };
+        if in_host_keys {
+            if let Some(key) = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .and_then(|v| crate::hostkeys::from_putty(name, v))
+            {
+                host_keys.push(key);
+            }
+            continue;
+        }
         let value = if let Some(hex) = value.strip_prefix("dword:") {
             match u32::from_str_radix(hex.trim(), 16) {
                 Ok(n) => Value::Number(n),
@@ -110,7 +127,9 @@ pub fn parse_reg(text: &str) -> Result<Report, String> {
     if sessions.is_empty() {
         return Err("no PuTTY sessions in it (no …\\SimonTatham\\PuTTY\\Sessions\\… keys)".into());
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    report.known_hosts = host_keys;
+    Ok(report)
 }
 
 /// The sessions of PuTTY's folder on Linux and macOS (`~/.putty/sessions`).
@@ -136,7 +155,18 @@ pub fn parse_dir(dir: &Path) -> Result<Report, String> {
     if sessions.is_empty() {
         return Err(format!("{}: no PuTTY sessions in it", dir.display()));
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    // ~/.putty/sshhostkeys: `rsa2@22:host 0x…,0x…` a line.
+    if let Some(file) = dir.parent().map(|p| p.join("sshhostkeys"))
+        && let Ok(bytes) = std::fs::read(file)
+    {
+        report.known_hosts = decode_text(&bytes)
+            .lines()
+            .filter_map(|l| l.trim().split_once(' '))
+            .filter_map(|(name, value)| crate::hostkeys::from_putty(name, value.trim()))
+            .collect();
+    }
+    Ok(report)
 }
 
 /// A `.reg` file, or PuTTY's `sessions` folder.
@@ -178,7 +208,17 @@ pub fn parse_registry() -> Result<Report, String> {
     if sessions.is_empty() {
         return Err("PuTTY has no saved sessions".into());
     }
-    Ok(convert_all(sessions))
+    let mut report = convert_all(sessions);
+    if let Ok(keys) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\SimonTatham\PuTTY\SshHostKeys")
+    {
+        report.known_hosts = keys
+            .enum_values()
+            .filter_map(Result::ok)
+            .filter_map(|(name, raw)| crate::hostkeys::from_putty(&name, raw.to_string().trim()))
+            .collect();
+    }
+    Ok(report)
 }
 
 /// How many sessions this user's registry has, without reading them.
@@ -319,7 +359,43 @@ fn convert(
         left.proxies.push(name.to_string());
     }
     s.terminal = terminal(v, report);
+    extras(v, &mut s, report);
     Some(s)
+}
+
+/// The log (`LogType` 1 or 2: printable or all output; `LogFileName` with
+/// `&H` the host, `&Y` `&M` `&D` the date, `&T` the time), the keepalive
+/// (`PingIntervalSecs`), the terminal type (xterm, PuTTY's default, left
+/// to PrzmTerm's) and the colours changed from PuTTY's own (`Colour0` the
+/// text, `Colour2` the background, `Colour5` the cursor).
+fn extras(v: &Values, s: &mut SessionSettings, report: &mut Report) {
+    if matches!(number(v, "LogType"), Some(1 | 2)) {
+        s.log.enabled = Some(true);
+    }
+    if let Some(name) = text(v, "LogFileName") {
+        let codes = [
+            ('H', "%H"),
+            ('Y', "%Y"),
+            ('M', "%M"),
+            ('D', "%D"),
+            ('T', "%h%m%s"),
+        ];
+        s.log.path = Some(crate::common::log_template(name, '&', &codes, report));
+    }
+    if let Some(secs) = number(v, "PingIntervalSecs").filter(|&n| n > 0) {
+        s.keepalive = Some(secs);
+    }
+    s.terminal.term_type = text(v, "TerminalType")
+        .filter(|t| !t.eq_ignore_ascii_case("xterm"))
+        .map(str::to_string);
+    let colour = |key: &str, putty_default: &str| {
+        text(v, key)
+            .filter(|c| c.replace(' ', "") != putty_default)
+            .and_then(crate::common::rgb_triple)
+    };
+    s.terminal.foreground = colour("Colour0", "187,187,187");
+    s.terminal.background = colour("Colour2", "0,0,0");
+    s.terminal.cursor_color = colour("Colour5", "0,255,0");
 }
 
 /// `PortForwardings`: comma-separated `L8080=host:80`, `R9090=host:22`,
@@ -395,6 +471,12 @@ mod tests {
 "PortNumber"=dword:000008ae
 "UserName"="netops"
 "RemoteCommand"="sudo -i"
+"LogType"=dword:00000002
+"LogFileName"="C:\\logs\\&H-&Y&M&D-&P.log"
+"PingIntervalSecs"=dword:0000003c
+"TerminalType"="vt220"
+"Colour0"="200,200,200"
+"Colour2"="0,0,0"
 "PublicKeyFile"="C:\\Users\\someone\\keys\\lab.ppk"
 "ProxyMethod"=dword:00000000
 "Font"="Consolas"
@@ -420,6 +502,10 @@ mod tests {
 "Protocol"="rlogin"
 
 [HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\SshHostKeys]
+"ssh-ed25519@2222:192.0.2.10"="ED_X,ED_Y"
+"unknown@22:192.0.2.11"="0x1"
+
+[HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\SshHostKeys]
 "ssh-ed25519@22:192.0.2.10"="0x1234"
 "#;
 
@@ -429,7 +515,12 @@ mod tests {
 
     #[test]
     fn reads_an_exported_registry_file() {
-        let r = parse_reg(REG).unwrap();
+        use crate::hostkeys::tests::{ED, ED_X, ED_Y};
+        let r = parse_reg(&REG.replace("ED_X", ED_X).replace("ED_Y", ED_Y)).unwrap();
+        assert_eq!(
+            r.known_hosts,
+            [format!("[192.0.2.10]:2222 ssh-ed25519 {ED}")]
+        );
         let names: Vec<_> = r.sessions.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["core sw", "router", "console"]);
 
@@ -439,6 +530,17 @@ mod tests {
         assert_eq!(sw.port, Some(2222));
         assert_eq!(sw.username.as_deref(), Some("netops"));
         assert_eq!(sw.login_command.as_deref(), Some("sudo -i"));
+        assert_eq!(sw.log.enabled, Some(true));
+        assert_eq!(sw.log.path.as_deref(), Some(r"C:\logs\%H-%Y%M%D-.log"));
+        assert_eq!(sw.keepalive, Some(60));
+        assert_eq!(sw.terminal.term_type.as_deref(), Some("vt220"));
+        assert_eq!(sw.terminal.foreground.as_deref(), Some("#c8c8c8"));
+        assert_eq!(sw.terminal.background, None, "PuTTY's own");
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 log file name(s) lost"))
+        );
         assert_eq!(sw.identity_file, None, "a .ppk key is not read");
         assert_eq!(sw.terminal.font.as_deref(), Some("Consolas"));
         assert_eq!(sw.terminal.font_size, Some(11));

@@ -28,6 +28,8 @@ struct Left {
     key_places: Vec<String>,
     /// Serial sessions with DSR/DTR flow control.
     dsr_dtr: Vec<String>,
+    /// SSH through a proxy.
+    proxies: Vec<String>,
 }
 
 /// Reads a `MobaXterm.ini` or `.mxtsessions` file.
@@ -46,11 +48,22 @@ fn parse(text: &str) -> Report {
     let mut left = Left::default();
     // In a Bookmarks section, and its folder.
     let mut folder: Option<Vec<String>> = None;
+    // In [SSH_Hostkeys]: PuTTY's form, `rsa2@22:host=0x…,0x…`.
+    let mut host_keys = false;
     for line in text.lines() {
         let line = line.trim_end_matches('\r');
         if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             let bookmarks = name == "Bookmarks" || name.starts_with("Bookmarks_");
             folder = bookmarks.then(Vec::new);
+            host_keys = name == "SSH_Hostkeys";
+            continue;
+        }
+        if host_keys {
+            if let Some((name, value)) = line.split_once('=')
+                && let Some(key) = crate::hostkeys::from_putty(name.trim(), value.trim())
+            {
+                report.known_hosts.push(key);
+            }
             continue;
         }
         let Some(trail) = folder.as_mut() else {
@@ -91,6 +104,11 @@ fn parse(text: &str) -> Report {
             "key in a MobaXterm folder",
             &left.key_places,
             "session(s) use a key in a folder of MobaXterm's: choose it in the session editor.",
+        ),
+        (
+            "proxy",
+            &left.proxies,
+            "session(s) connect through a proxy, which was not imported.",
         ),
         (
             "DSR/DTR flow control",
@@ -137,6 +155,20 @@ fn convert(
                 // X11 (on by default in MobaXterm) is not taken over: here
                 // it is trusted forwarding, to turn on where it is wanted.
                 s.login_command = field(6).map(str::to_string);
+                // The SSH gateway: its host, port and user at 7, 8 and 9.
+                if let Some(host) = field(7) {
+                    let user = field(9).map(|u| format!("{u}@")).unwrap_or_default();
+                    let port = field(8)
+                        .and_then(|p| p.parse::<u16>().ok())
+                        .filter(|&p| p != 22)
+                        .map(|p| format!(":{p}"))
+                        .unwrap_or_default();
+                    s.jump_host = Some(format!("{user}{host}{port}"));
+                }
+                // A proxy: its type at 18 (0 none), its host at 19.
+                if field(18).is_some_and(|t| t != "0") && field(19).is_some() {
+                    left.proxies.push(name.to_string());
+                }
                 if let Some(key) = field(13) {
                     if key.to_ascii_lowercase().ends_with(".ppk") {
                         left.ppk.push(name.to_string());
@@ -230,19 +262,23 @@ fn com_port(text: &str) -> Option<String> {
     (!digits.is_empty()).then(|| format!("COM{digits}"))
 }
 
-/// The terminal part: the font and its size first.
+/// The terminal part: the font and its size first, the text's,
+/// background's and cursor's colours (`r,g,b`) at 6, 7 and 8, the terminal
+/// type at 13 (xterm, MobaXterm's default, left to PrzmTerm's).
 fn terminal(part: &str) -> TerminalSettings {
-    let mut fields = part.split('%');
+    let fields: Vec<&str> = part.split('%').map(str::trim).collect();
+    let field = |i: usize| fields.get(i).copied().filter(|f| !f.is_empty());
     TerminalSettings {
-        font: fields
-            .next()
-            .map(str::trim)
-            .filter(|f| !f.is_empty())
-            .map(str::to_string),
-        font_size: fields
-            .next()
-            .and_then(|f| f.trim().parse::<u16>().ok())
+        font: field(0).map(str::to_string),
+        font_size: field(1)
+            .and_then(|f| f.parse::<u16>().ok())
             .filter(|&n| n > 0),
+        foreground: field(6).and_then(crate::common::rgb_triple),
+        background: field(7).and_then(crate::common::rgb_triple),
+        cursor_color: field(8).and_then(crate::common::rgb_triple),
+        term_type: field(13)
+            .filter(|t| !t.eq_ignore_ascii_case("xterm"))
+            .map(str::to_string),
         ..TerminalSettings::default()
     }
 }
@@ -284,7 +320,7 @@ mod tests {
             "[Bookmarks]",
             "SubRep=Lab",
             "ImgNum=41",
-            "core sw=#109#0%192.0.2.10%2222%netops%%-1%-1%sudo -i%%%%0%0%0%_ProfileDir_\\.ssh\\id_lab%%-1%0%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0#Consolas%12%0%0%-1%15%236,236,236%30,30,30%0,255,0%4%-1%-1%_MyDocuments_\\MobaXterm Logs%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1%0%#0# #-1",
+            "core sw=#109#0%192.0.2.10%2222%netops%%-1%-1%sudo -i%192.0.2.1%2200%jump%-1%0%0%_ProfileDir_\\.ssh\\id_lab%%-1%0%0%5%192.0.2.2%1080%%0%0%1%%0%%%%0%-1%-1%0#Consolas%12%0%0%-1%15%236,236,236%30,30,30%0,255,0%4%-1%-1%_MyDocuments_\\MobaXterm Logs%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1%0%#0# #-1",
             "router=#98#1%192.0.2.20%23%admin%%2%%%%%0%0%%1080%%%0%-1%0#Consolas%12%0%0%-1%15#0# #-1",
             "",
             "[Bookmarks_1]",
@@ -294,8 +330,14 @@ mod tests {
             "plain=#131#8%0%1009600%3%0%0%0%2%COM1  (x)#Consolas%12#0# #-1",
             "desktop=#91#4%192.0.2.30%3389%%%#Consolas%12#0# #-1",
             "",
+            "[SSH_Hostkeys]",
+            "ssh-ed25519@22:192.0.2.10=ED_X,ED_Y",
+            "",
         ];
-        let text = lines.join("\r\n");
+        let text = lines
+            .join("\r\n")
+            .replace("ED_X", crate::hostkeys::tests::ED_X)
+            .replace("ED_Y", crate::hostkeys::tests::ED_Y);
         // To Windows-1252: these characters are Latin-1.
         text.chars().map(|c| c as u32 as u8).collect()
     }
@@ -322,6 +364,12 @@ mod tests {
         assert_eq!(sw.port, Some(2222));
         assert_eq!(sw.username.as_deref(), Some("netops"));
         assert_eq!(sw.login_command.as_deref(), Some("sudo -i"));
+        assert_eq!(sw.jump_host.as_deref(), Some("jump@192.0.2.1:2200"));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("1 session(s) connect through a proxy"))
+        );
         assert_eq!(sw.x11_forwarding, None, "not taken over");
         let key = sw.identity_file.as_deref().unwrap();
         assert!(
@@ -330,6 +378,10 @@ mod tests {
         );
         assert_eq!(sw.terminal.font.as_deref(), Some("Consolas"));
         assert_eq!(sw.terminal.font_size, Some(12));
+        assert_eq!(sw.terminal.foreground.as_deref(), Some("#ececec"));
+        assert_eq!(sw.terminal.background.as_deref(), Some("#1e1e1e"));
+        assert_eq!(sw.terminal.cursor_color.as_deref(), Some("#00ff00"));
+        assert_eq!(sw.terminal.term_type, None, "xterm");
 
         let router = session(&r, "router");
         assert_eq!(router.protocol, Some(Protocol::Telnet));
@@ -363,6 +415,13 @@ mod tests {
 
         assert_eq!(r.sessions.len(), 4);
         assert_eq!(r.skipped.len(), 1, "the remote desktop");
+        assert_eq!(
+            r.known_hosts,
+            [format!(
+                "192.0.2.10 ssh-ed25519 {}",
+                crate::hostkeys::tests::ED
+            )]
+        );
         assert_eq!(r.sessions[0].folder, ["Lab"]);
     }
 

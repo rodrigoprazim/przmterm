@@ -11,7 +11,9 @@ pub use buttons::{
     Yes, colored_button, primary_button, question_buttons, readable_on, secondary_button,
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
-pub use fields::{Field, Pick, mono_field, path_field, path_or_folder_field, text_field};
+pub use fields::{
+    Field, Pick, mono_field, path_field, path_field_labelled, path_or_folder_field, text_field,
+};
 pub use layout::{
     help_icon, section, section_header, settings_row, settings_row_help, settings_row_wide,
 };

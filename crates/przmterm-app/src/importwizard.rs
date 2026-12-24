@@ -39,6 +39,10 @@ pub struct ImportWizard {
     preferences: bool,
     /// "What the options set" was just opened: the list scrolls to it.
     reveal_options: bool,
+    /// The program the report is from, for its badge.
+    source: String,
+    /// Folders opened in the list, by path.
+    open_folders: std::collections::HashMap<String, bool>,
 }
 
 impl ImportWizard {
@@ -69,6 +73,8 @@ impl ImportWizard {
             known_hosts: true,
             preferences: false,
             reveal_options: false,
+            source: into.to_string(),
+            open_folders: Default::default(),
         };
         wizard.check_existing();
         wizard
@@ -114,6 +120,7 @@ impl ImportWizard {
         self.check_existing();
         let mut result = WizardResult::Open;
         let mut open = true;
+        let pal = crate::theme::p();
         let already = self.exists.iter().filter(|&&e| e).count()
             + self.keyword_exists.iter().filter(|&&e| e).count();
         egui::Window::new(crate::theme::window_title(ctx, "Import"))
@@ -129,81 +136,112 @@ impl ImportWizard {
             .collapsible(false)
             .resizable(false)
             .show_fit(ctx, |ui| {
-                ui.set_width(crate::theme::dialog_width(ui, 520.0));
+                ui.set_width(crate::theme::dialog_width(ui, 560.0));
+                self.header(ui);
+                ui.add_space(12.0);
                 // Only sessions go into a folder: keyword sets and buttons
                 // are for every session.
                 if !self.report.sessions.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label("Session folder")
+                        crate::icons::label(ui, crate::icons::Icon::Folder, pal.folder);
+                        ui.label(egui::RichText::new("Into").color(pal.text_secondary))
                             .on_hover_text("The folder the sessions go into; empty: the top level");
                         let width = ui.available_width();
                         crate::editor::name_field(ui, &mut self.into, "top level", width);
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(10.0);
                 }
-                let max = ctx.content_rect().height() * 0.45;
-                egui::ScrollArea::vertical()
-                    .max_height(max)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        // Long names are cut ("…", whole on hover), so a
-                        // long list never widens the window.
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                        self.sessions_ui(ui);
-                        self.keywords_ui(ui);
-                        self.buttons_ui(ui);
-                        self.other_ui(ui);
-                    });
+                // A list box of a fixed height: folders opened or closed
+                // do not change the window's size.
+                let height = self
+                    .list_height()
+                    .min(ctx.content_rect().height() * 0.45)
+                    .max(120.0);
+                crate::importui::well(ui, |ui| {
+                    // A bar that shows there is more below.
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                    egui::ScrollArea::vertical()
+                        .min_scrolled_height(height)
+                        .max_height(height)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            // Long names are cut ("…", whole on hover), so a
+                            // long list never widens the window.
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            self.sessions_ui(ui);
+                            self.keywords_ui(ui);
+                            self.buttons_ui(ui);
+                            self.other_ui(ui);
+                        });
+                });
                 if already > 0 {
-                    ui.add_space(6.0);
-                    ui.label(format!(
-                        "{already} of these {} already here. For those:",
-                        if already == 1 { "is" } else { "are" }
-                    ));
+                    ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        for (choice, text, hint) in [
-                            (
-                                Existing::Skip,
-                                "Skip them",
-                                "Keep what is here; importing again adds nothing",
-                            ),
-                            (
-                                Existing::Replace,
-                                "Replace them",
-                                "Write the imported ones over them",
-                            ),
-                            (
-                                Existing::KeepBoth,
-                                "Keep both",
-                                "Import them with (2) after the name",
-                            ),
-                        ] {
-                            if crate::theme::radio(ui, self.existing == choice, text)
-                                .on_hover_text(hint)
-                                .clicked()
-                            {
-                                self.existing = choice;
-                            }
-                        }
+                        crate::icons::label(ui, crate::icons::Icon::Warning, pal.warning);
+                        ui.label(format!(
+                            "{already} {} already here",
+                            if already == 1 { "is" } else { "are" }
+                        ));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let mut choice = self.existing;
+                            // Right to left: the last one first.
+                            crate::widgets::segmented_control(
+                                ui,
+                                &mut choice,
+                                &[
+                                    (Existing::Skip, "Skip"),
+                                    (Existing::Replace, "Replace"),
+                                    (Existing::KeepBoth, "Keep both"),
+                                ],
+                            )
+                            .on_hover_text(
+                                "Skip: keep what is here. Replace: write the imported ones \
+                                 over them. Keep both: import them with (2) after the name.",
+                            );
+                            self.existing = choice;
+                        });
                     });
                 }
                 if !self.report.skipped.is_empty() {
-                    ui.add_space(4.0);
-                    egui::CollapsingHeader::new(format!(
-                        "Not imported ({})",
-                        self.report.skipped.len()
-                    ))
-                    .id_salt("import-skipped")
-                    .icon(crate::icons::toggle_arrow)
-                    .show(ui, |ui| {
-                        for (name, why) in &self.report.skipped {
-                            ui.weak(format!("{name}: {why}"));
-                        }
-                    });
+                    ui.add_space(6.0);
+                    let id = ui.make_persistent_id("import-skipped");
+                    let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                        ui.ctx(),
+                        id,
+                        false,
+                    );
+                    crate::theme::tree_node(
+                        state,
+                        ui,
+                        |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} not imported",
+                                    self.report.skipped.len()
+                                ))
+                                .color(pal.text_secondary),
+                            );
+                        },
+                        |ui| {
+                            for (name, why) in &self.report.skipped {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("{name}: {why}"))
+                                            .color(pal.text_disabled),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        },
+                    );
                 }
-                ui.add_space(10.0);
+                ui.add_space(14.0);
                 let count = self.count();
                 ui.horizontal(|ui| {
+                    if crate::widgets::secondary_button(ui, "Back").clicked() {
+                        result = WizardResult::Back;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let text = if count > 0 {
                             format!("Import {count}")
@@ -225,9 +263,6 @@ impl ImportWizard {
                         if crate::widgets::secondary_button(ui, "Cancel").clicked() {
                             result = WizardResult::Cancel;
                         }
-                        if crate::widgets::secondary_button(ui, "Back").clicked() {
-                            result = WizardResult::Back;
-                        }
                     });
                 });
             });
@@ -235,6 +270,102 @@ impl ImportWizard {
             result = WizardResult::Cancel;
         }
         result
+    }
+
+    /// The program's badge, and what was found in a line.
+    fn header(&self, ui: &mut egui::Ui) {
+        let pal = crate::theme::p();
+        let folders = self
+            .report
+            .sessions
+            .iter()
+            .map(|s| &s.folder)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let mut found = Vec::new();
+        let count = |n: usize, one: &str, many: &str| {
+            if n == 1 {
+                format!("1 {one}")
+            } else {
+                format!("{n} {many}")
+            }
+        };
+        if !self.report.sessions.is_empty() {
+            found.push(format!(
+                "{} in {}",
+                count(self.report.sessions.len(), "session", "sessions"),
+                count(folders, "folder", "folders")
+            ));
+        }
+        if !self.report.keyword_sets.is_empty() {
+            found.push(count(
+                self.report.keyword_sets.len(),
+                "keyword set",
+                "keyword sets",
+            ));
+        }
+        if !self.report.button_groups.is_empty() {
+            found.push(count(
+                self.report.button_groups.len(),
+                "button group",
+                "button groups",
+            ));
+        }
+        if !self.report.known_hosts.is_empty() {
+            found.push(count(
+                self.report.known_hosts.len(),
+                "host key",
+                "host keys",
+            ));
+        }
+        ui.horizontal(|ui| {
+            crate::importui::badge(ui, &self.source, 42.0);
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(
+                    egui::RichText::new(format!("From {}", self.source))
+                        .font(crate::theme::title_font())
+                        .color(pal.text_primary),
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(found.join("  ·  ")).color(pal.text_secondary),
+                    )
+                    .truncate(),
+                );
+            });
+        });
+    }
+
+    /// The list's height with every folder open, so that opening or
+    /// closing one does not change it.
+    fn list_height(&self) -> f32 {
+        let row = 28.0;
+        let heading = 30.0;
+        let folders = self
+            .report
+            .sessions
+            .iter()
+            .map(|s| &s.folder)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let mut height = 8.0;
+        if !self.report.sessions.is_empty() {
+            height += heading + row * (self.report.sessions.len() + folders) as f32;
+        }
+        if !self.report.keyword_sets.is_empty() {
+            height += heading + row * self.report.keyword_sets.len() as f32;
+        }
+        if !self.report.button_groups.is_empty() {
+            height += heading + row * self.report.button_groups.len() as f32;
+        }
+        let other = usize::from(!self.report.known_hosts.is_empty())
+            + usize::from(!self.report.preferences.is_empty()) * 2;
+        if other > 0 {
+            height += heading + row * other as f32;
+        }
+        height
     }
 
     /// How many things the Import button imports: what is chosen, less
@@ -262,36 +393,39 @@ impl ImportWizard {
         if hosts + options.len() == 0 {
             return;
         }
-        ui.add_space(6.0);
-        ui.strong("Other");
+        let pal = crate::theme::p();
+        crate::importui::list_heading(ui, "Other", "", &[]);
         if hosts > 0 {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                crate::theme::checkbox(ui, &mut self.known_hosts, format!("Host keys ({hosts})"))
-                    .on_hover_text(
-                        "The keys of the servers already trusted: connecting to them \
+            crate::importui::row(ui, |ui| {
+                ui.add_space(6.0);
+                crate::theme::checkbox(ui, &mut self.known_hosts, "").on_hover_text(
+                    "The keys of the servers already trusted: connecting to them \
                          asks nothing",
-                    );
+                );
+                crate::icons::label(ui, crate::icons::Icon::Key, pal.text_secondary);
+                ui.label("Host keys");
+                crate::importui::pill(ui, &hosts.to_string(), pal.text_secondary);
             });
         }
         if !options.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                crate::theme::checkbox(
-                    ui,
-                    &mut self.preferences,
-                    format!("Options ({})", options.len()),
-                )
-                .on_hover_text("These replace the same options in Settings");
+            crate::importui::row(ui, |ui| {
+                ui.add_space(6.0);
+                crate::theme::checkbox(ui, &mut self.preferences, "")
+                    .on_hover_text("These replace the same options in Settings");
+                crate::icons::label(ui, crate::icons::Icon::Gear, pal.text_secondary);
+                ui.label("Options");
+                crate::importui::pill(ui, &options.len().to_string(), pal.text_secondary);
             });
-            let shown = egui::CollapsingHeader::new("What the options set")
-                .id_salt("import-options")
-                .icon(crate::icons::toggle_arrow)
-                .show(ui, |ui| {
-                    for line in &options {
-                        ui.add(egui::Label::new(egui::RichText::new(line).weak()).wrap());
-                    }
-                });
+            let shown = egui::CollapsingHeader::new(
+                egui::RichText::new("What the options set").color(pal.text_secondary),
+            )
+            .id_salt("import-options")
+            .icon(crate::icons::toggle_arrow)
+            .show(ui, |ui| {
+                for line in &options {
+                    ui.add(egui::Label::new(egui::RichText::new(line).weak()).wrap());
+                }
+            });
             // Opened at the foot of the list, it would grow out of sight:
             // the list follows it down while it opens, once.
             let opened = shown.header_response.clicked() && shown.openness < 0.5;
@@ -308,53 +442,99 @@ impl ImportWizard {
         }
     }
 
-    /// The sessions, by folder: a box for each folder and each session.
+    /// The sessions, by folder: a row for each folder (opened or closed,
+    /// with its box for all its sessions) and each session.
     fn sessions_ui(&mut self, ui: &mut egui::Ui) {
         if self.report.sessions.is_empty() {
             return;
         }
-        let mut folders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let pal = crate::theme::p();
+        let mut folders: BTreeMap<Vec<String>, Vec<usize>> = BTreeMap::new();
         for (i, s) in self.report.sessions.iter().enumerate() {
-            folders.entry(s.folder.join(" / ")).or_default().push(i);
+            folders.entry(s.folder.clone()).or_default().push(i);
         }
-        section(ui, "Sessions", &mut self.sessions);
+        let on = self.sessions.iter().filter(|&&b| b).count();
+        match crate::importui::list_heading(
+            ui,
+            "Sessions",
+            &format!("{on} of {}", self.sessions.len()),
+            &["All", "None"],
+        ) {
+            Some(0) => self.sessions.iter_mut().for_each(|p| *p = true),
+            Some(1) => self.sessions.iter_mut().for_each(|p| *p = false),
+            _ => {}
+        }
+        // Open at first when the list is short.
+        let start_open = self.report.sessions.len() <= 40;
         for (folder, items) in folders {
-            let all = items.iter().all(|&i| self.sessions[i]);
-            let mut on = all;
+            let key = folder.join("/");
+            let open = *self.open_folders.entry(key.clone()).or_insert(start_open);
+            let mut all = items.iter().all(|&i| self.sessions[i]);
             let name = if folder.is_empty() {
-                "(top level)".to_string()
+                "Top level".to_string()
             } else {
-                folder
+                folder.join("  ›  ")
             };
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                if crate::theme::checkbox(ui, &mut on, &name).changed() {
+            let toggled = crate::importui::row(ui, |ui| {
+                let arrow = if open {
+                    crate::icons::Icon::ChevronDown
+                } else {
+                    crate::icons::Icon::ChevronRight
+                };
+                let toggle = crate::icons::button(ui, arrow, false);
+                if crate::theme::checkbox(ui, &mut all, "").changed() {
                     for &i in &items {
-                        self.sessions[i] = on;
+                        self.sessions[i] = all;
                     }
                 }
+                crate::icons::label(ui, crate::icons::Icon::Folder, pal.folder);
+                named_label(ui, &name);
+                crate::importui::pill(ui, &items.len().to_string(), pal.text_secondary);
+                toggle.clicked()
             });
+            if toggled {
+                self.open_folders.insert(key, !open);
+            }
+            if !open {
+                continue;
+            }
             for i in items {
                 let s = &self.report.sessions[i];
+                let protocol = s.settings.protocol.unwrap_or(przmterm_core::Protocol::Ssh);
                 let target = s
                     .settings
                     .host
                     .clone()
                     .or_else(|| s.settings.serial_port.clone())
                     .unwrap_or_else(|| {
-                        if s.settings.protocol == Some(przmterm_core::Protocol::Local) {
+                        if protocol == przmterm_core::Protocol::Local {
                             "local shell".into()
                         } else {
                             String::new()
                         }
                     });
-                ui.horizontal(|ui| {
-                    ui.add_space(32.0);
-                    named(ui, &mut self.sessions[i], &s.name);
-                    if self.exists[i] {
-                        ui.colored_label(ui.visuals().warn_fg_color, "already here");
-                    }
-                    ui.weak(target);
+                let exists = self.exists[i];
+                crate::importui::row(ui, |ui| {
+                    // Under the folder's own box.
+                    ui.add_space(54.0);
+                    crate::theme::checkbox(ui, &mut self.sessions[i], "");
+                    crate::icons::label(
+                        ui,
+                        crate::icons::Icon::of_protocol(protocol),
+                        pal.text_secondary,
+                    );
+                    named_label(ui, &s.name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(&target)
+                                .font(egui::FontId::monospace(crate::theme::TEXT_SMALL))
+                                .color(pal.text_disabled),
+                        );
+                        if exists {
+                            crate::importui::pill(ui, "already here", pal.warning);
+                        }
+                    });
                 });
             }
         }
@@ -364,16 +544,39 @@ impl ImportWizard {
         if self.report.keyword_sets.is_empty() {
             return;
         }
-        ui.add_space(6.0);
-        section(ui, "Keyword sets", &mut self.keyword_sets);
+        let pal = crate::theme::p();
+        let on = self.keyword_sets.iter().filter(|&&b| b).count();
+        match crate::importui::list_heading(
+            ui,
+            "Keyword sets",
+            &format!("{on} of {}", self.keyword_sets.len()),
+            &["All", "None"],
+        ) {
+            Some(0) => self.keyword_sets.iter_mut().for_each(|p| *p = true),
+            Some(1) => self.keyword_sets.iter_mut().for_each(|p| *p = false),
+            _ => {}
+        }
         for (i, (name, set)) in self.report.keyword_sets.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                named(ui, &mut self.keyword_sets[i], name);
-                ui.weak(format!("{} rule(s)", set.rules.len()));
-                if self.keyword_exists[i] {
-                    ui.colored_label(ui.visuals().warn_fg_color, "already here");
-                }
+            let exists = self.keyword_exists[i];
+            crate::importui::row(ui, |ui| {
+                ui.add_space(6.0);
+                crate::theme::checkbox(ui, &mut self.keyword_sets[i], "");
+                crate::icons::label(ui, crate::icons::Icon::Highlight, pal.text_secondary);
+                named_label(ui, name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    crate::importui::pill(
+                        ui,
+                        &match set.rules.len() {
+                            1 => "1 rule".to_string(),
+                            n => format!("{n} rules"),
+                        },
+                        pal.text_secondary,
+                    );
+                    if exists {
+                        crate::importui::pill(ui, "already here", pal.warning);
+                    }
+                });
             });
         }
     }
@@ -382,48 +585,58 @@ impl ImportWizard {
         if self.report.button_groups.is_empty() {
             return;
         }
-        ui.add_space(6.0);
-        section(ui, "Button groups", &mut self.groups);
+        let pal = crate::theme::p();
+        let on = self.groups.iter().filter(|&&b| b).count();
+        match crate::importui::list_heading(
+            ui,
+            "Button groups",
+            &format!("{on} of {}", self.groups.len()),
+            &["All", "None"],
+        ) {
+            Some(0) => self.groups.iter_mut().for_each(|p| *p = true),
+            Some(1) => self.groups.iter_mut().for_each(|p| *p = false),
+            _ => {}
+        }
         for (i, group) in self.report.button_groups.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                named(ui, &mut self.groups[i], &group.name);
-                let new = self.new_buttons[i];
-                let total = group.buttons.len();
-                ui.weak(if new == total {
-                    format!("{total} button(s)")
-                } else if new == 0 {
-                    format!("{total} button(s), all already here")
-                } else {
-                    format!("{total} button(s), {new} new")
+            let new = self.new_buttons[i];
+            let total = group.buttons.len();
+            crate::importui::row(ui, |ui| {
+                ui.add_space(6.0);
+                crate::theme::checkbox(ui, &mut self.groups[i], "");
+                crate::icons::label(ui, crate::icons::Icon::ButtonBar, pal.text_secondary);
+                named_label(ui, &group.name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    let text = if new == total {
+                        format!("{total} button{}", if total == 1 { "" } else { "s" })
+                    } else if new == 0 {
+                        "all already here".to_string()
+                    } else {
+                        format!("{new} of {total} new")
+                    };
+                    let color = if new == 0 {
+                        pal.warning
+                    } else {
+                        pal.text_secondary
+                    };
+                    crate::importui::pill(ui, &text, color);
                 });
             });
         }
     }
 }
 
-/// A row's check box with its name, which takes at most two thirds of the
-/// row (cut, whole on hover), so what follows it always has room.
-fn named(ui: &mut egui::Ui, checked: &mut bool, name: &str) -> egui::Response {
+/// A row's name: at most two thirds of what is left (cut, whole on
+/// hover), so what follows it always has room.
+fn named_label(ui: &mut egui::Ui, name: &str) {
     let room = ui.available_width() * 2.0 / 3.0;
     ui.scope(|ui| {
         ui.set_max_width(room);
-        crate::theme::checkbox(ui, checked, name)
-    })
-    .inner
-}
-
-/// A section's title with All and None.
-fn section(ui: &mut egui::Ui, title: &str, picks: &mut [bool]) {
-    ui.horizontal(|ui| {
-        let on = picks.iter().filter(|&&b| b).count();
-        ui.strong(format!("{title} ({on} of {})", picks.len()));
-        if ui.small_button("All").clicked() {
-            picks.iter_mut().for_each(|p| *p = true);
-        }
-        if ui.small_button("None").clicked() {
-            picks.iter_mut().for_each(|p| *p = false);
-        }
+        ui.add(
+            egui::Label::new(egui::RichText::new(name).color(crate::theme::p().text_primary))
+                .truncate(),
+        )
+        .on_hover_text(name);
     });
 }
 
@@ -485,5 +698,63 @@ mod tests {
         // And the next import, after it, is as wide as the first.
         let after = width(&ctx, sessions(1, "router"), 2);
         assert!((after - short).abs() < 1.0, "{short} then {after}");
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use super::*;
+    use przmterm_session::securecrt::Imported;
+
+    /// A report like one from a large export, with fictional sessions.
+    pub(crate) fn sample() -> Report {
+        let mut report = Report::default();
+        let folders: [&[&str]; 4] = [&[], &["Lab"], &["Lab", "Core"], &["Customers", "North"]];
+        for (i, folder) in folders.iter().cycle().take(23).enumerate() {
+            report.sessions.push(Imported {
+                folder: folder.iter().map(|f| f.to_string()).collect(),
+                name: format!("router-{i:02}"),
+                settings: przmterm_session::SessionSettings {
+                    host: Some(format!("192.0.2.{}", 10 + i)),
+                    protocol: (i % 5 == 4).then_some(przmterm_core::Protocol::Telnet),
+                    ..Default::default()
+                },
+            });
+        }
+        report.sessions.push(Imported {
+            folder: vec!["Consoles".into()],
+            name: "COM3 console".into(),
+            settings: przmterm_session::SessionSettings {
+                protocol: Some(przmterm_core::Protocol::Serial),
+                serial_port: Some("COM3".into()),
+                ..Default::default()
+            },
+        });
+        report
+            .keyword_sets
+            .push(("Standard".into(), Default::default()));
+        report
+            .button_groups
+            .push(przmterm_session::buttons::ButtonTab {
+                name: "Lab".into(),
+                buttons: vec![Default::default(); 3],
+            });
+        report.known_hosts = vec!["192.0.2.10 ssh-ed25519 AAAA".into(); 182];
+        report.skipped = vec![(
+            "desktop".into(),
+            "sessions other than SSH, Telnet and serial are not supported".into(),
+        )];
+        report
+    }
+
+    #[test]
+    #[ignore = "writes a picture to look at"]
+    fn snapshot_wizard() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut wizard = ImportWizard::new(sample(), dir.path(), "ZOC");
+        let path = crate::snapshot::snapshot("wizard", egui::vec2(900.0, 760.0), |ctx| {
+            wizard.show(ctx);
+        });
+        eprintln!("{}", path.display());
     }
 }

@@ -694,7 +694,7 @@ color = "#ff55ff"
 bold = true
 ```
 
-Keyword lists come in with *Import from Another Terminal…*, and open
+Keyword lists come in with *Import from Another Terminal*, and open
 sessions that use them highlight with them at once. Only text the remote side left uncoloured is
 recoloured, so `ls --color` or `vim` keep their own colours.
 
@@ -1059,16 +1059,17 @@ newer version knows is left out by an older one, which says so (see
 
 ## Moving from another terminal
 
-*File* › *Restore or Import…* and *File* › *Import from Another Terminal…*
+*File* › *Restore or Import* and *File* › *Import from Another Terminal*
 (also in **+** next to *Sessions*) open the same window: choose where from in
 *Import from*, pick the file or folder (*Browse…* offers both), and
 **Next**. *PrzmTerm backup or export*
-(chosen by *Restore or Import…*) takes a `.przm` file and goes on to restore
-or import it; *SecureCRT* (chosen by *Import from Another Terminal…*) takes
+(chosen by *Restore or Import*) takes a `.przm` file and goes on to restore
+or import it; *SecureCRT* (chosen by *Import from Another Terminal*) takes
 the XML file of *File › Export Settings* in that program, or its `Config`
-folder as it is on disk; *PuTTY* takes its sessions exported from the
-registry (`reg export HKCU\Software\SimonTatham\PuTTY\Sessions
-putty.reg`), or its `~/.putty/sessions` folder; *Xshell* takes its export
+folder as it is on disk; *PuTTY* takes its key exported from the
+registry (`reg export HKCU\Software\SimonTatham\PuTTY putty.reg`: the
+sessions and the host keys; `…\PuTTY\Sessions` exports the sessions
+alone), or its `~/.putty/sessions` folder; *Xshell* takes its export
 (*File › Export*, an `.xts` file), its `Sessions` folder or one `.xsh`
 session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
 next to the portable edition) or sessions exported from it
@@ -1081,17 +1082,17 @@ The program does not need to be installed: a folder holding a copy of its
 files (a backup, OneDrive, a disk from the old computer) can be chosen as
 it is. PrzmTerm looks through it and the folders in it (five levels down)
 for that program's sessions and exports and lists what it finds, the newest
-first, with **Import…** beside each (straight to the wizard when there is
+first, with **Import** beside each (straight to the wizard when there is
 just one; **Back** returns to the Import window). Looking reads names, and
 only the few files that tell whose they are.
 
-**Find on This Computer…** in that window looks for the sessions of PuTTY
+**Find on This Computer** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
 (the `Config` folder its options name, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its
 `MobaXterm.ini`) and ZOC (each version's data folder, the one its options
 name or the one in Documents) and lists how many each has,
-with **Import…** beside each. The first time PrzmTerm starts it looks by
+with **Import** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come
 along (PuTTY keeps none; the others keep theirs encrypted).
@@ -1119,14 +1120,36 @@ blinking and colour, what Backspace sends, the log (its file name pattern,
 the time on each line) and the description; from PuTTY, Xshell and
 MobaXterm, the remote command too, as the *Command after login* (there it
 runs in place of the shell and the session ends with it; here it is typed
-and the shell stays). X11 forwarding is not taken from MobaXterm, which
+and the shell stays). From the other terminals, besides the connection:
+
+- **Xshell**: its quick button sets (as button groups), highlight sets (as
+  keyword sets, to choose in the settings), each session's log (on at
+  connect, the file name, the time on each line), description, terminal
+  type, cursor blinking and colour, and the colours of its colour scheme.
+- **ZOC**: what each entry's session profile has: the user buttons (a
+  group for the profile and one for each of its button folders), the auto
+  replies (as triggers), the auto highlights (as a keyword set the entries
+  use), the log and the text and background colours.
+- **PuTTY**: the log, the keepalive, the terminal type and the colours
+  changed from PuTTY's own.
+- **MobaXterm**: the colours, the terminal type and the SSH gateway (as
+  the jump host).
+
+A button whose label says it types a password sends only at a password
+prompt, and the summary counts it: keep the password in the vault. Log file
+name codes PrzmTerm has no match for (the computer's name, a window
+number) are left out of the name and counted. X11 forwarding is not taken from MobaXterm, which
 turns it on for every session: here it is trusted forwarding, to turn on
 where it is wanted. ZOC's login scripts and recorded logins stay behind. Local shell and RDP sessions are left out until PrzmTerm has them.
 
 - **Saved credentials**: a session that logs in with one gets its user
   name; the password is asked at the first login.
 - **Host keys** go into PrzmTerm's `known_hosts`, so servers already trusted
-  connect without asking.
+  connect without asking: SecureCRT's, PuTTY's (the registry, an export of
+  its whole key, or `~/.putty/sshhostkeys`), Xshell's (its `HostKeys`
+  folder, or the export's), MobaXterm's (`[SSH_Hostkeys]` in
+  `MobaXterm.ini`) and ZOC's (`ssh/known_hosts` in its data folder or
+  export).
 - **Options** (off until ticked) set the options PrzmTerm also has: copy on
   select, the mouse button that pastes, the check of pasted text with line
   breaks, Alt+number for tabs and a few more; the wizard lists them.

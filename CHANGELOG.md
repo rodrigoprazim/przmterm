@@ -29,15 +29,36 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Import from an export of Xshell (*File › Export*, `.xts`) or of ZOC
   (*Export Configuration*, `.zcfg`), and from a single Xshell session
   (`.xsh`).
+- Host keys from every other terminal go into `known_hosts`, so servers
+  already trusted there connect without asking: PuTTY's (registry, an
+  export of its whole key, `~/.putty/sshhostkeys`), Xshell's (`HostKeys`,
+  or in its export), MobaXterm's (`[SSH_Hostkeys]`) and ZOC's
+  (`ssh/known_hosts`, or in its export).
+- More than the connection from the other terminals: Xshell's quick
+  buttons, highlight sets, colour schemes, log, description, terminal type
+  and cursor; ZOC's user buttons, auto replies (as triggers), auto
+  highlights, log and colours from each entry's profile; PuTTY's log,
+  keepalive, terminal type and colours; MobaXterm's colours, terminal type
+  and SSH gateway (as the jump host). Buttons that seem to type a password send only at a password
+  prompt and are counted.
 - Import from a folder for every other terminal: *Browse…* offers a file or
   a folder, and a folder holding a copy of the program's files (a backup,
   OneDrive, the old computer's disk) is looked through, five levels down,
   for its sessions and exports; what is found is listed, the newest first,
   so the program need not be installed.
-- *Import* › *Find on This Computer…* lists the sessions of PuTTY,
-  SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import…* beside
+- *Import* › *Find on This Computer* lists the sessions of PuTTY,
+  SecureCRT, Xshell, MobaXterm and ZOC found here, with *Import* beside
   each; the first time PrzmTerm starts it looks by itself and offers what
   it finds. The window stays in the middle (it cannot be dragged).
+- The windows of an import from another terminal look new: each program
+  found on a card with its badge and how many sessions it has; the wizard
+  with a header saying what was found, a list box of a fixed height with
+  folders that open and close, icons for each kind of session and counts
+  in small labels. Each program's badge glows in the colour its own icon is mostly
+  drawn in.
+- *Restore or Import*, *Import from Another Terminal* (in *File* and in
+  **+**) and *Find on This Computer* lose their "…"; the last has a
+  magnifier before it.
 
 ### Changed
 

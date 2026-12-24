@@ -131,9 +131,21 @@ pub fn path_field(
     error: Option<&str>,
     pick: impl FnOnce() -> Option<String>,
 ) -> egui::Response {
+    path_field_labelled(ui, value, hint, width, error, "Browse…", pick)
+}
+
+/// [`path_field`] with its button saying `browse`.
+pub fn path_field_labelled(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    error: Option<&str>,
+    browse: &str,
+    pick: impl FnOnce() -> Option<String>,
+) -> egui::Response {
     ui.horizontal_top(|ui| {
         let gap = ui.spacing().item_spacing.x;
-        let browse = "Browse…";
         let browse_width = ui
             .painter()
             .layout_no_wrap(
@@ -179,7 +191,7 @@ pub fn path_or_folder_field(
 ) -> egui::Response {
     ui.horizontal_top(|ui| {
         let gap = ui.spacing().item_spacing.x;
-        let browse = "Browse…";
+        let browse = "Browse";
         let browse_width = ui
             .painter()
             .layout_no_wrap(
@@ -199,10 +211,10 @@ pub fn path_or_folder_field(
         let mut chosen = None;
         egui::Popup::menu(&button).show(|ui| {
             crate::theme::compact_menu(ui);
-            if ui.button("Choose a File…").clicked() {
+            if ui.button("Choose a File").clicked() {
                 chosen = Some(Pick::File);
             }
-            if ui.button("Choose a Folder…").clicked() {
+            if ui.button("Choose a Folder").clicked() {
                 chosen = Some(Pick::Folder);
             }
         });

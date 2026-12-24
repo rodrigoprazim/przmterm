@@ -139,126 +139,21 @@ impl OthersWindow {
             .collapsible(false)
             .resizable(false)
             .show_fit(ctx, |ui| {
-                let width = crate::theme::dialog_width(ui, 500.0);
+                let width = crate::theme::dialog_width(ui, 520.0);
                 ui.set_width(width);
-                let place = self
-                    .folder
-                    .as_ref()
-                    .map(|(_, dir)| dir.display().to_string())
-                    .unwrap_or_default();
-                if self.searching() {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        match &self.folder {
-                            Some((program, _)) => ui.add(
-                                egui::Label::new(format!(
-                                    "Looking for {}'s sessions in {place}…",
-                                    program.name()
-                                ))
-                                .truncate(),
-                            ),
-                            None => ui.label(format!(
-                                "Looking for the sessions of {}…",
-                                Program::all_names("and")
-                            )),
-                        };
-                    });
-                } else if self.found.is_empty() {
-                    match &self.folder {
-                        Some((program, _)) => {
-                            ui.label(format!(
-                                "No sessions of {} were found in this folder or the folders in it.",
-                                program.name()
-                            ));
-                            ui.add_space(4.0);
-                            ui.add(egui::Label::new(egui::RichText::new(&place).weak()).truncate())
-                                .on_hover_text(&place);
-                        }
-                        None => {
-                            ui.label(format!(
-                                "No sessions of {} were found on this computer.",
-                                Program::all_names("or")
-                            ));
-                            ui.add_space(4.0);
-                            ui.weak(
-                                "To import them from somewhere else, choose the program in Import.",
-                            );
-                        }
-                    }
-                } else {
-                    ui.label(if self.folder.is_some() {
-                        "These are in the folder chosen and the folders in it. Import which? \
-                     Nothing in them changes, and passwords stay behind."
-                    } else {
-                        "These terminals have sessions on this computer. Import them into \
-                     PrzmTerm? Nothing changes in the other program, and passwords stay \
-                     behind."
-                    });
-                    ui.add_space(8.0);
-                    for (i, found) in self.found.iter().enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        // The button on the right, the rest takes what is left:
-                        // the program's name never wraps, the place is cut short
-                        // (whole on hover).
-                        ui.horizontal(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if self.imported[i] {
-                                        ui.add_enabled(false, egui::Button::new("Imported"));
-                                    } else if crate::widgets::secondary_button(ui, "Import…")
-                                        .clicked()
-                                    {
-                                        result = OthersResult::Import(i);
-                                    }
-                                    ui.add_space(8.0);
-                                    ui.with_layout(
-                                        egui::Layout::top_down(egui::Align::Min),
-                                        |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        egui::RichText::new(found.title()).strong(),
-                                                    )
-                                                    .wrap_mode(egui::TextWrapMode::Extend),
-                                                );
-                                                ui.weak(match found.sessions {
-                                                    1 => "1 session".to_string(),
-                                                    n => format!("{n} sessions"),
-                                                });
-                                            });
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(found.place()).weak(),
-                                                )
-                                                .truncate(),
-                                            )
-                                            .on_hover_text(found.place());
-                                        },
-                                    );
-                                },
-                            );
-                        });
-                    }
-                }
-                if let Some(error) = &self.error {
-                    ui.add_space(6.0);
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.add_space(10.0);
-                // In a row: a layout of its own would take the window's whole
-                // height.
+                self.body(ui, &mut result);
+                ui.add_space(14.0);
+                // In a row: a layout of its own would take the window's
+                // whole height.
                 ui.horizontal(|ui| {
+                    if self.back_to.is_some()
+                        && crate::widgets::secondary_button(ui, "Back").clicked()
+                    {
+                        result = OthersResult::Back;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::primary_button(ui, "Close").clicked() {
+                        if crate::widgets::secondary_button(ui, "Close").clicked() {
                             result = OthersResult::Close;
-                        }
-                        if self.back_to.is_some()
-                            && crate::widgets::secondary_button(ui, "Back").clicked()
-                        {
-                            result = OthersResult::Back;
                         }
                     });
                 });
@@ -267,6 +162,137 @@ impl OthersWindow {
             result = OthersResult::Close;
         }
         result
+    }
+
+    /// What was found, a card each; or what is being looked for, or that
+    /// nothing was found.
+    fn body(&mut self, ui: &mut egui::Ui, result: &mut OthersResult) {
+        let pal = crate::theme::p();
+        let place = self
+            .folder
+            .as_ref()
+            .map(|(_, dir)| dir.display().to_string())
+            .unwrap_or_default();
+        if self.searching() {
+            crate::importui::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let text = match &self.folder {
+                        Some((program, _)) => {
+                            format!("Looking for {}'s sessions in {place}", program.name())
+                        }
+                        None => {
+                            format!("Looking for the sessions of {}", Program::all_names("and"))
+                        }
+                    };
+                    ui.add(egui::Label::new(text).truncate());
+                });
+            });
+            return;
+        }
+        if self.found.is_empty() {
+            crate::importui::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    crate::icons::label(ui, crate::icons::Icon::Search, pal.text_secondary);
+                    ui.vertical(|ui| match &self.folder {
+                        Some((program, _)) => {
+                            ui.label(format!(
+                                "No sessions of {} in this folder or the folders in it.",
+                                program.name()
+                            ));
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&place).weak().small())
+                                    .truncate(),
+                            )
+                            .on_hover_text(&place);
+                        }
+                        None => {
+                            ui.label(format!(
+                                "No sessions of {} on this computer.",
+                                Program::all_names("or")
+                            ));
+                            ui.weak(
+                                "To import them from somewhere else, choose the program in Import.",
+                            );
+                        }
+                    });
+                });
+            });
+            return;
+        }
+        ui.label(
+            egui::RichText::new(if self.folder.is_some() {
+                "Found in the folder chosen and the folders in it. Nothing in them changes, \
+                 and passwords stay behind."
+            } else {
+                "These terminals have sessions on this computer. Nothing changes in them, \
+                 and passwords stay behind."
+            })
+            .color(pal.text_secondary),
+        );
+        ui.add_space(10.0);
+        for (i, found) in self.found.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(8.0);
+            }
+            crate::importui::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    crate::importui::badge(ui, found.program.name(), 38.0);
+                    ui.add_space(6.0);
+                    // The button on the right, the rest takes what is left:
+                    // the name never wraps, the place is cut short (whole on
+                    // hover).
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.imported[i] {
+                            ui.label(egui::RichText::new("Imported").color(pal.success).font(
+                                egui::FontId::new(crate::theme::TEXT_BODY, crate::theme::medium()),
+                            ));
+                            crate::icons::label(ui, crate::icons::Icon::Check, pal.success);
+                        } else if crate::widgets::primary_button(ui, "Import").clicked() {
+                            *result = OthersResult::Import(i);
+                        }
+                        ui.add_space(10.0);
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(found.title())
+                                            .font(egui::FontId::new(
+                                                crate::theme::TEXT_SECTION,
+                                                crate::theme::semibold(),
+                                            ))
+                                            .color(pal.text_primary),
+                                    )
+                                    .wrap_mode(egui::TextWrapMode::Extend),
+                                );
+                                crate::importui::pill(
+                                    ui,
+                                    &match found.sessions {
+                                        1 => "1 session".to_string(),
+                                        n => format!("{n} sessions"),
+                                    },
+                                    crate::importui::program_text_color(ui, found.program.name()),
+                                );
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(found.place())
+                                        .font(egui::FontId::monospace(crate::theme::TEXT_SMALL))
+                                        .color(pal.text_disabled),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(found.place());
+                        });
+                    });
+                });
+            });
+        }
+        if let Some(error) = &self.error {
+            ui.add_space(8.0);
+            ui.colored_label(pal.danger_text, error);
+        }
     }
 }
 
@@ -338,9 +364,97 @@ mod tests {
             (420.0, true),
         ] {
             let size = size(width, folder);
-            assert!(size.y < 480.0, "{width}: as tall as {size:?}");
+            // Six cards and the words above them.
+            assert!(size.y < 620.0, "{width}: as tall as {size:?}");
             assert!(size.x > 300.0, "{width}: as narrow as {size:?}");
             assert!(size.x < 700.0, "{width}: as wide as {size:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use super::*;
+    use przmterm_session::others::{Location, Program};
+
+    #[test]
+    #[ignore = "writes a picture to look at"]
+    fn snapshot_others() {
+        let mut window = OthersWindow {
+            search: None,
+            found: [
+                (
+                    Program::PuTTY,
+                    None,
+                    1,
+                    r"Registry: HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions",
+                ),
+                (
+                    Program::SecureCrt,
+                    None,
+                    5,
+                    r"C:\Users\someone\AppData\Roaming\VanDyke\Config",
+                ),
+                (
+                    Program::Xshell,
+                    Some("8"),
+                    143,
+                    r"C:\Users\someone\Documents\NetSarang Computer\8\Xshell\Sessions",
+                ),
+                (
+                    Program::MobaXterm,
+                    None,
+                    60,
+                    r"C:\Users\someone\AppData\Roaming\MobaXterm\MobaXterm.ini",
+                ),
+                (
+                    Program::Zoc,
+                    None,
+                    346,
+                    r"C:\Users\someone\Documents\ZOC8 Files\Options\HostDirectory.zhd",
+                ),
+            ]
+            .into_iter()
+            .map(|(program, version, sessions, place)| Found {
+                program,
+                version: version.map(str::to_string),
+                location: Location::Path(place.into()),
+                sessions,
+            })
+            .collect(),
+            imported: vec![false, true, false, false, false],
+            error: None,
+            automatic: false,
+            folder: None,
+            back_to: None,
+        };
+        let path = crate::snapshot::snapshot("others", egui::vec2(900.0, 620.0), |ctx| {
+            window.show(ctx);
+        });
+        eprintln!("{}", path.display());
+        let path = crate::snapshot::snapshot_in(
+            "others-light",
+            egui::vec2(900.0, 620.0),
+            przmterm_session::preferences::Look::Light,
+            |ctx| {
+                window.show(ctx);
+            },
+        );
+        eprintln!("{}", path.display());
+        let mut empty = OthersWindow {
+            search: None,
+            found: Vec::new(),
+            imported: Vec::new(),
+            error: None,
+            automatic: false,
+            folder: Some((Program::Zoc, r"C:\Users\someone\OneDrive\Backup".into())),
+            back_to: Some(crate::importstart::ImportStart::new(
+                crate::importstart::Source::Zoc,
+            )),
+        };
+        let path = crate::snapshot::snapshot("others-empty", egui::vec2(900.0, 400.0), |ctx| {
+            empty.show(ctx);
+        });
+        eprintln!("{}", path.display());
     }
 }
