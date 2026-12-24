@@ -1,0 +1,12 @@
+The logos in this folder belong to the makers of the programs they stand
+for. PrzmTerm shows them only to say which program sessions are imported
+from; PrzmTerm is not made, endorsed or sponsored by any of them.
+
+- putty.png: PuTTY, by Simon Tatham and the PuTTY contributors, under the
+  MIT licence (https://www.chiark.greenend.org.uk/~sgtatham/putty/licence.html).
+- securecrt.png: SecureCRT is a trademark of VanDyke Software, Inc.
+- xshell.png: Xshell is a trademark of NetSarang Computer, Inc.
+- mobaxterm.png: MobaXterm is a trademark of Mobatek.
+- zoc.png: ZOC is a trademark of EmTec Innovative Software.
+
+Any of these is taken out on its owner's request.

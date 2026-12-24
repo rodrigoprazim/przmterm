@@ -101,8 +101,52 @@ pub fn program_text_color(ui: &egui::Ui, program: &str) -> Color32 {
     c
 }
 
-/// A program's badge: its mark in its colour, on a see-through square
-/// of the same colour with a brighter edge, so it glows.
+/// A program's logo, as a PNG (`assets/logos`, see the NOTICE there).
+fn logo_png(program: &str) -> Option<&'static [u8]> {
+    Some(match program {
+        "PuTTY" => include_bytes!("../../../assets/logos/putty.png"),
+        "SecureCRT" => include_bytes!("../../../assets/logos/securecrt.png"),
+        "Xshell" => include_bytes!("../../../assets/logos/xshell.png"),
+        "MobaXterm" => include_bytes!("../../../assets/logos/mobaxterm.png"),
+        "ZOC" => include_bytes!("../../../assets/logos/zoc.png"),
+        _ => return None,
+    })
+}
+
+/// An 8-bit RGBA PNG as an image; `None` for anything else.
+fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut pixels).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let size = [info.width as usize, info.height as usize];
+    pixels.truncate(size[0] * size[1] * 4);
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, &pixels))
+}
+
+/// A program's logo, made into a texture the first time it is asked for.
+fn logo(ctx: &egui::Context, program: &str) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique("program-logo").with(program);
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(texture);
+    }
+    let image = decode_png(logo_png(program)?)?;
+    let texture = ctx.load_texture(
+        format!("logo-{program}"),
+        image,
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    Some(texture)
+}
+
+/// A program's badge: a see-through square of its colour with a brighter
+/// edge, so it glows, and its logo inside (its short mark, for a program
+/// without one).
 pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
     let color = program_text_color(ui, program);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
@@ -114,6 +158,15 @@ pub fn badge(ui: &mut egui::Ui, program: &str, size: f32) -> egui::Response {
         Stroke::new(1.0, color.gamma_multiply(0.45)),
         egui::StrokeKind::Inside,
     );
+    if let Some(texture) = logo(ui.ctx(), program) {
+        painter.image(
+            texture.id(),
+            rect.shrink(size * 0.16),
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return response;
+    }
     let mark = monogram(program);
     let font = FontId::new(
         if mark.chars().count() > 2 {
@@ -206,4 +259,16 @@ pub fn row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
         );
     }
     inner.inner
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_logo_decodes() {
+        for program in ["PuTTY", "SecureCRT", "Xshell", "MobaXterm", "ZOC"] {
+            let image = super::decode_png(super::logo_png(program).unwrap()).unwrap();
+            assert_eq!(image.resolution(), [128, 128], "{program}");
+        }
+        assert!(super::logo_png("Other").is_none());
+    }
 }

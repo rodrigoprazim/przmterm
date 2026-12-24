@@ -51,6 +51,8 @@ serde = { workspace = true }
 # as egui does it, quads uploaded as plain bytes.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 bytemuck = { version = "1.25", features = ["derive"] }
+# The logos of the programs sessions are imported from (src/importui.rs).
+png = { version = "0.18", default-features = false }
 
 
 # The menu bar on macOS: the app menu with About, Settings and the like.
@@ -74,10 +76,6 @@ tar = { version = "0.4", default-features = false }
 winit = { version = "0.30", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
-
-[dev-dependencies]
-# Pictures of windows drawn without a screen (src/snapshot.rs), to look at.
-png = { version = "0.18", default-features = false }
 
 [build-dependencies]
 # Windows version information (see build.rs).

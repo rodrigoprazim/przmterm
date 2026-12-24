@@ -56,6 +56,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   folders that open and close, icons for each kind of session and counts
   in small labels. Each program's badge glows in the colour its own icon is mostly
   drawn in.
+- The badges of the programs sessions are imported from show each
+  program's own logo, inside the glowing square of its colour.
 - *Restore or Import*, *Import from Another Terminal* (in *File* and in
   **+**) and *Find on This Computer* lose their "…"; the last has a
   magnifier before it.
