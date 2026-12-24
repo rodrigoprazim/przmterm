@@ -78,6 +78,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The interface's look follows the computer's light or dark mode by
+  default (*System*), no longer dark; a look chosen before is kept.
 - After an import, the summary says how many: sessions imported, skipped
   (by reason) and what to look at, one short line each, without listing
   the sessions (the session list shows them; the names go to the

@@ -469,7 +469,7 @@ The app's own settings, not those of sessions.
 
 ```toml
 check_for_updates = true
-look = "dark"
+look = "system"
 skipped_version = "1.0.0-rc.2"
 zmodem_receive = "ask"
 
@@ -506,7 +506,7 @@ unfocused = "keep"
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `check_for_updates` | `true` or `false` | `true` | Look for a newer release on GitHub when PrzmTerm starts (*Settings* › *General*). |
-| `look` | `"dark"`, `"light"` or `"system"` | `"dark"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
+| `look` | `"dark"`, `"light"` or `"system"` | `"system"` | The interface's look (*Settings* › *Appearance*). `system` follows the computer's mode. |
 | `skipped_version` | text | none | A release chosen with *Skip This Version*: PrzmTerm does not announce it when it starts. *Check for Updates* still shows it. |
 | `debug_log` | `true` or `false` | `false` | The log file has PrzmTerm's steps in detail (*Settings* › *General*, or *Diagnostics*). |
 | `others_checked` | `true` or `false` | `false` | Other terminals' sessions were looked for at the first start and offered for import (it is not done again; *Import* › *Find on This Computer* looks at any time). |

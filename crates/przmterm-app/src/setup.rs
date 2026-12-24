@@ -141,7 +141,7 @@ pub struct Context<'a> {
 /// The height of a step's title and words, and of its content: every step
 /// is as tall, so the window keeps its size from one to the next.
 const HEAD_HEIGHT: f32 = 66.0;
-const BODY_HEIGHT: f32 = 300.0;
+const BODY_HEIGHT: f32 = 340.0;
 const WIDTH: f32 = 560.0;
 
 pub struct SetupWizard {
@@ -317,47 +317,50 @@ impl SetupWizard {
 
     fn look_step(&mut self, ui: &mut egui::Ui) -> SetupResult {
         let before = self.look;
-        settings_row(
-            ui,
-            "Theme",
-            "System follows the computer's light or dark mode",
-            |ui| segmented_control(ui, &mut self.look, &Look::ALL.map(|l| (l, l.label()))),
-        );
+        let look = &mut self.look;
         let term = &mut self.term;
-        settings_row(
-            ui,
-            "Terminal colors",
-            "Of every session, unless one sets its own",
-            |ui| {
-                ui.horizontal(|ui| {
-                    crate::colorpick::button(ui, &mut term.background);
-                    ui.label("Background");
-                    ui.add_space(12.0);
-                    crate::colorpick::button(ui, &mut term.foreground);
-                    ui.label("Text");
-                });
-            },
-        );
-        settings_row(ui, "Cursor", "", |ui| {
-            segmented_control(
-                ui,
-                &mut term.cursor,
-                &[
-                    (CursorShape::Block, "Block"),
-                    (CursorShape::Underline, "Underline"),
-                    (CursorShape::Bar, "Bar"),
-                ],
-            )
-        });
-        settings_row(ui, "Cursor color", "", |ui| {
-            ui.horizontal(|ui| {
-                crate::colorpick::button(ui, &mut term.cursor_color);
-                ui.add_space(12.0);
-                toggle_switch(ui, &mut term.cursor_blink, "Blinking");
+        group(ui, "Appearance", |ui| {
+            settings_row(ui, "Theme", "System follows the computer's mode", |ui| {
+                segmented_control(ui, look, &Look::ALL.map(|l| (l, l.label())))
             });
+            divider(ui);
+            settings_row(
+                ui,
+                "Terminal colors",
+                "Unless a session sets its own",
+                |ui| {
+                    ui.horizontal(|ui| {
+                        crate::colorpick::button(ui, &mut term.background);
+                        ui.label("Background");
+                        ui.add_space(12.0);
+                        crate::colorpick::button(ui, &mut term.foreground);
+                        ui.label("Text");
+                    });
+                },
+            );
+            divider(ui);
+            settings_row(ui, "Cursor", "", |ui| {
+                segmented_control(
+                    ui,
+                    &mut term.cursor,
+                    &[
+                        (CursorShape::Block, "Block"),
+                        (CursorShape::Underline, "Underline"),
+                        (CursorShape::Bar, "Bar"),
+                    ],
+                )
+            });
+            divider(ui);
+            settings_row(ui, "Cursor color", "", |ui| {
+                ui.horizontal(|ui| {
+                    crate::colorpick::button(ui, &mut term.cursor_color);
+                    ui.add_space(12.0);
+                    toggle_switch(ui, &mut term.cursor_blink, "Blinking");
+                });
+            });
+            divider(ui);
+            preview(ui, term);
         });
-        ui.add_space(6.0);
-        preview(ui, term);
         if self.look != before {
             SetupResult::Look(self.look)
         } else {
@@ -366,73 +369,107 @@ impl SetupWizard {
     }
 
     fn mouse_step(&mut self, ui: &mut egui::Ui) -> SetupResult {
-        settings_row(
-            ui,
-            "Copy on select",
-            "What you select is copied at once, without a key",
-            |ui| toggle_switch(ui, &mut self.copy_on_select, ""),
-        );
-        settings_row(
-            ui,
-            "Paste with",
-            if self.paste == Some(PasteButton::Right) {
-                "A right click pastes: the terminal then has no right-click menu"
-            } else {
-                "A mouse button that pastes what was copied"
-            },
-            |ui| {
-                segmented_control(
-                    ui,
-                    &mut self.paste,
-                    &[
-                        (None, "Off"),
-                        (Some(PasteButton::Middle), "Middle"),
-                        (Some(PasteButton::Right), "Right"),
-                    ],
-                )
-            },
-        );
-        SetupResult::Open
-    }
-
-    fn logging_step(&mut self, ui: &mut egui::Ui, app: &Context) -> SetupResult {
-        settings_row(
-            ui,
-            "Log every session",
-            "A session can still turn it off or on in its own settings",
-            |ui| toggle_switch(ui, &mut self.log.enabled, ""),
-        );
-        ui.add_enabled_ui(self.log.enabled, |ui| {
-            let default = app
-                .folder
-                .map(|d| d.join(przmterm_session::LOGS_DIR).display().to_string())
-                .unwrap_or_default();
-            crate::widgets::settings_row_wide(ui, "Folder", "", |ui| {
-                let width = ui.available_width();
-                crate::widgets::path_field_labelled(
-                    ui,
-                    &mut self.log_dir,
-                    &default,
-                    width,
-                    None,
-                    "Browse",
-                    || {
-                        rfd::FileDialog::new()
-                            .set_title("Folder for the session logs")
-                            .pick_folder()
-                            .map(|dir| dir.display().to_string())
-                    },
-                );
-            });
+        group(ui, "Mouse", |ui| {
             settings_row(
                 ui,
-                "Time on each line",
-                "Each line starts with the time it arrived",
-                |ui| toggle_switch(ui, &mut self.log.timestamp, ""),
+                "Copy on select",
+                "What you select is copied at once, without a key",
+                |ui| toggle_switch(ui, &mut self.copy_on_select, ""),
+            );
+            divider(ui);
+            settings_row(
+                ui,
+                "Paste with",
+                if self.paste == Some(PasteButton::Right) {
+                    "A right click pastes: the terminal then has no right-click menu"
+                } else {
+                    "A mouse button that pastes what was copied"
+                },
+                |ui| {
+                    segmented_control(
+                        ui,
+                        &mut self.paste,
+                        &[
+                            (None, "Off"),
+                            (Some(PasteButton::Middle), "Middle"),
+                            (Some(PasteButton::Right), "Right"),
+                        ],
+                    )
+                },
             );
         });
         SetupResult::Open
     }
+
+    fn logging_step(&mut self, ui: &mut egui::Ui, app: &Context) -> SetupResult {
+        group(ui, "Logs", |ui| {
+            settings_row(
+                ui,
+                "Log every session",
+                "A session can still turn it off or on in its own settings",
+                |ui| toggle_switch(ui, &mut self.log.enabled, ""),
+            );
+            ui.add_enabled_ui(self.log.enabled, |ui| {
+                divider(ui);
+                let default = app
+                    .folder
+                    .map(|d| d.join(przmterm_session::LOGS_DIR).display().to_string())
+                    .unwrap_or_default();
+                crate::widgets::settings_row_wide(ui, "Folder", "", |ui| {
+                    let width = ui.available_width();
+                    crate::widgets::path_field_labelled(
+                        ui,
+                        &mut self.log_dir,
+                        &default,
+                        width,
+                        None,
+                        "Browse",
+                        || {
+                            rfd::FileDialog::new()
+                                .set_title("Folder for the session logs")
+                                .pick_folder()
+                                .map(|dir| dir.display().to_string())
+                        },
+                    );
+                });
+                divider(ui);
+                settings_row(
+                    ui,
+                    "Time on each line",
+                    "Each line starts with the time it arrived",
+                    |ui| toggle_switch(ui, &mut self.log.timestamp, ""),
+                );
+            });
+        });
+        SetupResult::Open
+    }
+}
+
+/// A group of options: its name in small capitals, then a card holding
+/// them (with [`divider`]s between), and room after it.
+fn group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let pal = crate::theme::p();
+    ui.label(
+        egui::RichText::new(title.to_uppercase())
+            .small()
+            .strong()
+            .color(pal.text_secondary),
+    );
+    ui.add_space(4.0);
+    crate::importui::card(ui, add);
+    ui.add_space(12.0);
+}
+
+/// A thin line across a card, between two options.
+fn divider(ui: &mut egui::Ui) {
+    ui.add_space(4.0);
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top(),
+        egui::Stroke::new(1.0, crate::theme::p().border_subtle),
+    );
+    ui.add_space(5.0);
 }
 
 /// The terminal as the choices make it: a prompt in its colours, and the
@@ -442,7 +479,7 @@ fn preview(ui: &mut egui::Ui, term: &TermChoice) {
     let font = egui::FontId::monospace(crate::theme::TEXT_BODY);
     let prompt = "user@host:~$ ";
     let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
     let cell = ui.fonts_mut(|f| f.glyph_width(&font, 'M'));
     let painter = ui.painter();
     painter.rect(
