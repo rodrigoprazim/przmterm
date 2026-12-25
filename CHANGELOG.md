@@ -7,6 +7,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.25] - 2026-12-25
+
 ### Added
 
 - **Write a script with AI** in the script guide: a prompt to copy into an
@@ -1847,7 +1849,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Desktop app with a session tree, terminal widget, xterm key mapping and a demo shell.
 - CI on Linux, macOS and Windows and a release workflow for version tags.
 
-[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.24...main
+[Unreleased]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.25...main
 [0.1.0]: https://github.com/rodrigoprazim/przmterm/releases/tag/v0.1.0
 [0.2.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/rodrigoprazim/przmterm/compare/v0.2.0...v0.3.0
@@ -1881,3 +1883,4 @@ All notable changes to PrzmTerm are recorded here. The format follows
 [1.0.0-rc.22]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.21...v1.0.0-rc.22
 [1.0.0-rc.23]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.22...v1.0.0-rc.23
 [1.0.0-rc.24]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.23...v1.0.0-rc.24
+[1.0.0-rc.25]: https://github.com/rodrigoprazim/przmterm/compare/v1.0.0-rc.24...v1.0.0-rc.25
