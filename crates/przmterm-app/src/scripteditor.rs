@@ -975,7 +975,7 @@ const KEYWORDS: [&str; 22] = [
 ];
 
 /// Rhai in colour: comments, strings, numbers, keywords and called names.
-fn highlight(text: &str, font: &egui::FontId, dark: bool) -> egui::text::LayoutJob {
+pub(crate) fn highlight(text: &str, font: &egui::FontId, dark: bool) -> egui::text::LayoutJob {
     let rgb = |d: (u8, u8, u8), l: (u8, u8, u8)| {
         let (r, g, b) = if dark { d } else { l };
         egui::Color32::from_rgb(r, g, b)

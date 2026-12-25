@@ -884,9 +884,12 @@ log("version: " + version.len() + " characters");
 
 *Help* › *Script Guide* teaches scripting in the app, with a snippet per
 topic and ready examples ([`examples/scripts/`](../examples/scripts/)); *Open
-in the Editor* makes any of them a new script of your own. Every function, how waiting
-works, errors and the examples are in the
-[scripting reference](SCRIPTING.md).
+in the Editor* makes any of them a new script of your own. Its *Write a
+script with AI* page has a prompt to copy into an AI chat (ChatGPT, Gemini,
+Claude or another): it gives the assistant every function a script can use
+and the Rhai mistakes to avoid, and ends with a line for you to replace with
+what the script should do. Every function, how waiting works, errors and the
+examples are in the [scripting reference](SCRIPTING.md).
 
 ## Commands without a window
 

@@ -1,8 +1,45 @@
 //! The script guide: how to write scripts, with snippets and the shipped
-//! examples, each of which opens in the script editor to become a script.
+//! examples, each of which opens in the script editor to become a script,
+//! and a prompt that has an AI chat write one.
+//!
+//! The window is a side menu and a page. The page scrolls as one piece
+//! (title, text, code), so no paragraph is ever cut, and its buttons stay
+//! under it.
 
-use eframe::egui;
-use przmterm_script::EXAMPLES;
+use eframe::egui::{self, Sense, Stroke, vec2};
+use przmterm_script::{AI_PROMPT, EXAMPLES};
+
+use crate::shell::{nav_group, nav_item};
+use crate::theme::{
+    CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_8, SPACE_12, SPACE_16, TEXT_MONO, p, title_font,
+};
+
+// The layout, in points.
+/// The window's size, less if PrzmTerm's window is smaller.
+const WINDOW_SIZE: [f32; 2] = [860.0, 600.0];
+/// The side menu's width.
+const NAV_WIDTH: f32 = crate::shell::NAV_WIDTH;
+/// Between the side menu and the page.
+const NAV_GAP: f32 = SPACE_16;
+/// More room above a heading of the side menu after the first.
+const NAV_SECTION_GAP: f32 = SPACE_8;
+/// Under the page's title.
+const TITLE_GAP: f32 = 12.0;
+/// Between paragraphs.
+const PARAGRAPH_GAP: f32 = 10.0;
+/// Between the text and the code.
+const CODE_GAP: f32 = 18.0;
+/// Inside the code's box.
+const CODE_PADDING: f32 = 14.0;
+/// The code's box grows with the code down to the page's foot, then
+/// scrolls inside; never less than this, where the page scrolls instead.
+const CODE_MIN_HEIGHT: f32 = 160.0;
+/// Under the page's end, before its edge.
+const PAGE_END_GAP: f32 = SPACE_16;
+/// Room on the page's right for its scroll bar.
+const SCROLL_ROOM: f32 = SPACE_12;
+/// Above and below the buttons, under their line.
+const ACTIONS_GAP: f32 = SPACE_12;
 
 /// A topic of the guide: what to read and a snippet to start from.
 struct Topic {
@@ -18,7 +55,7 @@ const TOPICS: [Topic; 7] = [
 answers and reacts to them. Scripts are written in Rhai, a small language that looks \
 like JavaScript or Rust.\n\n\
 Scripts are listed on the Scripts tab of the side panel, below Sessions: double-click \
-one to run it in the tab in front, or use Run Script… in the tab menu. A script can also \
+one to run it in the tab in front, or use Run Script in the tab menu. A script can also \
 be on a button (the Script field of the button dialog) or be a session's Logon script, \
 run each time the session connects. While it runs, the status bar shows its name and a \
 Stop button.\n\n\
@@ -118,13 +155,27 @@ for command in ["show clock", "show users"] {
     },
 ];
 
+/// What the side menu has chosen.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Selected {
     Topic(usize),
     Example(usize),
+    Prompt,
 }
+
+const PROMPT_TITLE: &str = "Write a script with AI";
+const PROMPT_TEXT: &str = "Let an AI chat write a script for you. Copy this prompt into \
+ChatGPT, Gemini, Claude or another assistant, replace its last line with what the script \
+should do, and send it.\n\n\
+The prompt lists everything a script can use and the mistakes assistants tend to make in \
+Rhai, so the script that comes back should run as it is. Read it before running it on a \
+device: New Script opens the editor to paste it into, where it is checked as you type, and \
+Test shows what it would type, without a device.";
 
 pub struct ScriptGuide {
     selected: Selected,
+    /// The page was just changed: it starts at its top.
+    to_top: bool,
 }
 
 /// What the guide asks of the app.
@@ -139,13 +190,25 @@ impl ScriptGuide {
     pub fn new() -> Self {
         Self {
             selected: Selected::Topic(0),
+            to_top: false,
         }
     }
 
+    /// The page's title and its paragraphs.
+    fn page(&self) -> (&'static str, &'static str) {
+        match self.selected {
+            Selected::Topic(i) => (TOPICS[i].title, TOPICS[i].text),
+            Selected::Example(i) => (EXAMPLES[i].name, EXAMPLES[i].about),
+            Selected::Prompt => (PROMPT_TITLE, PROMPT_TEXT),
+        }
+    }
+
+    /// What the box under the text holds: a script, or the prompt.
     fn code(&self) -> &'static str {
         match self.selected {
             Selected::Topic(i) => TOPICS[i].code,
             Selected::Example(i) => EXAMPLES[i].source,
+            Selected::Prompt => AI_PROMPT,
         }
     }
 
@@ -154,8 +217,8 @@ impl ScriptGuide {
         let mut open = true;
         let mut edit = None;
         // A fixed size, within PrzmTerm's window.
-        let (_, max) = crate::shell::fitting(ctx, egui::vec2(520.0, 320.0), egui::vec2(16.0, 16.0));
-        let size = egui::vec2(820.0, 560.0).min(max);
+        let (_, max) = crate::shell::fitting(ctx, vec2(520.0, 320.0), vec2(16.0, 16.0));
+        let size = egui::Vec2::from(WINDOW_SIZE).min(max);
         let shown = egui::Window::new(crate::theme::window_title(ctx, "Script guide"))
             .id(crate::theme::reopen_id(
                 ctx,
@@ -168,94 +231,234 @@ impl ScriptGuide {
             .default_pos(ctx.content_rect().center())
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.horizontal_top(|ui| {
-                    let mut pick = None;
-                    ui.vertical(|ui| {
-                        ui.set_width(190.0);
-                        // The list scrolls in a short window.
-                        egui::ScrollArea::vertical()
-                            .id_salt("guide-list")
-                            .max_height(ui.available_height())
-                            .show(ui, |ui| {
-                                ui.strong("How to");
-                                for (i, t) in TOPICS.iter().enumerate() {
-                                    let on = matches!(self.selected, Selected::Topic(n) if n == i);
-                                    if ui.selectable_label(on, t.title).clicked() {
-                                        pick = Some(Selected::Topic(i));
-                                    }
-                                }
-                                ui.add_space(8.0);
-                                ui.strong("Examples");
-                                for (i, e) in EXAMPLES.iter().enumerate() {
-                                    let on =
-                                        matches!(self.selected, Selected::Example(n) if n == i);
-                                    if ui
-                                        .selectable_label(on, e.name)
-                                        .on_hover_text(e.about)
-                                        .clicked()
-                                    {
-                                        pick = Some(Selected::Example(i));
-                                    }
-                                }
-                            });
-                    });
-                    if let Some(p) = pick {
-                        self.selected = p;
-                    }
-                    ui.separator();
-                    ui.vertical(|ui| {
-                        let (title, text) = match self.selected {
-                            Selected::Topic(i) => (TOPICS[i].title, TOPICS[i].text),
-                            Selected::Example(i) => (EXAMPLES[i].name, EXAMPLES[i].about),
-                        };
-                        ui.heading(title);
-                        // The text and the code share what the window leaves.
-                        let text_height = (ui.available_height() * 0.3).clamp(60.0, 170.0);
-                        egui::ScrollArea::vertical()
-                            .id_salt("guide-text")
-                            .max_height(text_height)
-                            .show(ui, |ui| {
-                                ui.label(text);
-                            });
-                        ui.add_space(6.0);
-                        let room = (ui.available_height() - 40.0).max(60.0);
-                        let mut code = self.code();
-                        egui::ScrollArea::vertical()
-                            .id_salt("guide-code")
-                            .max_height(room)
-                            .show(ui, |ui| {
-                                // Read only: it is edited in the script editor.
-                                ui.add(
-                                    egui::TextEdit::multiline(&mut code)
-                                        .code_editor()
-                                        .desired_rows(16)
-                                        .desired_width(f32::INFINITY),
-                                );
-                            });
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            if crate::widgets::primary_button(ui, "Open in the Editor")
-                                .on_hover_text("Make it a new script, to change, test and save")
-                                .clicked()
-                            {
-                                let name = match self.selected {
-                                    Selected::Topic(_) => String::new(),
-                                    Selected::Example(i) => EXAMPLES[i].name.to_string(),
-                                };
-                                edit = Some((name, self.code().to_string()));
-                            }
-                            if crate::widgets::secondary_button(ui, "Copy")
-                                .on_hover_text("Copy the script to the clipboard")
-                                .clicked()
-                            {
-                                ui.ctx().copy_text(self.code().to_string());
-                            }
-                        });
-                    });
-                });
+                let whole = ui.available_size();
+                ui.allocate_ui_with_layout(
+                    whole,
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_size(whole);
+                        self.nav(ui, whole.y);
+                        ui.add_space(NAV_GAP);
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), whole.y),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| edit = self.page_ui(ui, whole.y),
+                        );
+                    },
+                );
             });
         crate::theme::keep_placed(ctx, shown.as_ref());
         GuideAnswer { open, edit }
+    }
+
+    /// The side menu, on its own background, scrolling when short.
+    fn nav(&mut self, ui: &mut egui::Ui, height: f32) {
+        let (rect, _) = ui.allocate_exact_size(vec2(NAV_WIDTH, height), Sense::hover());
+        ui.painter()
+            .rect_filled(rect, RADIUS_CONTROL, p().bg_sidebar);
+        let mut nav = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink(SPACE_8))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        nav.style_mut().spacing.scroll = crate::shell::scroll_style();
+        let mut pick = None;
+        egui::ScrollArea::vertical()
+            .id_salt("guide-nav")
+            .auto_shrink([false, false])
+            .show(&mut nav, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let mut item = |ui: &mut egui::Ui, which: Selected, label: &str| {
+                    let response = nav_item(ui, self.selected == which, label, false);
+                    if response.clicked() {
+                        pick = Some(which);
+                    }
+                    response
+                };
+                nav_group(ui, "How to");
+                for (i, t) in TOPICS.iter().enumerate() {
+                    item(ui, Selected::Topic(i), t.title);
+                }
+                ui.add_space(NAV_SECTION_GAP);
+                nav_group(ui, "AI assistant");
+                item(ui, Selected::Prompt, PROMPT_TITLE);
+                ui.add_space(NAV_SECTION_GAP);
+                nav_group(ui, "Examples");
+                for (i, e) in EXAMPLES.iter().enumerate() {
+                    item(ui, Selected::Example(i), e.name).on_hover_text(e.about);
+                }
+            });
+        if let Some(which) = pick
+            && which != self.selected
+        {
+            self.selected = which;
+            self.to_top = true;
+        }
+    }
+
+    /// The page: title, text and code in one scrolling column, and the
+    /// buttons under a line at its foot. Returns a script to open in the
+    /// editor.
+    fn page_ui(&mut self, ui: &mut egui::Ui, height: f32) -> Option<(String, String)> {
+        let to_top = std::mem::take(&mut self.to_top);
+        let actions_height = CONTROL_HEIGHT + 2.0 * ACTIONS_GAP;
+        let body = (height - actions_height).max(60.0);
+        let (title, text) = self.page();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), body),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_min_height(body);
+                ui.style_mut().spacing.scroll = crate::shell::scroll_style();
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt("guide-page")
+                    .auto_shrink([false, false]);
+                if to_top {
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
+                scroll.show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - SCROLL_ROOM);
+                    // Where the page starts and how much of it is seen, not
+                    // moved by scrolling.
+                    let top = ui.min_rect().top();
+                    let seen = ui.clip_rect().height();
+                    ui.label(
+                        egui::RichText::new(title)
+                            .font(title_font())
+                            .color(p().text_primary),
+                    );
+                    ui.add_space(TITLE_GAP);
+                    for (i, paragraph) in text.split("\n\n").enumerate() {
+                        if i > 0 {
+                            ui.add_space(PARAGRAPH_GAP);
+                        }
+                        ui.label(egui::RichText::new(paragraph).color(p().text_primary));
+                    }
+                    ui.add_space(CODE_GAP);
+                    let used = ui.cursor().top() - top;
+                    // Less the box's padding and border, and the gap egui
+                    // leaves after it.
+                    let room = seen
+                        - used
+                        - PAGE_END_GAP
+                        - 2.0 * CODE_PADDING
+                        - 2.0
+                        - ui.spacing().item_spacing.y;
+                    self.code_box(ui, room.max(CODE_MIN_HEIGHT));
+                    ui.add_space(PAGE_END_GAP);
+                });
+            },
+        );
+        // The buttons, under a line, never scrolled away.
+        let line = ui.available_rect_before_wrap();
+        ui.painter().hline(
+            line.left()..=line.right(),
+            line.top(),
+            Stroke::new(1.0, p().border_subtle),
+        );
+        ui.add_space(ACTIONS_GAP);
+        let mut edit = None;
+        ui.horizontal(|ui| {
+            // Right to left: the main button is added first, so it ends up last.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.selected == Selected::Prompt {
+                    if crate::widgets::primary_button(ui, "Copy Prompt")
+                        .on_hover_text("Copy the prompt, to paste into an AI chat")
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(AI_PROMPT.to_string());
+                    }
+                    if crate::widgets::secondary_button(ui, "New Script")
+                        .on_hover_text("Open an empty script, to paste what the AI wrote")
+                        .clicked()
+                    {
+                        edit = Some((String::new(), String::new()));
+                    }
+                } else {
+                    if crate::widgets::primary_button(ui, "Open in the Editor")
+                        .on_hover_text("Make it a new script, to change, test and save")
+                        .clicked()
+                    {
+                        let name = match self.selected {
+                            Selected::Example(i) => EXAMPLES[i].name.to_string(),
+                            _ => String::new(),
+                        };
+                        edit = Some((name, self.code().to_string()));
+                    }
+                    if crate::widgets::secondary_button(ui, "Copy")
+                        .on_hover_text("Copy the script to the clipboard")
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(self.code().to_string());
+                    }
+                }
+            });
+        });
+        edit
+    }
+
+    /// The code (or the prompt) in a box as tall as it is, up to `max`,
+    /// then scrolling inside; read only, selectable.
+    fn code_box(&self, ui: &mut egui::Ui, max: f32) {
+        let pal = p();
+        let prompt = self.selected == Selected::Prompt;
+        egui::Frame::new()
+            .fill(pal.bg_input)
+            .stroke(Stroke::new(1.0, pal.border_subtle))
+            .corner_radius(RADIUS_CONTROL)
+            .inner_margin(CODE_PADDING)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.style_mut().spacing.scroll = crate::shell::scroll_style();
+                let scroll = if prompt {
+                    egui::ScrollArea::vertical()
+                } else {
+                    // Long lines scroll sideways rather than wrap.
+                    egui::ScrollArea::both()
+                };
+                scroll
+                    .id_salt(("guide-code", self.selected_key()))
+                    .max_height(max)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let mut code = self.code().trim_end();
+                        let lines = code.lines().count().max(1);
+                        let mono = egui::FontId::monospace(TEXT_MONO);
+                        let dark = ui.visuals().dark_mode;
+                        let mut layouter =
+                            |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                                // The prompt wraps; code keeps its lines.
+                                let job = if prompt {
+                                    egui::text::LayoutJob::simple(
+                                        text.as_str().to_string(),
+                                        mono.clone(),
+                                        pal.text_primary,
+                                        wrap,
+                                    )
+                                } else {
+                                    crate::scripteditor::highlight(text.as_str(), &mono, dark)
+                                };
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
+                        ui.add(
+                            egui::TextEdit::multiline(&mut code)
+                                .code_editor()
+                                .frame(egui::Frame::NONE)
+                                .desired_rows(lines)
+                                .desired_width(f32::INFINITY)
+                                .layouter(&mut layouter),
+                        );
+                    });
+            });
+    }
+
+    /// Tells the pages apart, for what each one keeps (its code's scroll).
+    fn selected_key(&self) -> (u8, usize) {
+        match self.selected {
+            Selected::Topic(i) => (0, i),
+            Selected::Example(i) => (1, i),
+            Selected::Prompt => (2, 0),
+        }
     }
 }
 
@@ -272,5 +475,31 @@ mod tests {
         let mut g = ScriptGuide::new();
         g.selected = Selected::Example(0);
         assert_eq!(g.code(), EXAMPLES[0].source);
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use super::*;
+
+    #[test]
+    #[ignore = "writes pictures to look at"]
+    fn snapshot_guide() {
+        let wide = egui::vec2(980.0, 700.0);
+        for (name, selected, size) in [
+            ("guide-waiting", Selected::Topic(2), wide),
+            ("guide-start", Selected::Topic(0), wide),
+            ("guide-ai", Selected::Prompt, wide),
+            ("guide-example", Selected::Example(0), wide),
+            // In a small PrzmTerm window, the page scrolls.
+            ("guide-small", Selected::Topic(2), egui::vec2(760.0, 480.0)),
+        ] {
+            let mut guide = ScriptGuide::new();
+            guide.selected = selected;
+            let path = crate::snapshot::snapshot(name, size, |ctx| {
+                guide.show(ctx);
+            });
+            eprintln!("{}", path.display());
+        }
     }
 }

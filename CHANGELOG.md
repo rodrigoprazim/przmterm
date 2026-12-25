@@ -9,6 +9,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- **Write a script with AI** in the script guide: a prompt to copy into an
+  AI chat (ChatGPT, Gemini, Claude or another) that lists every function a
+  script can use, the Rhai mistakes assistants make and two working
+  examples, and ends with a line to replace with what the script should
+  do. *New Script* opens the editor to paste the answer into.
 - **Setup Assistant**: the first time PrzmTerm starts with no settings, a
   few optional steps set the theme, the terminal colours and cursor (with
   a preview), the settings folder, copy on select
@@ -106,6 +111,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   diagnostic log). Long session names in the import window are cut (whole
   on hover) instead of widening it, and the window opens at its own width
   each time.
+- The script guide is laid out like the settings windows: a side menu with
+  small headings, and a page whose title, text and code scroll together,
+  so no paragraph is cut. The code is coloured, its box is as tall as the
+  code (scrolling inside only when long), the scroll bars show at rest, and
+  the buttons stay under a line at the foot of the page.
 
 ## [1.0.0-rc.24] - 2026-12-20
 

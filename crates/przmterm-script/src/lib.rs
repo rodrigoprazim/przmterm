@@ -566,6 +566,15 @@ pub struct Example {
     pub source: &'static str,
 }
 
+/// A prompt for an AI chat (any assistant) that writes PrzmTerm scripts:
+/// the API, the rules of Rhai that assistants get wrong, two examples, and
+/// a last line for the user to replace with the task. Shown in the script
+/// guide, to copy.
+pub const AI_PROMPT: &str = include_str!("ai-prompt.md");
+
+/// What the user replaces in [`AI_PROMPT`].
+pub const AI_PROMPT_TASK: &str = "[DESCRIBE WHAT YOU WANT THE SCRIPT TO DO]";
+
 /// The samples in `examples/scripts`.
 pub const EXAMPLES: [Example; 6] = [
     Example {
@@ -888,11 +897,9 @@ mod tests {
         }
     }
 
-    /// docs/SCRIPTING.md names everything scripts can call, and every
-    /// example script is listed there.
-    #[test]
-    fn the_reference_covers_the_api_and_the_examples() {
-        let doc = include_str!("../../../docs/SCRIPTING.md");
+    /// Everything scripts can call: the names registered here, and Rhai's
+    /// `print` and `debug`.
+    fn api_names() -> Vec<&'static str> {
         let source = include_str!("lib.rs");
         let mut names: Vec<&str> = Vec::new();
         for call in ["register_fn(", "register_get("] {
@@ -909,8 +916,58 @@ mod tests {
             }
         }
         names.extend(["print", "debug"]);
+        names.sort_unstable();
+        names.dedup();
         assert!(names.len() > 8, "{names:?}");
-        for name in names {
+        names
+    }
+
+    /// The ```rhai blocks of a Markdown text.
+    fn rhai_blocks(text: &str) -> Vec<String> {
+        let mut blocks = Vec::new();
+        let mut lines = text.lines();
+        while let Some(line) = lines.next() {
+            if line.trim() == "```rhai" {
+                blocks.push(
+                    lines
+                        .by_ref()
+                        .take_while(|l| l.trim() != "```")
+                        .map(|l| format!("{l}\n"))
+                        .collect(),
+                );
+            }
+        }
+        blocks
+    }
+
+    /// The AI prompt names everything scripts can call, its examples run,
+    /// and it ends with the task to fill in.
+    #[test]
+    fn the_ai_prompt_covers_the_api_and_its_examples_run() {
+        for name in api_names() {
+            assert!(
+                AI_PROMPT.contains(&format!("{name}("))
+                    || AI_PROMPT.contains(&format!("session.{name}`")),
+                "{name} is not in the AI prompt"
+            );
+        }
+        let blocks = rhai_blocks(AI_PROMPT);
+        assert_eq!(blocks.len(), 2);
+        for code in blocks {
+            assert_eq!(check(&code), Ok(()), "{code}");
+            let mut s = rehearse(&code);
+            let (log, outcome) = drive(&mut s, |_, _| {});
+            assert_eq!(outcome, Outcome::Finished, "{code}\n{log:?}");
+        }
+        assert!(AI_PROMPT.trim_end().ends_with(AI_PROMPT_TASK));
+    }
+
+    /// docs/SCRIPTING.md names everything scripts can call, and every
+    /// example script is listed there.
+    #[test]
+    fn the_reference_covers_the_api_and_the_examples() {
+        let doc = include_str!("../../../docs/SCRIPTING.md");
+        for name in api_names() {
             assert!(
                 doc.contains(&format!("{name}(")) || doc.contains(&format!("session.{name}`")),
                 "{name} is not in docs/SCRIPTING.md"
@@ -924,19 +981,10 @@ mod tests {
             );
         }
         // The examples in the reference compile.
-        let mut lines = doc.lines();
-        let mut checked = 0;
-        while let Some(line) = lines.next() {
-            if line.trim() == "```rhai" {
-                let code: String = lines
-                    .by_ref()
-                    .take_while(|l| l.trim() != "```")
-                    .map(|l| format!("{l}\n"))
-                    .collect();
-                assert_eq!(check(&code), Ok(()), "{code}");
-                checked += 1;
-            }
+        let blocks = rhai_blocks(doc);
+        for code in &blocks {
+            assert_eq!(check(code), Ok(()), "{code}");
         }
-        assert!(checked >= 7, "{checked}");
+        assert!(blocks.len() >= 7, "{}", blocks.len());
     }
 }
