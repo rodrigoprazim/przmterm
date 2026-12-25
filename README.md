@@ -61,8 +61,9 @@ longer want your sessions (see
   `sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm`.
 - **With a package manager:** on macOS,
   `brew install --cask rodrigoprazim/przmterm/przmterm` (Homebrew, from the
-  tap [rodrigoprazim/homebrew-przmterm](https://github.com/rodrigoprazim/homebrew-przmterm);
-  it also puts `przm` on the PATH); on Windows, from 1.0.0,
+  tap [rodrigoprazim/homebrew-przmterm](https://github.com/rodrigoprazim/homebrew-przmterm),
+  once called `rodrigoprazim/tap`, a name that still works; it also puts
+  `przm` on the PATH); on Windows, from 1.0.0,
   `winget install RodrigoPrazim.PrzmTerm` (the `.msi` for you; add
   `--scope machine` for everyone). Either way PrzmTerm then updates itself
   as below.
