@@ -107,6 +107,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   on hover) instead of widening it, and the window opens at its own width
   each time.
 
+### Fixed
+
+- *Import from* shows every program in its list at once; the last ones
+  (Royal TS, WezTerm) were below the fold, behind a scroll bar hidden at
+  rest, and looked missing.
+
 ## [1.0.0-rc.24] - 2026-12-20
 
 ### Security
