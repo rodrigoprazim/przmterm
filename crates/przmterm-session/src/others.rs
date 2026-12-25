@@ -659,6 +659,8 @@ pub fn detect() -> Vec<Found> {
 mod tests {
     use super::*;
 
+    // Unix paths: on Windows "/Volumes/…" is not an absolute path.
+    #[cfg(unix)]
     #[test]
     fn securecrt_names_its_folder_in_its_macos_preferences() {
         let plist = |value: &str| {
