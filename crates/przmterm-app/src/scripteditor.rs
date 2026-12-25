@@ -926,7 +926,7 @@ fn code_editor(
 /// While text is selected with the mouse past an edge of the view, the
 /// view moves that way (the further past, the faster), so what is being
 /// selected stays in sight; the selection follows the pointer as it does.
-fn follow_selection(ui: &egui::Ui, id: egui::Id) {
+pub(crate) fn follow_selection(ui: &egui::Ui, id: egui::Id) {
     if !ui.ctx().is_being_dragged(id) {
         return;
     }

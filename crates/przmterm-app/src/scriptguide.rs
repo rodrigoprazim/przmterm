@@ -29,7 +29,7 @@ const TITLE_GAP: f32 = 12.0;
 const PARAGRAPH_GAP: f32 = 10.0;
 /// Between the text and the code.
 const CODE_GAP: f32 = 18.0;
-/// Inside the code's box.
+/// Inside the code's box, around the code.
 const CODE_PADDING: f32 = 14.0;
 /// The code's box grows with the code down to the page's foot, then
 /// scrolls inside; never less than this, where the page scrolls instead.
@@ -336,14 +336,9 @@ impl ScriptGuide {
                     }
                     ui.add_space(CODE_GAP);
                     let used = ui.cursor().top() - top;
-                    // Less the box's padding and border, and the gap egui
-                    // leaves after it.
-                    let room = seen
-                        - used
-                        - PAGE_END_GAP
-                        - 2.0 * CODE_PADDING
-                        - 2.0
-                        - ui.spacing().item_spacing.y;
+                    // Less the box's border and the gap egui leaves after
+                    // it (its padding is inside its scrolling).
+                    let room = seen - used - PAGE_END_GAP - 2.0 - ui.spacing().item_spacing.y;
                     self.code_box(ui, room.max(CODE_MIN_HEIGHT));
                     ui.add_space(PAGE_END_GAP);
                 });
@@ -398,7 +393,9 @@ impl ScriptGuide {
     }
 
     /// The code (or the prompt) in a box as tall as it is, up to `max`,
-    /// then scrolling inside; read only, selectable.
+    /// then scrolling inside; read only, selectable. Its scroll bars are
+    /// the script editor's (thin, wider under the pointer, over the
+    /// padding along the box's edges).
     fn code_box(&self, ui: &mut egui::Ui, max: f32) {
         let pal = p();
         let prompt = self.selected == Selected::Prompt;
@@ -406,10 +403,8 @@ impl ScriptGuide {
             .fill(pal.bg_input)
             .stroke(Stroke::new(1.0, pal.border_subtle))
             .corner_radius(RADIUS_CONTROL)
-            .inner_margin(CODE_PADDING)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.style_mut().spacing.scroll = crate::shell::scroll_style();
                 let scroll = if prompt {
                     egui::ScrollArea::vertical()
                 } else {
@@ -419,8 +414,10 @@ impl ScriptGuide {
                 scroll
                     .id_salt(("guide-code", self.selected_key()))
                     .max_height(max)
+                    .content_margin(CODE_PADDING)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
+                        let id = ui.make_persistent_id(("guide-code-text", self.selected_key()));
                         let mut code = self.code().trim_end();
                         let lines = code.lines().count().max(1);
                         let mono = egui::FontId::monospace(TEXT_MONO);
@@ -442,12 +439,16 @@ impl ScriptGuide {
                             };
                         ui.add(
                             egui::TextEdit::multiline(&mut code)
+                                .id(id)
                                 .code_editor()
                                 .frame(egui::Frame::NONE)
                                 .desired_rows(lines)
                                 .desired_width(f32::INFINITY)
                                 .layouter(&mut layouter),
                         );
+                        // Selecting past an edge scrolls that way, as in the
+                        // script editor.
+                        crate::scripteditor::follow_selection(ui, id);
                     });
             });
     }

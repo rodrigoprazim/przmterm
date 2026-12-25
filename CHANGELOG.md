@@ -114,8 +114,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The script guide is laid out like the settings windows: a side menu with
   small headings, and a page whose title, text and code scroll together,
   so no paragraph is cut. The code is coloured, its box is as tall as the
-  code (scrolling inside only when long), the scroll bars show at rest, and
-  the buttons stay under a line at the foot of the page.
+  code (scrolling inside only when long, with the script editor's scroll
+  bars along its edges, and following a selection dragged past an edge),
+  the page's scroll bar shows at rest, and the buttons stay under a line at
+  the foot of the page.
 
 ## [1.0.0-rc.24] - 2026-12-20
 
