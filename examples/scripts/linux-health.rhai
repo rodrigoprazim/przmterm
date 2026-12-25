@@ -1,6 +1,6 @@
 // Linux: a quick health check. Waits for the shell prompt, runs a few
 // commands and logs a short summary in the terminal.
-// Use it with "Run Script…" on a connected Linux session.
+// Use it with Run Script on a connected Linux session.
 
 let prompts = ["$ ", "# "];
 

@@ -5,7 +5,9 @@ for the answers, reads them and reacts. Scripts are written in
 [Rhai](https://rhai.rs), a small language that looks like JavaScript or
 Rust. This page lists everything a script can use. *Script guide* (in the
 *Help* menu) teaches the same with snippets that open in the script editor,
-where a script is checked as you type and tested without a device.
+where a script is checked as you type and tested without a device. Its
+*Write a script with AI* page has a prompt that lets an AI chat write a
+script from this reference.
 
 - [Running a script](#running-a-script)
 - [A first script](#a-first-script)

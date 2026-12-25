@@ -926,7 +926,7 @@ fn code_editor(
 /// While text is selected with the mouse past an edge of the view, the
 /// view moves that way (the further past, the faster), so what is being
 /// selected stays in sight; the selection follows the pointer as it does.
-fn follow_selection(ui: &egui::Ui, id: egui::Id) {
+pub(crate) fn follow_selection(ui: &egui::Ui, id: egui::Id) {
     if !ui.ctx().is_being_dragged(id) {
         return;
     }
@@ -975,7 +975,7 @@ const KEYWORDS: [&str; 22] = [
 ];
 
 /// Rhai in colour: comments, strings, numbers, keywords and called names.
-fn highlight(text: &str, font: &egui::FontId, dark: bool) -> egui::text::LayoutJob {
+pub(crate) fn highlight(text: &str, font: &egui::FontId, dark: bool) -> egui::text::LayoutJob {
     let rgb = |d: (u8, u8, u8), l: (u8, u8, u8)| {
         let (r, g, b) = if dark { d } else { l };
         egui::Color32::from_rgb(r, g, b)
