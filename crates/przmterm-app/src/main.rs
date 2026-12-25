@@ -35,6 +35,7 @@ mod scripteditor;
 mod scriptguide;
 mod scriptlist;
 mod settings;
+mod setup;
 mod sftp;
 mod shell;
 #[cfg(test)]
@@ -188,8 +189,12 @@ fn main() -> eframe::Result {
             if app.prefs.check_for_updates {
                 app.update = Some(update::Check::start(&cc.egui_ctx));
             }
-            // Once, at the first start: other terminals' sessions to import.
-            if !app.prefs.others_checked && app.config_dir.is_some() {
+            // At the first start: the setup assistant (other terminals'
+            // sessions to import are one of its steps); else, once, other
+            // terminals' sessions to import.
+            if app.first_start {
+                app.open_setup(&cc.egui_ctx, true);
+            } else if !app.prefs.others_checked && app.config_dir.is_some() {
                 app.others = Some(othersfind::OthersWindow::search(&cc.egui_ctx, true));
             }
             app.share_sessions();
@@ -1476,6 +1481,11 @@ struct PrzmApp {
     /// Other terminals' sessions found on this computer, offered for import
     /// (hidden while the import wizard is open).
     others: Option<othersfind::OthersWindow>,
+    /// The setup assistant, while it is open.
+    setup: Option<setup::SetupWizard>,
+    /// No settings were there when PrzmTerm started (a new install, a new
+    /// portable copy): the setup assistant opens.
+    first_start: bool,
     /// The row of `others` being imported.
     others_row: Option<usize>,
     /// The password vault and its windows.
@@ -1582,6 +1592,53 @@ struct PrzmApp {
 
 /// Folder SecureCRT sessions are imported into.
 /// An import that found nothing PrzmTerm takes.
+/// Whether `dir` holds no PrzmTerm settings yet: no preferences, no
+/// session defaults and no sessions (a new install, a new portable copy).
+fn no_settings_yet(dir: &std::path::Path) -> bool {
+    let empty = |d: std::path::PathBuf| {
+        std::fs::read_dir(d).map_or(true, |mut entries| entries.next().is_none())
+    };
+    !dir.join(przmterm_session::preferences::PREFERENCES_FILE)
+        .exists()
+        && !dir.join(przmterm_session::DEFAULTS_FILE).exists()
+        && empty(dir.join(przmterm_session::SESSIONS_DIR))
+}
+
+/// The log choices of the session defaults in `dir`, for the setup
+/// assistant.
+fn log_choice(dir: &std::path::Path) -> setup::LogChoice {
+    let defaults =
+        przmterm_session::read_session_settings(&dir.join(przmterm_session::DEFAULTS_FILE))
+            .unwrap_or_default();
+    setup::LogChoice {
+        enabled: defaults.log.enabled.unwrap_or(true),
+        dir: defaults.log.dir,
+        timestamp: defaults.log.timestamp.unwrap_or(false),
+    }
+}
+
+/// The terminal colours and cursor of the session defaults in `dir`, for
+/// the setup assistant.
+fn term_choice(dir: &std::path::Path) -> setup::TermChoice {
+    let defaults =
+        przmterm_session::read_session_settings(&dir.join(przmterm_session::DEFAULTS_FILE))
+            .unwrap_or_default();
+    let t = &defaults.terminal;
+    let color = |c: &Option<String>, default: [u8; 3]| {
+        c.as_deref()
+            .and_then(przmterm_session::parse_color)
+            .unwrap_or(default)
+    };
+    let cursor = crate::view::CURSOR;
+    setup::TermChoice {
+        background: color(&t.background, przmterm_session::DEFAULT_BACKGROUND),
+        foreground: color(&t.foreground, przmterm_session::DEFAULT_FOREGROUND),
+        cursor: t.cursor.unwrap_or_default(),
+        cursor_color: color(&t.cursor_color, [cursor.r(), cursor.g(), cursor.b()]),
+        cursor_blink: t.cursor_blink.unwrap_or(false),
+    }
+}
+
 fn nothing_to_import(report: &przmterm_session::securecrt::Report) -> bool {
     report.sessions.is_empty()
         && report.keyword_sets.is_empty()
@@ -1697,6 +1754,7 @@ enum Deletion {
 impl PrzmApp {
     fn new(fonts: fonts::TermFonts) -> Self {
         let config_dir = przmterm_session::default_config_dir();
+        let first_start = config_dir.as_deref().is_some_and(no_settings_yet);
         let prefs = config_dir
             .as_deref()
             .map(przmterm_session::preferences::Preferences::load)
@@ -1751,6 +1809,8 @@ impl PrzmApp {
             import_start: None,
             import_back: None,
             others: None,
+            setup: None,
+            first_start,
             others_row: None,
             vault: vault::VaultUi::new(),
             after_unlock: None,
@@ -1810,6 +1870,150 @@ impl PrzmApp {
             folder_dialog: None,
             quitting: false,
             highlights_dialog: None,
+        }
+    }
+
+    /// Opens the setup assistant, looking for other terminals' sessions for
+    /// its Import step (`automatic` at the first start: offered once).
+    fn open_setup(&mut self, ctx: &egui::Context, automatic: bool) {
+        let Some(dir) = self.config_dir.clone() else {
+            return;
+        };
+        self.setup = Some(setup::SetupWizard::new(
+            &self.prefs,
+            log_choice(&dir),
+            term_choice(&dir),
+        ));
+        let mut others = othersfind::OthersWindow::search(ctx, automatic);
+        others.embedded = true;
+        self.others = Some(others);
+    }
+
+    /// Keeps the log choices of the setup assistant in the session
+    /// defaults (`defaults.toml`), leaving the rest of them as they are.
+    fn save_log_choice(&mut self, choice: &setup::LogChoice) {
+        self.edit_defaults(|defaults| {
+            // What is the default is left unset, to be inherited.
+            defaults.log.enabled = (!choice.enabled).then_some(false);
+            defaults.log.dir = choice.dir.clone();
+            defaults.log.timestamp = choice.timestamp.then_some(true);
+        });
+    }
+
+    /// Keeps the terminal colours and cursor of the setup assistant in the
+    /// session defaults; a default value is left unset, to be inherited.
+    fn save_term_choice(&mut self, choice: &setup::TermChoice) {
+        use przmterm_session::{DEFAULT_BACKGROUND, DEFAULT_FOREGROUND, color_text};
+        let cursor = crate::view::CURSOR;
+        let default_cursor = [cursor.r(), cursor.g(), cursor.b()];
+        let set = |value: [u8; 3], default: [u8; 3]| (value != default).then(|| color_text(value));
+        self.edit_defaults(|defaults| {
+            let t = &mut defaults.terminal;
+            t.background = set(choice.background, DEFAULT_BACKGROUND);
+            t.foreground = set(choice.foreground, DEFAULT_FOREGROUND);
+            t.cursor_color = set(choice.cursor_color, default_cursor);
+            t.cursor = (choice.cursor != przmterm_session::CursorShape::default())
+                .then_some(choice.cursor);
+            t.cursor_blink = choice.cursor_blink.then_some(true);
+        });
+    }
+
+    /// Changes the session defaults (`defaults.toml`) and reloads the
+    /// sessions, which inherit them.
+    fn edit_defaults(&mut self, change: impl FnOnce(&mut przmterm_session::SessionSettings)) {
+        let Some(dir) = self.config_dir.clone() else {
+            return;
+        };
+        let path = dir.join(przmterm_session::DEFAULTS_FILE);
+        let mut defaults = if path.is_file() {
+            match przmterm_session::read_session_settings(&path) {
+                Ok(d) => d,
+                Err(e) => {
+                    self.notice = Some(format!("Defaults not saved: {e}"));
+                    return;
+                }
+            }
+        } else {
+            przmterm_session::SessionSettings::default()
+        };
+        change(&mut defaults);
+        if let Err(e) = przmterm_session::write_defaults(&dir, &defaults) {
+            self.notice = Some(format!("Defaults not saved: {e}"));
+            return;
+        }
+        self.reload_sessions();
+    }
+
+    /// The setup assistant, unless another window of its steps (Import,
+    /// the vault, the settings folder) is in front.
+    fn setup_ui(&mut self, ctx: &egui::Context) {
+        if self.setup.is_none()
+            || self.import_wizard.is_some()
+            || self.import_start.is_some()
+            || self.import_result.is_some()
+            || self.folder_dialog.is_some()
+            || self.vault.modal()
+        {
+            return;
+        }
+        use przmterm_session::location;
+        let folder_fixed = if location::env_dir().is_some() {
+            Some("PRZMTERM_HOME is set: it decides the folder while it is.")
+        } else if location::portable_dir().is_some() {
+            Some("This is a portable copy: its settings stay in PrzmTerm Data, beside it.")
+        } else {
+            None
+        };
+        let vault_made = self
+            .config_dir
+            .as_deref()
+            .is_some_and(|d| d.join(przmterm_session::vault::VAULT_FILE).is_file());
+        let Some(wizard) = &mut self.setup else {
+            return;
+        };
+        let result = wizard.show(
+            ctx,
+            setup::Context {
+                folder: self.config_dir.as_deref(),
+                folder_fixed,
+                others: self.others.as_mut().filter(|o| o.embedded),
+                vault_made,
+            },
+        );
+        match result {
+            setup::SetupResult::Open => {}
+            setup::SetupResult::Look(look) => {
+                self.prefs.look = look;
+                self.save_prefs();
+            }
+            setup::SetupResult::Mouse {
+                copy_on_select,
+                paste,
+            } => {
+                self.prefs.mouse.copy_on_select = copy_on_select;
+                self.prefs.mouse.paste = paste.is_some();
+                if let Some(button) = paste {
+                    self.prefs.mouse.paste_button = button;
+                }
+                self.save_prefs();
+            }
+            setup::SetupResult::Logging(choice) => self.save_log_choice(&choice),
+            setup::SetupResult::Terminal(choice) => self.save_term_choice(&choice),
+            setup::SetupResult::ChooseFolder => {
+                self.app_command(ctx, appmenu::AppCommand::SettingsFolder);
+            }
+            setup::SetupResult::Import(row) => self.import_other(row),
+            setup::SetupResult::ImportFile => self.open_import(importstart::Source::PrzmTerm),
+            setup::SetupResult::CreateVault => self.vault.open_window(),
+            setup::SetupResult::Close => {
+                self.setup = None;
+                if self.others.as_ref().is_some_and(|o| o.embedded) {
+                    self.others = None;
+                }
+                // Offered: not again by itself.
+                self.prefs.others_checked = true;
+                self.save_prefs();
+            }
         }
     }
 
@@ -5186,6 +5390,7 @@ impl PrzmApp {
                     .get_or_insert_with(scriptguide::ScriptGuide::new);
             }
             AppCommand::Website => ctx.open_url(egui::OpenUrl::new_tab(appmenu::WEBSITE)),
+            AppCommand::SetupAssistant => self.open_setup(ctx, false),
             // As closing the window: asks first when sessions are open.
             AppCommand::Quit => {
                 ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
@@ -7733,6 +7938,7 @@ impl PrzmApp {
         }
         if self.import_wizard.is_none()
             && let Some(others) = &mut self.others
+            && !others.embedded
             && !(others.automatic && others.searching())
         {
             match others.show(ctx) {
@@ -7744,6 +7950,7 @@ impl PrzmApp {
                 }
             }
         }
+        self.setup_ui(ctx);
         if let Some(lines) = &self.import_result {
             let mut close =
                 ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));

@@ -159,7 +159,7 @@ impl ImportWizard {
                     .max(120.0);
                 crate::importui::well(ui, |ui| {
                     // A bar that shows there is more below.
-                    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                    ui.spacing_mut().scroll = crate::theme::visible_scroll();
                     egui::ScrollArea::vertical()
                         .min_scrolled_height(height)
                         .max_height(height)

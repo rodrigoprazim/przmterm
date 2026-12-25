@@ -859,6 +859,25 @@ pub fn color_swatches(
 
 /// `want` points, or less when PrzmTerm's window is too narrow for it: the
 /// width a dialog's content sets itself to.
+/// A scroll bar that is seen before it is touched: beside the content (not
+/// over it), its handle in the text's colour and shown at rest, so a list
+/// with more below says so.
+pub fn visible_scroll() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        foreground_color: true,
+        bar_width: 8.0,
+        handle_min_length: 24.0,
+        bar_inner_margin: 6.0,
+        dormant_background_opacity: 0.18,
+        active_background_opacity: 0.3,
+        interact_background_opacity: 0.4,
+        dormant_handle_opacity: 0.5,
+        active_handle_opacity: 0.7,
+        interact_handle_opacity: 0.9,
+        ..egui::style::ScrollStyle::solid()
+    }
+}
+
 pub fn dialog_width(ui: &egui::Ui, want: f32) -> f32 {
     want.min(ui.ctx().content_rect().width() - 48.0).max(120.0)
 }

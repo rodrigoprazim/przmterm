@@ -37,6 +37,8 @@ pub struct OthersWindow {
     pub folder: Option<(Program, PathBuf)>,
     /// The Import window it was opened from, for *Back*.
     pub back_to: Option<crate::importstart::ImportStart>,
+    /// Shown inside the setup assistant: its own window never opens.
+    pub embedded: bool,
 }
 
 impl OthersWindow {
@@ -60,6 +62,7 @@ impl OthersWindow {
             automatic,
             folder: None,
             back_to: None,
+            embedded: false,
         }
     }
 
@@ -89,6 +92,7 @@ impl OthersWindow {
             automatic: false,
             folder: Some((program, dir)),
             back_to: Some(back_to),
+            embedded: false,
         }
     }
 
@@ -115,6 +119,21 @@ impl OthersWindow {
         self.imported = vec![false; found.len()];
         self.found = found;
         Some(&self.found)
+    }
+
+    /// A window listing `found`, as if a search had found them.
+    #[cfg(test)]
+    pub fn with_found(found: Vec<Found>) -> Self {
+        Self {
+            search: None,
+            imported: vec![false; found.len()],
+            found,
+            error: None,
+            automatic: false,
+            folder: None,
+            back_to: None,
+            embedded: true,
+        }
     }
 
     pub fn searching(&self) -> bool {
@@ -166,7 +185,7 @@ impl OthersWindow {
 
     /// What was found, a card each; or what is being looked for, or that
     /// nothing was found.
-    fn body(&mut self, ui: &mut egui::Ui, result: &mut OthersResult) {
+    pub fn body(&mut self, ui: &mut egui::Ui, result: &mut OthersResult) {
         let pal = crate::theme::p();
         let place = self
             .folder
@@ -220,17 +239,20 @@ impl OthersWindow {
             });
             return;
         }
-        ui.label(
-            egui::RichText::new(if self.folder.is_some() {
-                "Found in the folder chosen and the folders in it. Nothing in them changes, \
-                 and passwords stay behind."
-            } else {
-                "These terminals have sessions on this computer. Nothing changes in them, \
-                 and passwords stay behind."
-            })
-            .color(pal.text_secondary),
-        );
-        ui.add_space(10.0);
+        // In the setup assistant, its step says it already.
+        if !self.embedded {
+            ui.label(
+                egui::RichText::new(if self.folder.is_some() {
+                    "Found in the folder chosen and the folders in it. Nothing in them changes, \
+                     and passwords stay behind."
+                } else {
+                    "These terminals have sessions on this computer. Nothing changes in them, \
+                     and passwords stay behind."
+                })
+                .color(pal.text_secondary),
+            );
+            ui.add_space(10.0);
+        }
         for (i, found) in self.found.iter().enumerate() {
             if i > 0 {
                 ui.add_space(8.0);
@@ -336,6 +358,7 @@ mod tests {
             }),
             back_to: folder
                 .then(|| crate::importstart::ImportStart::new(crate::importstart::Source::Xshell)),
+            embedded: false,
         };
         let input = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -427,6 +450,7 @@ mod snapshots {
             automatic: false,
             folder: None,
             back_to: None,
+            embedded: false,
         };
         let path = crate::snapshot::snapshot("others", egui::vec2(900.0, 620.0), |ctx| {
             window.show(ctx);
@@ -451,6 +475,7 @@ mod snapshots {
             back_to: Some(crate::importstart::ImportStart::new(
                 crate::importstart::Source::Zoc,
             )),
+            embedded: false,
         };
         let path = crate::snapshot::snapshot("others-empty", egui::vec2(900.0, 400.0), |ctx| {
             empty.show(ctx);

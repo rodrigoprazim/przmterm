@@ -120,6 +120,7 @@ pub const MENUS: &[(&str, &[Entry])] = &[
     (
         "Help",
         &[
+            Item("setup-assistant", "Setup Assistant"),
             Item("script_guide", "Script Guide"),
             Item("diagnostics", "Diagnostics"),
             Item("check-updates", "Check for Updates"),

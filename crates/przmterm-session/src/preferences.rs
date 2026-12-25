@@ -378,13 +378,13 @@ pub enum PasteButton {
     Right,
 }
 
-/// Dark, light, or as the system is.
+/// Dark, light, or as the system is (the default).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Look {
-    #[default]
     Dark,
     Light,
+    #[default]
     System,
 }
 
@@ -404,7 +404,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             check_for_updates: true,
-            look: Look::Dark,
+            look: Look::System,
             skipped_version: None,
             mouse: MouseOptions::default(),
             tabs: TabOptions::default(),
@@ -612,8 +612,8 @@ mod tests {
         };
         assert_eq!(
             Preferences::load(tmp.path()).look,
-            Look::Dark,
-            "dark when nothing is chosen"
+            Look::System,
+            "the system's when nothing is chosen"
         );
         off.save(tmp.path()).unwrap();
         assert_eq!(Preferences::load(tmp.path()), off);
