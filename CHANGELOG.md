@@ -23,6 +23,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The site and the README name every program sessions are imported from,
   not SecureCRT alone, and the site's guide link goes to *Moving from
   another terminal*.
+- CI skips pull requests that change only the site, the README, the guide
+  or the changelog; `main` still runs everything after each merge.
 
 ## [1.0.0-rc.25] - 2026-12-25
 

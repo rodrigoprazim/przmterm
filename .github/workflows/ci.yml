@@ -3,7 +3,29 @@ name: CI
 on:
   push:
     branches: [main]
+  # A pull request that touches nothing the program is built or tested from
+  # (the site, the guide, the README) skips CI; main runs everything after
+  # the merge. Kept in: docs/CONFIG.md and docs/SCRIPTING.md (tests read
+  # them), docs/release-key.asc, examples/ and assets/ (built into the app).
+  # CHANGELOG.md, which every pull request changes, only gives About its
+  # date, so it does not count.
   pull_request:
+    paths-ignore:
+      - "site/**"
+      - "README.md"
+      - "ROADMAP.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "CHANGELOG.md"
+      - "docs/GUIDE.md"
+      - "docs/VERSIONING.md"
+      - "scripts/build-site.py"
+      - "scripts/homebrew-cask.sh"
+      - "scripts/winget-*.sh"
+      - ".github/FUNDING.yml"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/package-managers.yml"
+      - ".github/workflows/resign.yml"
   # New security advisories show up without a push.
   schedule:
     - cron: "17 9 * * 1"

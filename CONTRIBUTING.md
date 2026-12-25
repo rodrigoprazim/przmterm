@@ -8,7 +8,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-CI runs the same checks on Linux, macOS and Windows, plus a build with the
+CI runs the same checks on Linux, macOS and Windows (on a pull request
+only when it touches something the program is built or tested from: one
+that changes just the site, the README or the guide skips it, and `main`
+runs everything after the merge; the list is in `.github/workflows/ci.yml`),
+plus a build with the
 minimum Rust version from `Cargo.toml` and `cargo deny check` (RustSec
 advisories, licences, crate sources; settings in `deny.toml`). A new
 dependency must have a licence listed there, and an advisory that does not
