@@ -26,6 +26,9 @@ serde_ignored.workspace = true
 # .zcfg); only the files wanted are read.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# iTerm2's preferences (a binary property list) and its JSON export.
+plist = { version = "1.11", default-features = false }
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

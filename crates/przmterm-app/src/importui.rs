@@ -50,6 +50,10 @@ pub fn monogram(program: &str) -> String {
         "Xshell" => "Xs".into(),
         "MobaXterm" => "Mx".into(),
         "ZOC" => "ZOC".into(),
+        "SSH config" => "SSH".into(),
+        "iTerm2" => "iT".into(),
+        "Royal TS" | "Royal TSX" => "RTS".into(),
+        "WezTerm" => "Wz".into(),
         other => other.chars().take(2).collect(),
     }
 }
