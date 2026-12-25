@@ -744,7 +744,18 @@ fn preview(ui: &mut egui::Ui, term: &TermChoice) {
             egui::vec2(2.0, height),
         ),
     };
-    painter.rect_filled(cursor, 0.0, crate::view::rgb(term.cursor_color));
+    // Blinking as the terminal's: on for 530 ms, off for 530 ms.
+    let shown = if term.cursor_blink {
+        let ms = (ui.input(|i| i.time) * 1000.0) as u64;
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(530 - ms % 530));
+        (ms / 530).is_multiple_of(2)
+    } else {
+        true
+    };
+    if shown {
+        painter.rect_filled(cursor, 0.0, crate::view::rgb(term.cursor_color));
+    }
 }
 
 fn folder_step(ui: &mut egui::Ui, app: &Context) -> SetupResult {
