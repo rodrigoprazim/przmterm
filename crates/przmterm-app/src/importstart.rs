@@ -207,6 +207,9 @@ pub struct ImportStart {
     pub path: String,
     /// Why the file could not be read, under the field.
     pub error: Option<String>,
+    /// Pictures of the window with its list of programs open.
+    #[cfg(test)]
+    open_list: bool,
 }
 
 impl ImportStart {
@@ -215,6 +218,8 @@ impl ImportStart {
             source,
             path: String::new(),
             error: None,
+            #[cfg(test)]
+            open_list: false,
         }
     }
 
@@ -265,8 +270,18 @@ impl ImportStart {
                     .show(ui, |ui| {
                         ui.label("Import from");
                         let before = self.source;
+                        #[cfg(test)]
+                        if self.open_list {
+                            let salt = egui::IdSalt::new("import-source");
+                            let id = ui.make_persistent_id(salt).with("popup");
+                            egui::Popup::open_id(ui.ctx(), id);
+                        }
+                        // Every program in sight: egui's list stops at 200
+                        // points and scrolls, with its bar hidden at rest, so
+                        // the last ones looked missing.
                         crate::theme::combo("import-source")
                             .width(field_width)
+                            .height(f32::INFINITY)
                             .selected_text(self.source.label())
                             .show_ui(ui, |ui| {
                                 for source in Source::ALL {
@@ -461,6 +476,12 @@ mod snapshots {
         start.path = r"C:\Users\someone\OneDrive\Backup".into();
         let path = crate::snapshot::snapshot("start", egui::vec2(800.0, 520.0), |ctx| {
             start.show(ctx);
+        });
+        eprintln!("{}", path.display());
+        let mut open = ImportStart::new(Source::SecureCrt);
+        open.open_list = true;
+        let path = crate::snapshot::snapshot("start-list", egui::vec2(800.0, 620.0), |ctx| {
+            open.show(ctx);
         });
         eprintln!("{}", path.display());
     }
