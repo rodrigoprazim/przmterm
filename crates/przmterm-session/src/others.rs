@@ -1,5 +1,6 @@
 //! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
-//! Xshell, MobaXterm and ZOC keep them, and how many there are, for PrzmTerm to offer to
+//! Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2, Royal TS and
+//! WezTerm keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -15,15 +16,27 @@ pub enum Program {
     Xshell,
     MobaXterm,
     Zoc,
+    /// OpenSSH's client configuration, `~/.ssh/config`.
+    SshConfig,
+    /// iTerm2's profiles (macOS).
+    ITerm2,
+    /// A Royal TSX (macOS) or Royal TS (Windows) document.
+    RoyalTs,
+    /// WezTerm's configuration, `wezterm.lua`.
+    WezTerm,
 }
 
 impl Program {
-    pub const ALL: [Program; 5] = [
+    pub const ALL: [Program; 9] = [
         Program::PuTTY,
         Program::SecureCrt,
         Program::Xshell,
         Program::MobaXterm,
         Program::Zoc,
+        Program::SshConfig,
+        Program::ITerm2,
+        Program::RoyalTs,
+        Program::WezTerm,
     ];
 
     /// "PuTTY, SecureCRT, Xshell, MobaXterm and ZOC", or with `or`.
@@ -40,6 +53,11 @@ impl Program {
             Program::Xshell => "Xshell",
             Program::MobaXterm => "MobaXterm",
             Program::Zoc => "ZOC",
+            Program::SshConfig => "SSH config",
+            Program::ITerm2 => "iTerm2",
+            Program::RoyalTs if cfg!(target_os = "macos") => "Royal TSX",
+            Program::RoyalTs => "Royal TS",
+            Program::WezTerm => "WezTerm",
         }
     }
 }
@@ -97,6 +115,10 @@ impl Found {
             (Location::Path(p), Program::Xshell) => crate::xshell::parse_path(p),
             (Location::Path(p), Program::MobaXterm) => crate::mobaxterm::parse_file(p),
             (Location::Path(p), Program::Zoc) => crate::zoc::parse_file(p),
+            (Location::Path(p), Program::SshConfig) => crate::sshconfig::parse_file(p),
+            (Location::Path(p), Program::ITerm2) => crate::iterm2::parse_file(p),
+            (Location::Path(p), Program::RoyalTs) => crate::royal::parse_file(p),
+            (Location::Path(p), Program::WezTerm) => crate::wezterm::parse_file(p),
         }
     }
 }
@@ -141,7 +163,8 @@ fn xshell_sessions(dir: &Path) -> usize {
 }
 
 /// SecureCRT's configuration folders to look in: the one its options name
-/// (Windows' registry), then the usual one of this system.
+/// (Windows' registry, macOS' preferences), then the usual one of this
+/// system.
 fn securecrt_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(windows)]
@@ -160,6 +183,13 @@ fn securecrt_dirs() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     if let Some(home) = dirs::home_dir() {
+        let prefs = home.join("Library/Preferences/com.vandyke.SecureCRT.plist");
+        if let Some(path) = std::fs::read(&prefs)
+            .ok()
+            .and_then(|bytes| securecrt_config_path(&bytes))
+        {
+            dirs.push(path);
+        }
         dirs.push(home.join("Library/Application Support/VanDyke/SecureCRT/Config"));
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -167,6 +197,25 @@ fn securecrt_dirs() -> Vec<PathBuf> {
         dirs.push(home.join(".vandyke/SecureCRT/Config"));
     }
     dirs
+}
+
+/// The configuration folder SecureCRT's macOS preferences name (`Config
+/// Path`): a path, `~/…` or a `file://` address.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn securecrt_config_path(plist: &[u8]) -> Option<PathBuf> {
+    let value = plist::Value::from_reader(std::io::Cursor::new(plist)).ok()?;
+    let text = value
+        .as_dictionary()?
+        .get("Config Path")?
+        .as_string()?
+        .trim();
+    let text = text.strip_prefix("file://").unwrap_or(text);
+    let text = text.replace("%20", " ");
+    let path = match text.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir()?.join(rest),
+        None => PathBuf::from(text),
+    };
+    path.is_absolute().then_some(path)
 }
 
 /// Xshell's data folders, by version: the ones its options name (the
@@ -230,9 +279,10 @@ fn zoc_version(name: &str, suffix: &str) -> Option<String> {
 }
 
 /// ZOC's data folders, by version: the ones its options name (the
-/// registry, on Windows), then `ZOC<version> Files` in Documents (and, on
-/// macOS, in Application Support). Backups ZOC leaves beside them
-/// (`ZOC8 Files_PreImport_…`) are not data folders.
+/// registry, on Windows), then `ZOC<version> Files` in Documents (on
+/// macOS in Application Support, where ZOC keeps it: Documents is not
+/// looked at there, which macOS would ask the user to allow). Backups ZOC
+/// leaves beside them (`ZOC8 Files_PreImport_…`) are not data folders.
 fn zoc_dirs() -> Vec<(String, PathBuf)> {
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     #[cfg(windows)]
@@ -254,10 +304,11 @@ fn zoc_dirs() -> Vec<(String, PathBuf)> {
             }
         }
     }
-    let mut places = vec![dirs::document_dir()];
-    if cfg!(target_os = "macos") {
-        places.push(dirs::data_dir());
-    }
+    let places = if cfg!(target_os = "macos") {
+        vec![dirs::data_dir()]
+    } else {
+        vec![dirs::document_dir()]
+    };
     for place in places.into_iter().flatten() {
         for path in sorted_entries(&place) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -295,7 +346,9 @@ const FIND_MAX: usize = 30;
 /// it): SecureCRT's `Config` folder or XML export, PuTTY's `sessions`
 /// folder or `.reg` export, Xshell's `Sessions` folder or `.xts` export,
 /// MobaXterm's `MobaXterm.ini` or `.mxtsessions`, ZOC's
-/// `HostDirectory.zhd` or `.zcfg` export. The newest first. Only names
+/// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`, iTerm2's
+/// preferences or JSON export, a Royal TS document (`.rtsz`), WezTerm's
+/// `wezterm.lua`. The newest first. Only names
 /// are read, and the few files that say whether they are the program's.
 pub fn find_in(program: Program, dir: &Path) -> Vec<Found> {
     let mut found = Vec::new();
@@ -447,6 +500,27 @@ fn file_found(program: Program, path: &Path) -> Option<Found> {
         Program::Zoc if lower.ends_with(".zcfg") => {
             found_at(program, None, path, crate::zoc::zcfg_count(path))
         }
+        Program::SshConfig
+            if (lower == "config" || lower == "ssh_config")
+                && crate::sshconfig::looks_like(&head(path)) =>
+        {
+            found_at(program, None, path, crate::sshconfig::count(path))
+        }
+        Program::ITerm2
+            if lower == "com.googlecode.iterm2.plist"
+                || (lower.ends_with(".json") && crate::iterm2::looks_like(&head(path))) =>
+        {
+            found_at(program, None, path, crate::iterm2::count(path))
+        }
+        Program::RoyalTs if lower.ends_with(".rtsz") || lower.ends_with(".rtsx") => {
+            found_at(program, None, path, crate::royal::count(path))
+        }
+        Program::WezTerm
+            if (lower == "wezterm.lua" || lower == ".wezterm.lua")
+                && crate::wezterm::looks_like(&head(path)) =>
+        {
+            found_at(program, None, path, crate::wezterm::count(path))
+        }
         _ => None,
     }
 }
@@ -541,12 +615,77 @@ pub fn detect() -> Vec<Found> {
         })
         .collect();
     found.extend(by_version(zoc));
+
+    #[cfg(target_os = "macos")]
+    if let Some(file) = crate::iterm2::preferences() {
+        let n = crate::iterm2::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::ITerm2,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
+
+    if let Some(file) = crate::wezterm::user_config() {
+        let n = crate::wezterm::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::WezTerm,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
+
+    if let Some(file) = crate::sshconfig::user_config() {
+        let n = crate::sshconfig::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::SshConfig,
+                version: None,
+                location: Location::Path(file),
+                sessions: n,
+            });
+        }
+    }
     found
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Unix paths: on Windows "/Volumes/…" is not an absolute path.
+    #[cfg(unix)]
+    #[test]
+    fn securecrt_names_its_folder_in_its_macos_preferences() {
+        let plist = |value: &str| {
+            let mut dict = plist::Dictionary::new();
+            dict.insert("Config Path".into(), plist::Value::String(value.into()));
+            dict.insert("Other".into(), plist::Value::Boolean(true));
+            let mut bytes = Vec::new();
+            plist::Value::Dictionary(dict)
+                .to_writer_binary(&mut bytes)
+                .unwrap();
+            bytes
+        };
+        assert_eq!(
+            securecrt_config_path(&plist("/Volumes/Data/SecureCRT/Config")),
+            Some(PathBuf::from("/Volumes/Data/SecureCRT/Config"))
+        );
+        assert_eq!(
+            securecrt_config_path(&plist("file:///Users/someone/My%20Config/")),
+            Some(PathBuf::from("/Users/someone/My Config/"))
+        );
+        let home = securecrt_config_path(&plist("~/Sync/Config")).unwrap();
+        assert!(home.ends_with("Sync/Config") && home.is_absolute());
+        assert_eq!(securecrt_config_path(&plist("relative")), None);
+        assert_eq!(securecrt_config_path(b"not a plist"), None);
+    }
 
     #[test]
     fn counts_sessions_but_not_templates_or_folder_files() {

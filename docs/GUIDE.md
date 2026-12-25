@@ -1077,8 +1077,35 @@ session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
 next to the portable edition) or sessions exported from it
 (`.mxtsessions`); *ZOC* takes its export (*File › Export Configuration*, a
 `.zcfg` file) or its host directory, `HostDirectory.zhd` (in the `Options`
-folder of its data folder), whose tabs and folders become folders. **Back**
-in the next step returns to the window as it was left.
+folder of its data folder), whose tabs and folders become folders; *SSH
+config* takes OpenSSH's `~/.ssh/config`, where each host named in a `Host`
+line (not a pattern such as `*` or `lab-*`) becomes a session with what
+applies to it, the first value winning as in `ssh`: `HostName`, `User`,
+`Port`, the first `IdentityFile`, `ProxyJump` (as the jump host; of a
+chain, the last), the `LocalForward`, `RemoteForward` and `DynamicForward`
+tunnels, `ForwardX11`, `ServerAliveInterval` (the keepalive) and
+`RemoteCommand` (the *Command after login*). `Include` is followed;
+`Match` blocks and `ProxyCommand` are left out and counted; *iTerm2*
+takes its profiles saved as JSON (*Settings › Profiles › Other Actions ›
+Save All Profiles as JSON*) or its preferences,
+`com.googlecode.iterm2.plist`: each profile that runs `ssh` (its
+*Command*, or the *SSH* choice) becomes a session with what the `ssh`
+command line says (destination, `-p`, `-l`, `-i`, `-J`, `-L`/`-R`/`-D`,
+`-X`, `-o`, and a command after the destination as the *Command after
+login*), its font and size, scrollback and terminal type, in a folder
+named after its first tag (`a/b` for folders in folders); *Royal TS*
+(*Royal TSX* on macOS) takes a document, an `.rtsz` file saved without a
+document password, whose folders come along and whose terminal
+connections (SSH and Telnet) become sessions with their host, port, user
+(their own or their folder's), key file and description; other kinds of
+connection are listed as not imported; *WezTerm* takes its
+configuration, `wezterm.lua` (in your home folder, or in
+`~/.config/wezterm`), which is read and never run: the `ssh_domains` and
+the `launch_menu` items that run `ssh`, as they are written there (a list
+built by code, such as a loop, cannot be read and is counted). WezTerm
+also uses the hosts of `~/.ssh/config` by itself: those are left out here
+and come in with *SSH config*. **Back** in the next step returns to the
+window as it was left.
 
 The program does not need to be installed: a folder holding a copy of its
 files (a backup, OneDrive, a disk from the old computer) can be chosen as
@@ -1090,10 +1117,14 @@ only the few files that tell whose they are.
 
 **Find on This Computer** in that window looks for the sessions of PuTTY
 (its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
-(the `Config` folder its options name, or the usual one), Xshell (each
+(the `Config` folder its options name, in the Windows registry or its
+macOS preferences, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its
-`MobaXterm.ini`) and ZOC (each version's data folder, the one its options
-name or the one in Documents) and lists how many each has,
+`MobaXterm.ini`), ZOC (each version's data folder, the one its options
+name or the one in Documents; on macOS the one in Application Support,
+and Documents is not looked at there), OpenSSH (`~/.ssh/config`),
+WezTerm (`wezterm.lua`) and, on macOS, iTerm2 (its preferences) and lists
+how many each has,
 with **Import** beside each. The first time PrzmTerm starts it looks by
 itself and opens that list when it finds something. Finding them reads only
 names; nothing in the other program changes, and passwords never come
