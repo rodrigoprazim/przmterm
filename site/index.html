@@ -637,11 +637,11 @@ cargo run --release -p przmterm-cli -- --help</pre>
 <section class="closing">
   <div class="wrap">
     <svg class="icon" aria-hidden="true"><use href="#logo"/></svg>
-    <h2 data-i18n="end.h2">Bring your SecureCRT sessions along</h2>
-    <p data-i18n="end.p">The import wizard reads your SecureCRT sessions, so you can switch without retyping a single host.</p>
+    <h2 data-i18n="end.h2">Bring your sessions along</h2>
+    <p data-i18n="end.p">The import wizard reads your sessions from SecureCRT, PuTTY, Xshell, MobaXterm, ZOC, iTerm2, Royal TS, WezTerm and your SSH config, so you can switch without retyping a single host.</p>
     <div class="cta">
       <a class="btn btn-primary" href="#download"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span data-i18n="end.cta">Download PrzmTerm</span></a>
-      <a class="btn btn-ghost" href="wiki/guide.html#moving-from-securecrt" data-i18n="end.guide">Read the migration guide</a>
+      <a class="btn btn-ghost" href="wiki/guide.html#moving-from-another-terminal" data-i18n="end.guide">Read the migration guide</a>
     </div>
   </div>
 </section>
@@ -700,8 +700,8 @@ const PT = {
   "rel.h2":"Da 0.1 à 1.0, em aberto",
   "rel.p":"Cada versão tem um tema e sai quando está pronta, não numa data. A 1.0.0 está sendo preparada em release candidates, e o formato das configurações já tem compatibilidade garantida em toda a 1.x.",
   "rel.gh":"Release no GitHub","rel.cl":"Changelog completo",
-  "end.h2":"Traga suas sessões do SecureCRT",
-  "end.p":"O assistente de importação lê as suas sessões do SecureCRT, então você troca de cliente sem redigitar nenhum host.",
+  "end.h2":"Traga suas sessões junto",
+  "end.p":"O assistente de importação lê as suas sessões do SecureCRT, PuTTY, Xshell, MobaXterm, ZOC, iTerm2, Royal TS, WezTerm e do seu SSH config, então você troca de cliente sem redigitar nenhum host.",
   "end.cta":"Baixar o PrzmTerm","end.guide":"Ler o guia de migração",
   "foot.p":"Um projeto clean-room de Rodrigo Prazim. Licenciado sob MIT ou Apache 2.0, à sua escolha. O PrzmTerm só se conecta aos hosts que você abre e consulta o GitHub sobre novas versões; nada mais sai do seu computador.",
   "foot.start":"Primeiros passos","foot.guide":"Guia do usuário","foot.config":"Configuração","foot.script":"Scripts",
@@ -744,7 +744,7 @@ const FEATURES = [
    [["Inherit from","Anything not set here comes from the folder"],["Herdar de","O que não for definido aqui vem da pasta"],chip("Datacenter/Network")],
    [["Settings file","Plain text, no passwords inside"],["Arquivo de configuração","Texto puro, sem senhas dentro"],chip("sessions/core-sw-01.toml")],
    [["Colour","For the session's icon, as for folders and scripts"],["Cor","Para o ícone da sessão, como nas pastas e scripts"],chip("Sky","sky")],
-   [["Import from SecureCRT","Bring your session tree along"],["Importar do SecureCRT","Traga sua árvore de sessões junto"],chip("Import wizard")],
+   [["Import sessions","From SecureCRT, PuTTY, Xshell and six more"],["Importar sessões","Do SecureCRT, PuTTY, Xshell e mais seis"],chip("Import wizard")],
    [["Back up and restore","Pick the parts: sessions, buttons, scripts, vault…"],["Backup e restauração","Escolha as partes: sessões, botões, scripts, cofre…"],chip("settings.przm")]
   ], link:["Sessions and folders, in the guide","Sessões e pastas, no guia","#sessions-and-folders"]},
  {icon:"l-columns-2", en:["Terminal","Tabs, splits and typing to every pane","Split a tab into a grid, side by side or stacked, and type to all panes at once when the same change goes to several devices. The grid is drawn on the GPU by its own wgpu renderer."],

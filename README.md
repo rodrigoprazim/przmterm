@@ -22,7 +22,8 @@ platform for macOS, Windows and Linux. No Electron, no web view.
 - **Native and fast.** egui on the GPU; the terminal grid has its own wgpu
   renderer, glyphs drawn once into an atlas.
 - **Built for network gear.** Serial with BREAK, Telnet, legacy SSH algorithms
-  per session, SecureCRT session import.
+  per session, and sessions imported from SecureCRT, PuTTY, Xshell,
+  MobaXterm, ZOC, iTerm2, Royal TS, WezTerm and OpenSSH's config.
 - **Everything is a command.** The GUI, the `przm` CLI, scripts and an MCP server
   call the same command bus.
 - **Plain-text configuration.** Sessions are TOML files you can keep in Git.
@@ -137,7 +138,7 @@ never to those files.
   password vault, serial and Telnet, tunnels and jump hosts, splits and tab
   groups, buttons, shortcuts and triggers, keyword highlighting, logging,
   SFTP, SCP and Zmodem, `przm run`, AI assistants (MCP), backups and moving
-  from SecureCRT.
+  from another terminal.
 - **[Configuration reference](docs/CONFIG.md):** every file and setting, and
   what stays compatible from 1.0 on.
 - **[Scripting reference](docs/SCRIPTING.md):** everything a Rhai script can
