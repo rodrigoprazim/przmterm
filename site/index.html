@@ -794,7 +794,7 @@ const SEG_PT = {"Grid":"Grade","Side by side":"Lado a lado","Stacked":"Empilhado
 // Package managers, shown once PrzmTerm is in them: the Homebrew tap
 // rodrigoprazim/homebrew-przmterm, and winget's community repository
 // (docs/VERSIONING.md, "Homebrew and winget").
-const PKG = {brew:false, winget:false};
+const PKG = {brew:true, winget:false};
 const OSES = {
  mac:{name:"macOS",arch:{en:"Universal: Apple Silicon and Intel, in one app.",pt:"Universal: Apple Silicon e Intel, num só app."},
    pm:{on:PKG.brew,name:"Homebrew",cmd:"brew install --cask rodrigoprazim/przmterm/przmterm",what:{en:"Installs the app, with przm on the PATH. It then updates itself, as when installed from the .dmg.",pt:"Instala o app, com o przm no PATH. Depois ele se atualiza sozinho, como quando instalado pelo .dmg."}},
