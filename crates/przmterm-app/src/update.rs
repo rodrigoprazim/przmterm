@@ -55,6 +55,9 @@ const MSI_SUFFIX: &str = "-windows-x86_64.msi";
 /// only to clear what older versions left in the temporary folder.
 const OLD_SETUP_SUFFIX: &str = "-windows-x86_64-setup.exe";
 
+/// The end of the portable program's name.
+const PORTABLE_SUFFIX: &str = "-windows-x86_64-portable.exe";
+
 /// What the Windows Installer package puts next to PrzmTerm.exe.
 const MSI_NOTE: &str = "installed-by-msi.txt";
 
@@ -63,7 +66,9 @@ fn asset_suffixes() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         &["-macos-universal.dmg"]
     } else if cfg!(all(windows, target_arch = "x86_64")) {
-        if installed_by_setup() {
+        if portable_program().is_some() {
+            &[PORTABLE_SUFFIX]
+        } else if installed_by_setup() {
             &[MSI_SUFFIX, "-windows-x86_64.zip"]
         } else {
             &["-windows-x86_64.zip"]
@@ -71,6 +76,8 @@ fn asset_suffixes() -> &'static [&'static str] {
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         if installed_by_deb() {
             &[DEB_SUFFIX, "-linux-x86_64.tar.gz"]
+        } else if installed_by_rpm() {
+            &[RPM_SUFFIX, "-linux-x86_64.tar.gz"]
         } else {
             &["-linux-x86_64.tar.gz"]
         }
@@ -93,6 +100,18 @@ fn installed_by_setup() -> bool {
         && exe_dir().is_some_and(|d| d.join(MSI_NOTE).is_file() || d.join("unins000.exe").is_file())
 }
 
+/// Windows: this copy is the portable program (one file, "portable" in
+/// its name), not the program of an archive or of the installer.
+fn portable_program() -> Option<PathBuf> {
+    if !cfg!(windows) || installed_by_setup() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let name = exe.file_name()?.to_string_lossy().to_lowercase();
+    name.contains(przmterm_session::location::PORTABLE_MARKER)
+        .then_some(exe)
+}
+
 /// The end of the Debian / Ubuntu package's name.
 const DEB_SUFFIX: &str = "-linux-x86_64.deb";
 
@@ -102,6 +121,27 @@ fn installed_by_deb() -> bool {
     cfg!(target_os = "linux")
         && exe_dir().is_some_and(|d| d == Path::new("/usr/bin"))
         && Path::new("/var/lib/dpkg/info/przmterm.list").is_file()
+}
+
+/// The end of the RPM package's name (Fedora, RHEL, Rocky, openSUSE).
+const RPM_SUFFIX: &str = "-linux-x86_64.rpm";
+
+/// Linux: this copy came from the `.rpm` (the RPM database owns the
+/// program in /usr/bin).
+fn installed_by_rpm() -> bool {
+    cfg!(target_os = "linux")
+        && exe_dir().is_some_and(|d| d == Path::new("/usr/bin"))
+        && std::process::Command::new("rpm")
+            .args(["-q", "--quiet", "przmterm"])
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// Whether `file` is an RPM package.
+fn is_rpm(file: &Path) -> bool {
+    file.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(RPM_SUFFIX))
 }
 
 /// Whether `file` is a Debian package.
@@ -420,6 +460,12 @@ pub enum Place {
     /// Linux: the `.deb`'s /usr/bin; the new package installs over it
     /// (`pkexec dpkg -i`, which asks for an administrator's password).
     Deb(PathBuf),
+    /// Linux: the `.rpm`'s /usr/bin; the new package installs over it
+    /// (`pkexec rpm -U`, which asks for an administrator's password).
+    Rpm(PathBuf),
+    /// Windows: the portable program itself; the new one takes its place
+    /// under the same name.
+    Portable(PathBuf),
 }
 
 /// Where this copy would be updated, or `None` to only download: copies
@@ -432,10 +478,14 @@ pub fn place() -> Option<Place> {
         // …/PrzmTerm.app/Contents/MacOS/przmterm
         let bundle = dir.parent()?.parent()?;
         (bundle.extension()? == "app").then(|| Place::Bundle(bundle.to_path_buf()))
+    } else if let Some(exe) = portable_program() {
+        Some(Place::Portable(exe))
     } else if installed_by_setup() {
         Some(Place::Setup(dir))
     } else if installed_by_deb() {
         Some(Place::Deb(dir))
+    } else if installed_by_rpm() {
+        Some(Place::Rpm(dir))
     } else {
         Some(Place::Folder(dir))
     }
@@ -692,7 +742,7 @@ fn fetch_and_install(
     if cfg!(target_os = "macos") {
         // Opening the disk image shows PrzmTerm.app to drag to Applications.
         let _ = std::process::Command::new("open").arg(&saved).spawn();
-    } else if is_deb(&saved) {
+    } else if is_deb(&saved) || is_rpm(&saved) {
         // The system's software installer opens it.
         let _ = crate::desktop::open_text(&saved);
     } else {
@@ -747,7 +797,41 @@ fn install(file: &Path, expected: &str, place: &Place, work: &Path) -> Result<Re
         }
         // /usr/bin is not ours to write: left in Downloads.
         Place::Deb(_) => Err("this copy came from the .deb, and the release has none".into()),
+        Place::Rpm(dir) if is_rpm(file) => {
+            let _held = open_checked(file, expected)?;
+            run("pkexec", &["rpm".as_ref(), "-U".as_ref(), file.as_os_str()])
+                .map_err(|e| format!("the package was not installed ({e})"))?;
+            Ok(Ready::program(dir.join(PROGRAMS[0])))
+        }
+        Place::Rpm(_) => Err("this copy came from the .rpm, and the release has none".into()),
+        Place::Portable(exe) => {
+            install_portable(&read_checked(file, expected)?, exe).map(Ready::program)
+        }
     }
+}
+
+/// Windows: writes the new portable program beside this one, then puts it
+/// in its place: the running one is renamed to `….old` (deleted at the next
+/// start, [`clean_up`]) and the new one takes its name.
+fn install_portable(program: &[u8], exe: &Path) -> Result<PathBuf, String> {
+    let dir = exe.parent().ok_or("the program has no folder")?;
+    writable(dir)?;
+    if !program.starts_with(b"MZ") {
+        return Err("the download is not a Windows program".into());
+    }
+    let new = exe.with_extension("exe.new");
+    std::fs::write(&new, program).map_err(|e| format!("{}: {e}", new.display()))?;
+    let old = exe.with_extension("exe.old");
+    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::rename(exe, &old) {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("{}: {e}", exe.display()));
+    }
+    if let Err(e) = std::fs::rename(&new, exe) {
+        let _ = std::fs::rename(&old, exe);
+        return Err(format!("{}: {e}", exe.display()));
+    }
+    Ok(exe.to_path_buf())
 }
 
 /// Runs a command; its error output becomes the error.
@@ -950,12 +1034,13 @@ pub fn clean_up() {
     if !cfg!(windows) {
         return;
     }
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
-    {
-        for program in PROGRAMS {
-            let _ = std::fs::remove_file(dir.join(program).with_extension("exe.old"));
+    if let Ok(exe) = std::env::current_exe() {
+        // The portable program's own, whatever its name.
+        let _ = std::fs::remove_file(exe.with_extension("exe.old"));
+        if let Some(dir) = exe.parent() {
+            for program in PROGRAMS {
+                let _ = std::fs::remove_file(dir.join(program).with_extension("exe.old"));
+            }
         }
     }
 }
@@ -1151,6 +1236,8 @@ mod tests {
                 MSI_SUFFIX,
                 "-linux-x86_64.tar.gz",
                 DEB_SUFFIX,
+                RPM_SUFFIX,
+                PORTABLE_SUFFIX,
             ]
             .iter()
             .map(|suffix| format!("przmterm-{tag}{suffix}"))

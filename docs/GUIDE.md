@@ -92,7 +92,9 @@ The **+** above the session list makes a session or a folder, or imports.
 ## Sessions and folders
 
 A session is a file, and a folder of sessions is a directory, in the
-**settings folder**: `$PRZMTERM_HOME` when it is set, the folder chosen in
+**settings folder**: `$PRZMTERM_HOME` when it is set, *PrzmTerm Data*
+beside a portable copy (the portable Windows program, or a copy with a
+file or folder named `portable` next to it), the folder chosen in
 *Settings* › *General* › *Settings folder* (see [Several computers](#several-computers)), or
 by default:
 
