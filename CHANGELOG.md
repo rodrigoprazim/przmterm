@@ -7,6 +7,17 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- PrzmTerm can be installed with Homebrew on macOS
+  (`brew install --cask rodrigoprazim/przmterm/przmterm`) and, from 1.0.0,
+  with winget on Windows (`winget install RodrigoPrazim.PrzmTerm`). The
+  release workflow updates the tap and sends winget's manifests after each
+  release.
+- The site lists the portable `.exe` and the `.rpm`, and shows the
+  Homebrew and winget commands; files a release does not have are left
+  out instead of linking nowhere.
+
 ## [1.0.0-rc.25] - 2026-12-25
 
 ### Added

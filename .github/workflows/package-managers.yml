@@ -1,0 +1,92 @@
+# Puts a published release into Homebrew (the tap rodrigoprazim/homebrew-przmterm)
+# and winget (a pull request on microsoft/winget-pkgs). The release workflow
+# calls it once a release is out; run it by hand for a release already out.
+# Each part runs only when its token is set (docs/VERSIONING.md,
+# "Homebrew and winget"), so releases go out without them.
+name: Package managers
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version released, without the v
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version released, without the v (e.g. 1.0.0)
+        required: true
+        type: string
+      winget_prerelease:
+        description: Send a release candidate to winget too
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Homebrew cask
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Write the cask and push it to the tap
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set: the Homebrew tap is left as it is."
+            exit 0
+          fi
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt
+          sha=$(awk -v f="przmterm-$VERSION-macos-universal.dmg" '$2 == f { print $1 }' SHA256SUMS.txt)
+          scripts/homebrew-cask.sh "$VERSION" "$sha" > przmterm.rb
+          git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/rodrigoprazim/homebrew-przmterm.git" tap
+          mkdir -p tap/Casks
+          cp przmterm.rb tap/Casks/przmterm.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/przmterm.rb
+          if git diff --cached --quiet; then
+            echo "The tap already has PrzmTerm $VERSION."
+          else
+            git commit -m "przmterm $VERSION"
+            git push origin HEAD
+          fi
+
+  winget:
+    name: winget manifests
+    runs-on: ubuntu-latest
+    # Release candidates stay out of winget unless asked for: winget would
+    # offer them to everyone as the newest version.
+    if: ${{ !contains(inputs.version, '-') || inputs.winget_prerelease }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Write the manifests
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get install -y -qq msitools
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "przmterm-$VERSION-windows-x86_64.msi"
+          scripts/winget-manifests.sh "$VERSION" "przmterm-$VERSION-windows-x86_64.msi" winget
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: winget-manifests-${{ inputs.version }}
+          path: winget
+      - name: Open the pull request on microsoft/winget-pkgs
+        env:
+          VERSION: ${{ inputs.version }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::notice::WINGET_TOKEN is not set: the manifests are in this run's artifacts, not sent."
+            exit 0
+          fi
+          GH_TOKEN="$WINGET_TOKEN" scripts/winget-submit.sh "$VERSION" winget

@@ -272,3 +272,16 @@ jobs:
           body_path: notes.md
           prerelease: ${{ needs.verify.outputs.prerelease }}
           files: dist/*
+
+  # Homebrew and winget, once the release is out; each only when its token
+  # is set (package-managers.yml).
+  package-managers:
+    name: Homebrew and winget
+    needs: [verify, publish]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-managers.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+    secrets: inherit
