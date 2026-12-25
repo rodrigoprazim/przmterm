@@ -73,6 +73,27 @@ from the app. Only binaries built by the release workflow (which sets
 `PRZMTERM_RELEASE_BUILD`) replace themselves; copies built with
 `cargo build` only download.
 
+## Homebrew and winget
+
+After each release the release workflow calls
+[package-managers.yml](../.github/workflows/package-managers.yml), which can
+also be run by hand (*Actions › Package managers › Run workflow*) for a
+release already out. Each part runs only when its token is set, as a
+repository secret (not in the `release` environment):
+
+| Where | What the workflow does | Set up once |
+| --- | --- | --- |
+| Homebrew, the tap [rodrigoprazim/homebrew-przmterm](https://github.com/rodrigoprazim/homebrew-przmterm) | writes `Casks/przmterm.rb` with `scripts/homebrew-cask.sh` (the `.dmg`'s checksum from `SHA256SUMS.txt`) and pushes it; every release, candidates included | create the public repository `homebrew-przmterm`; secret `HOMEBREW_TAP_TOKEN`, a fine-grained token with *Contents: read and write* on that repository only |
+| winget, [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) | writes the manifests with `scripts/winget-manifests.sh` (from the `.msi`, read with msitools) and opens a pull request from the token owner's fork with `scripts/winget-submit.sh`; stable releases only, or a candidate when asked for in a manual run | fork `microsoft/winget-pkgs`; secret `WINGET_TOKEN`, a classic token with the `public_repo` scope; sign Microsoft's CLA on the first pull request |
+
+Users install with `brew install --cask rodrigoprazim/przmterm/przmterm`,
+which trusts only that cask in the tap (Homebrew 6's tap trust), and
+`winget install RodrigoPrazim.PrzmTerm`. The cask says `auto_updates`,
+since the app updates itself; winget installs the `.msi` for the user
+unless given `--scope machine`. Without the tokens the manifests are still
+written, as the run's artifact. The site shows each command once `PKG` in
+`site/index.html` says the package is there.
+
 ## Signing
 
 The release workflow signs what it can with free services. Windows signing

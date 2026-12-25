@@ -244,6 +244,13 @@ h3{font-size:1.2rem;letter-spacing:-.015em;margin:0 0 10px;font-weight:600}
 .dl-alt svg.i{color:var(--prism-2);width:17px;height:17px}
 .dl-alt .sz{margin-left:auto;color:var(--text-3);font-size:.85rem;font-variant-numeric:tabular-nums}
 .dl-alt .what{display:block;color:var(--text-3);font-size:.82rem}
+.dl-pm{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.dl-pm h4{margin:0 0 10px;font-size:.95rem;font-weight:600}
+.dl-pm .pm-cmd{display:flex;align-items:center;gap:8px;background:#0c0c0e;border:1px solid #232228;border-radius:8px;padding:6px 6px 6px 12px}
+.dl-pm .pm-cmd code{flex:1;min-width:0;font:.8rem var(--mono);color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;background:none;border:0;padding:0}
+.dl-pm .pm-copy{flex:none;border:1px solid var(--line-2);background:var(--page-2);color:var(--text-2);font:500 .8rem var(--sans);padding:5px 10px;border-radius:6px;cursor:pointer}
+.dl-pm .pm-copy:hover{color:var(--text)}
+.dl-pm p{margin:8px 0 0;color:var(--text-3);font-size:.84rem}
 .dl-steps{padding:30px 32px}
 .dl-steps h4{margin:0 0 14px;font-size:1rem;font-weight:600}
 .dl-steps ol{margin:0;padding:0;list-style:none;counter-reset:s}
@@ -707,6 +714,7 @@ const S = {
       noteRhai:"Help › Script Guide teaches scripting inside the app, with examples that open in the script editor.",
       noteMcp:"Each session's AI access is none (default), read or full. Lines on the Blocked list are refused even with full access.",
       upd:"After this, Help › Check for Updates installs new releases in place, after checking them against the signed checksums.",
+      orWith:"Or with ",
       rcs:n=>n+" candidates"},
   pt:{dlFor:"Baixar para ",dl:"Baixar",rc:"Release candidate",stable:"Estável",showAll:"Ver todas as notas",showLess:"Ver menos",copied:"Copiado",copy:"Copiar",
       next:"Próxima",published:"Publicada em ",pillRc:"Release candidate mais recente",pillNew:"Versão mais recente",firstRun:"Instalação e primeira abertura",
@@ -714,6 +722,7 @@ const S = {
       noteRhai:"Help › Script Guide ensina a programar dentro do app, com exemplos que abrem no editor de scripts.",
       noteMcp:"O acesso de IA de cada sessão é nenhum (padrão), leitura ou total. Linhas da lista de bloqueio são recusadas mesmo com acesso total.",
       upd:"Depois disso, Help › Check for Updates instala as novas versões no lugar, depois de conferi-las com os checksums assinados.",
+      orWith:"Ou com o ",
       rcs:n=>n+" candidatas"}
 };
 
@@ -782,21 +791,29 @@ const FEATURES = [
 const SEG_PT = {"Grid":"Grade","Side by side":"Lado a lado","Stacked":"Empilhado","None":"Nenhum","Read":"Leitura","Full":"Total","Keychain":"Chaveiro","Vault":"Cofre","Import wizard":"Assistente de importação","none":"nenhuma","Test without a device":"Testar sem equipamento","Sky":"Céu"};
 
 /* ---------------- downloads ---------------- */
+// Package managers, shown once PrzmTerm is in them: the Homebrew tap
+// rodrigoprazim/homebrew-przmterm, and winget's community repository
+// (docs/VERSIONING.md, "Homebrew and winget").
+const PKG = {brew:false, winget:false};
 const OSES = {
  mac:{name:"macOS",arch:{en:"Universal: Apple Silicon and Intel, in one app.",pt:"Universal: Apple Silicon e Intel, num só app."},
+   pm:{on:PKG.brew,name:"Homebrew",cmd:"brew install --cask rodrigoprazim/przmterm/przmterm",what:{en:"Installs the app, with przm on the PATH. It then updates itself, as when installed from the .dmg.",pt:"Instala o app, com o przm no PATH. Depois ele se atualiza sozinho, como quando instalado pelo .dmg."}},
    files:[{re:/macos-universal\.dmg$/,suf:"macos-universal.dmg",en:"Disk image (.dmg)",pt:"Imagem de disco (.dmg)"}],
    steps:{en:["Open the <b>.dmg</b> and drag PrzmTerm to Applications.","The app is not notarised yet, so macOS refuses it the first time: open <b>System Settings › Privacy &amp; Security</b> and choose <b>Open Anyway</b>, once.","When macOS asks whether PrzmTerm may find devices on your local network, allow it, or hosts on your network can't be reached.","To type <code>przm</code> in Terminal:<code class=cmd>sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm</code>"],
           pt:["Abra o <b>.dmg</b> e arraste o PrzmTerm para Aplicativos.","O app ainda não é notarizado, então o macOS recusa na primeira vez: abra <b>Ajustes do Sistema › Privacidade e Segurança</b> e escolha <b>Abrir Mesmo Assim</b>, uma vez.","Quando o macOS perguntar se o PrzmTerm pode encontrar dispositivos na rede local, permita, ou os hosts da sua rede não serão alcançados.","Para usar o <code>przm</code> no Terminal:<code class=cmd>sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm</code>"]}},
- win:{name:"Windows",arch:{en:"x86_64. A Windows Installer package, or a portable .zip.",pt:"x86_64. Um pacote do Windows Installer, ou um .zip portátil."},
+ win:{name:"Windows",arch:{en:"x86_64. A Windows Installer package, a portable program, or a .zip.",pt:"x86_64. Um pacote do Windows Installer, um programa portátil, ou um .zip."},
+   pm:{on:PKG.winget,name:"winget",cmd:"winget install RodrigoPrazim.PrzmTerm",what:{en:"Installs the Windows Installer package for you; add --scope machine for everyone.",pt:"Instala o pacote do Windows Installer para você; acrescente --scope machine para todos."}},
    files:[{re:/windows-x86_64\.msi$/,suf:"windows-x86_64.msi",en:"Windows Installer (.msi)",pt:"Windows Installer (.msi)"},
-          {re:/windows-x86_64\.zip$/,suf:"windows-x86_64.zip",en:"Portable (.zip)",pt:"Portátil (.zip)",what:{en:"Unpack anywhere and run PrzmTerm.exe",pt:"Descompacte onde quiser e rode o PrzmTerm.exe"}}],
+          {re:/windows-x86_64-portable\.exe$/,suf:"windows-x86_64-portable.exe",en:"Portable (.exe)",pt:"Portátil (.exe)",what:{en:"One file to run from anywhere, a USB stick included; its settings stay in a PrzmTerm Data folder beside it",pt:"Um arquivo para rodar de qualquer lugar, até de um pendrive; as configurações ficam numa pasta PrzmTerm Data ao lado dele"}},
+          {re:/windows-x86_64\.zip$/,suf:"windows-x86_64.zip",en:"Archive (.zip)",pt:"Arquivo compactado (.zip)",what:{en:"Unpack anywhere and run PrzmTerm.exe, with przm.exe beside it",pt:"Descompacte onde quiser e rode o PrzmTerm.exe, com o przm.exe ao lado"}}],
    steps:{en:["Open the <b>.msi</b> and choose to install only for you, which needs no administrator, or for everyone.","The files are not signed yet: on <b>Windows protected your PC</b>, choose <b>More info › Run anyway</b>.","The installer adds PrzmTerm to the Start menu and can put <code>przm</code> on the PATH. Remove it in <b>Settings › Apps</b>."],
           pt:["Abra o <b>.msi</b> e escolha instalar só para você, que não precisa de administrador, ou para todos.","Os arquivos ainda não são assinados: em <b>O Windows protegeu o computador</b>, escolha <b>Mais informações › Executar assim mesmo</b>.","O instalador põe o PrzmTerm no menu Iniciar e pode colocar o <code>przm</code> no PATH. Para remover, use <b>Configurações › Aplicativos</b>."]}},
- linux:{name:"Linux",arch:{en:"x86_64. Ubuntu 22.04, Debian 12 or newer, with OpenGL or Vulkan.",pt:"x86_64. Ubuntu 22.04, Debian 12 ou mais novo, com OpenGL ou Vulkan."},
+ linux:{name:"Linux",arch:{en:"x86_64. Ubuntu 22.04, Debian 12, Fedora, RHEL 9 or newer, with OpenGL or Vulkan.",pt:"x86_64. Ubuntu 22.04, Debian 12, Fedora, RHEL 9 ou mais novo, com OpenGL ou Vulkan."},
    files:[{re:/linux-x86_64\.deb$/,suf:"linux-x86_64.deb",en:"Debian / Ubuntu package (.deb)",pt:"Pacote Debian / Ubuntu (.deb)"},
+          {re:/linux-x86_64\.rpm$/,suf:"linux-x86_64.rpm",en:"Fedora / RHEL package (.rpm)",pt:"Pacote Fedora / RHEL (.rpm)",what:{en:"Fedora, RHEL, Rocky or Alma 9 and newer",pt:"Fedora, RHEL, Rocky ou Alma 9 e mais novos"}},
           {re:/linux-x86_64\.tar\.gz$/,suf:"linux-x86_64.tar.gz",en:"Archive (.tar.gz)",pt:"Arquivo compactado (.tar.gz)",what:{en:"Other distributions: unpack and run przmterm",pt:"Outras distribuições: descompacte e rode o przmterm"}}],
-   steps:{en:["Install the package:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>It adds PrzmTerm to the applications menu and <code>przm</code> to the PATH.","For serial ports, join the dialout group, then log in again:<code class=cmd>sudo usermod -aG dialout $USER</code>"],
-          pt:["Instale o pacote:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>Ele põe o PrzmTerm no menu de aplicativos e o <code>przm</code> no PATH.","Para portas seriais, entre no grupo dialout e faça login de novo:<code class=cmd>sudo usermod -aG dialout $USER</code>"]}}
+   steps:{en:["Install the package:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>or, on Fedora and RHEL:<code class=cmd>sudo dnf install ./przmterm-*-linux-x86_64.rpm</code>It adds PrzmTerm to the applications menu and <code>przm</code> to the PATH.","For serial ports, join the dialout group, then log in again:<code class=cmd>sudo usermod -aG dialout $USER</code>"],
+          pt:["Instale o pacote:<code class=cmd>sudo apt install ./przmterm-*-linux-x86_64.deb</code>ou, no Fedora e no RHEL:<code class=cmd>sudo dnf install ./przmterm-*-linux-x86_64.rpm</code>Ele põe o PrzmTerm no menu de aplicativos e o <code>przm</code> no PATH.","Para portas seriais, entre no grupo dialout e faça login de novo:<code class=cmd>sudo usermod -aG dialout $USER</code>"]}}
 };
 
 /* ---------------- releases ---------------- */
@@ -889,12 +906,15 @@ function assetFor(f){
   const rel = release || fallbackRel;
   const a = (rel.assets || []).find(x => f.re.test(x.name));
   if (a) return {url:a.browser_download_url, name:a.name, size:a.size};
+  // A release that lists its files and not this one (one from before it).
+  if ((rel.assets || []).length) return null;
   const name = `przmterm-${rel.ver}-${f.suf}`;
   return {url:`${GH}/releases/download/${rel.tag}/${name}`, name, size:null};
 }
 const mb = b => b ? (b/1048576).toFixed(b > 104857600 ? 0 : 1) + " MB" : "";
 function renderDownloads(){
-  const o = OSES[shownOS], [main, ...alts] = o.files, a = assetFor(main);
+  const o = OSES[shownOS], [main, ...rest] = o.files, a = assetFor(main);
+  const alts = rest.filter(f => assetFor(f)), pm = o.pm && o.pm.on ? o.pm : null;
   document.querySelectorAll("#ossel button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.os === shownOS)));
   $("#dlPanel").innerHTML = `
     <div class="dl-get">
@@ -902,6 +922,7 @@ function renderDownloads(){
       <a class="btn btn-primary dl-main" href="${esc(a.url)}"><span class="lbl"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg>${esc(main[lang])}</span><span class="sz">${mb(a.size)}</span></a>
       <p class="dl-file">${esc(a.name)}</p>
       ${alts.length ? `<div class="dl-alt">${alts.map(f => { const x = assetFor(f); return `<a href="${esc(x.url)}"><svg class="i" aria-hidden="true"><use href="#l-download"/></svg><span>${esc(f[lang])}<span class="what">${esc(f.what ? f.what[lang] : x.name)}</span></span><span class="sz">${mb(x.size)}</span></a>`; }).join("")}</div>` : ""}
+      ${pm ? `<div class="dl-pm"><h4>${esc(s("orWith") + pm.name)}</h4><div class="pm-cmd"><code>${esc(pm.cmd)}</code><button type="button" class="pm-copy" data-cmd="${esc(pm.cmd)}">${esc(s("copy"))}</button></div><p>${esc(pm.what[lang])}</p></div>` : ""}
     </div>
     <div class="dl-steps"><h4>${esc(s("firstRun"))}</h4><ol>${o.steps[lang].map(t => `<li>${t}</li>`).join("")}</ol>
       <p class="upd"><svg class="i" aria-hidden="true"><use href="#l-shield-check"/></svg><span>${esc(s("upd"))}</span></p></div>`;
@@ -912,6 +933,10 @@ function renderDownloads(){
   $("#pillTxt").textContent = rel.pre ? s("pillRc") : s("pillNew");
 }
 document.querySelectorAll("#ossel button").forEach(b => b.addEventListener("click", () => { shownOS = b.dataset.os; renderDownloads(); }));
+$("#dlPanel").addEventListener("click", async e => {
+  const b = e.target.closest(".pm-copy"); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.cmd); b.textContent = s("copied"); setTimeout(() => { b.textContent = s("copy"); }, 1600); } catch(err){}
+});
 $("#ossel").addEventListener("keydown", e => {
   const keys = ["mac","win","linux"], i = keys.indexOf(shownOS);
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;

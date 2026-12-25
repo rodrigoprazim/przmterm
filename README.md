@@ -59,6 +59,13 @@ longer want your sessions (see
   allow it, or hosts on your network cannot be reached. The command line is
   inside the app; to type `przm` in Terminal:
   `sudo ln -s /Applications/PrzmTerm.app/Contents/MacOS/przm /usr/local/bin/przm`.
+- **With a package manager:** on macOS,
+  `brew install --cask rodrigoprazim/przmterm/przmterm` (Homebrew, from the
+  tap [rodrigoprazim/homebrew-przmterm](https://github.com/rodrigoprazim/homebrew-przmterm);
+  it also puts `przm` on the PATH); on Windows, from 1.0.0,
+  `winget install RodrigoPrazim.PrzmTerm` (the `.msi` for you; add
+  `--scope machine` for everyone). Either way PrzmTerm then updates itself
+  as below.
 - **Linux** (x86_64, Ubuntu 22.04, Debian 12, Fedora 36, RHEL / Rocky /
   AlmaLinux 9 or newer, a desktop with OpenGL or Vulkan): on Ubuntu and
   Debian, open the `.deb` (or
