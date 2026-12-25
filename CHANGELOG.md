@@ -9,6 +9,20 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Import from OpenSSH's `~/.ssh/config` (*SSH config* in *Import from*,
+  and found by *Find on This Computer*): each host named in a `Host` line
+  becomes a session with its address, user, port, key, jump host,
+  tunnels, X11, keepalive and remote command; `Include` is followed.
+- Import from iTerm2 (its profiles saved as JSON, or its preferences,
+  found on this computer on macOS): profiles that run `ssh` become
+  sessions with what the command line says, the font, scrollback and
+  terminal type, in folders named after their first tag.
+- Import from Royal TSX and Royal TS (an `.rtsz` document): folders, and
+  terminal connections (SSH and Telnet) as sessions with host, port,
+  user, key file and description.
+- Import from WezTerm (`wezterm.lua`, read and never run): the
+  `ssh_domains` and the launch menu items that run `ssh`; hosts that are
+  in `~/.ssh/config` too are left out, as they come in from there.
 - **Command after login** (*Automation* page of the session settings,
   `login_command`): an SSH session types it, with Enter, once the login is
   over and the prompt is up, each time it connects (`sudo -i`,
@@ -62,6 +76,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- On macOS, SecureCRT's sessions are also looked for in the `Config`
+  folder chosen in its options (its preferences' *Config Path*), as on
+  Windows through the registry.
+- On macOS, ZOC's sessions are looked for in Application Support (where
+  ZOC keeps them) and no longer in Documents, so the first start does not
+  make macOS ask for access to Documents.
 - After an import, the summary says how many: sessions imported, skipped
   (by reason) and what to look at, one short line each, without listing
   the sessions (the session list shows them; the names go to the
