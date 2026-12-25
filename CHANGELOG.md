@@ -15,8 +15,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   release workflow updates the tap and sends winget's manifests after each
   release.
 - The site lists the portable `.exe` and the `.rpm`, and shows the
-  Homebrew and winget commands; files a release does not have are left
-  out instead of linking nowhere.
+  Homebrew command (and winget's once PrzmTerm is in it); files a release
+  does not have are left out instead of linking nowhere.
 
 ## [1.0.0-rc.25] - 2026-12-25
 
