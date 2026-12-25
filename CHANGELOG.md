@@ -18,6 +18,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   Homebrew and winget commands; files a release does not have are left
   out instead of linking nowhere.
 
+### Changed
+
+- The site and the README name every program sessions are imported from,
+  not SecureCRT alone, and the site's guide link goes to *Moving from
+  another terminal*.
+
 ## [1.0.0-rc.25] - 2026-12-25
 
 ### Added
