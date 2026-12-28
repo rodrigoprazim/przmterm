@@ -501,6 +501,7 @@ impl SetupWizard {
                 );
             });
         });
+        ui.add_space(GROUP_GAP);
         group(ui, "History", |ui| {
             let most = przmterm_session::MAX_SCROLLBACK;
             option_row(
@@ -720,7 +721,8 @@ fn group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
-    ui.add_space(GROUP_GAP);
+    // No room after it: what follows (a group, a note) makes its own, so
+    // the last of a page does not make it scroll for nothing.
 }
 
 /// The line between two options in a card, with room above and below.
@@ -945,6 +947,7 @@ fn done_step(ui: &mut egui::Ui) -> SetupResult {
 
 /// Words under a card, in the secondary colour.
 fn note(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(GROUP_GAP);
     ui.add_space(NOTE_GAP);
     ui.label(egui::RichText::new(text).color(crate::theme::p().text_secondary));
 }
