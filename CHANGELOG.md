@@ -31,6 +31,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The keyboard stays with the window in front in the Setup Assistant,
   Software Update, About, Settings problems and the questions of SFTP and
   SCP windows: Tab and the letters no longer go to the session behind.
+- In a dialog, Tab goes round the dialog's own controls instead of the
+  main window's behind it, and the main window takes no clicks until the
+  dialog closes.
+- Escape closes the Setup Assistant and the script guide, as it does the
+  other windows.
 
 ## [1.0.0-rc.25] - 2026-12-25
 

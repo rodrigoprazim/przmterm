@@ -10067,6 +10067,28 @@ impl eframe::App for PrzmApp {
             self.apply(action, &ctx);
         }
         self.show_windows(&ctx);
+        // A dialog in front has the keyboard and the pointer to itself:
+        // Tab goes round its own controls, not the main window's behind it
+        // (egui takes this from the next frame on).
+        if self.modal_open() {
+            ctx.memory_mut(|m| {
+                let top = m
+                    .layer_ids()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .find(|l| {
+                        l.order == egui::Order::Middle
+                            && m.areas().is_visible(l)
+                            // The session list shown over the terminal is
+                            // not a dialog.
+                            && l.id != egui::Id::unique("sessions-peek")
+                    });
+                if let Some(top) = top {
+                    m.set_modal_layer(top);
+                }
+            });
+        }
         // A message set this frame shows on the next one.
         if self.notice.is_some() {
             ctx.request_repaint();

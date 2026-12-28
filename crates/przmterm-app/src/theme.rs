@@ -1139,6 +1139,12 @@ pub fn hand_resize<R>(
     }
 }
 
+/// Escape was pressed to close a window: not to close a list or menu open
+/// in it, which Escape closes first. Ask before the window is drawn.
+pub fn escape_closes(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ctx)
+}
+
 /// Keeps a window where it starts (in the middle): when it reopens after
 /// being moved, and while PrzmTerm's window changes size, it forgets the
 /// place it had and the pass is drawn again from its default position.
