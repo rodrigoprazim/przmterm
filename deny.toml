@@ -19,8 +19,10 @@ ignore = [
     # where saved passwords live) and zbus 5 (eframe's accessibility and the
     # file dialogs' portal), all on the user's own session bus: a process of
     # the same user could make those calls fail, nothing more. No zbus 4 or
-    # 5 release has the fix; it goes with keyring 4+ and the next eframe.
-    { id = "RUSTSEC-2026-0724", reason = "D-Bus client on the session bus; fixed only in zbus 6.9, with the next keyring and eframe" },
+    # 5 release has the fix. 1.1.0 moves the file dialogs (rfd 0.18) and
+    # keyring (4, through libdbus) off zbus; accessibility stays on it until
+    # AccessKit moves to zbus 6.9 (ROADMAP.md, 1.1.0).
+    { id = "RUSTSEC-2026-0724", reason = "D-Bus client on the session bus; fixed only in zbus 6.9; 1.1.0 moves rfd and keyring off zbus" },
 ]
 # A version withdrawn from crates.io fails the check: `cargo update` it.
 yanked = "deny"
