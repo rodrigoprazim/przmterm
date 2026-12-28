@@ -36,6 +36,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   dialog closes.
 - Escape closes the Setup Assistant and the script guide, as it does the
   other windows.
+- A focused button or switch at the edge of a window or panel (the
+  script manager's buttons at its foot, for one) shows its whole focus
+  ring instead of one cut off by the edge.
 
 ## [1.0.0-rc.25] - 2026-12-25
 

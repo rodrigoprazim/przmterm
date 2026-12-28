@@ -638,7 +638,7 @@ fn mark_and_text(
         );
         paint(ui.painter(), mark_rect, on, response.hovered());
         if response.has_focus() {
-            ui.painter().rect_stroke(
+            crate::widgets::ring_painter(ui).rect_stroke(
                 mark_rect.expand(2.0),
                 RADIUS_MARK + 2,
                 Stroke::new(1.5, p().primary_text),

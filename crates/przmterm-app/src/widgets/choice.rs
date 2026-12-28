@@ -182,7 +182,7 @@ pub fn toggle_switch(
         };
         painter.circle_filled(knob, knob_r, knob_color);
         if response.has_focus() {
-            painter.rect_stroke(
+            super::ring_painter(ui).rect_stroke(
                 track_rect.expand(2.0),
                 radius + 2,
                 Stroke::new(1.5, pal.primary_text),
