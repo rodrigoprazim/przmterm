@@ -10,6 +10,7 @@ use std::path::Path;
 
 use przmterm_core::Protocol;
 use przmterm_core::forward::Forward;
+use przmterm_core::serial::{FlowControl, Parity};
 
 use crate::SessionSettings;
 use crate::securecrt::{Imported, Report, clean_name, decode_text};
@@ -37,9 +38,11 @@ fn field<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
 /// A server's kind of connection: MTPuTTY numbers PuTTY's in its order,
 /// from 1 (Raw, Telnet, Rlogin, SSH, Serial); 0 leaves it to the command
 /// line or the saved session.
+#[derive(PartialEq)]
 enum Kind {
     Ssh,
     Telnet,
+    Serial,
     /// Not imported, with the reason.
     Other(&'static str),
 }
@@ -51,21 +54,22 @@ fn kind(con_type: Option<&str>, words: &[String]) -> Kind {
         2 => Kind::Telnet,
         1 => Kind::Other("Raw connections are not supported"),
         3 => Kind::Other("Rlogin connections are not supported"),
-        5 => Kind::Other("serial connections are not read yet"),
+        5 => Kind::Serial,
         _ if flag("-telnet") => Kind::Telnet,
         _ if flag("-raw") => Kind::Other("Raw connections are not supported"),
         _ if flag("-rlogin") => Kind::Other("Rlogin connections are not supported"),
-        _ if flag("-serial") => Kind::Other("serial connections are not read yet"),
+        _ if flag("-serial") => Kind::Serial,
         _ => Kind::Ssh,
     }
 }
 
 /// What a server's PuTTY command line adds: port, user name, key file,
 /// port forwards, X11; and whether it carries a password (`-pw`) or names
-/// a saved session (`-load`).
+/// a saved session (`-load`), and the serial settings (`-sercfg`).
 struct CommandLine {
     password: bool,
     load: Option<String>,
+    serial: Option<String>,
 }
 
 fn command_line(
@@ -76,6 +80,7 @@ fn command_line(
     let mut out = CommandLine {
         password: false,
         load: None,
+        serial: None,
     };
     let mut i = 0;
     while i < words.len() {
@@ -127,13 +132,44 @@ fn command_line(
             }
             // Flags with a value that PrzmTerm takes from elsewhere or
             // does not have.
-            "-sercfg" | "-m" | "-proxycmd" | "-hostkey" | "-pwfile" | "-sessionlog" | "-sshlog"
+            "-sercfg" => {
+                out.serial = next.map(str::to_string);
+                i += 1;
+            }
+            "-m" | "-proxycmd" | "-hostkey" | "-pwfile" | "-sessionlog" | "-sshlog"
             | "-sshrawlog" | "-loghost" => i += 1,
             _ => {}
         }
         i += 1;
     }
     out
+}
+
+/// PuTTY's `-sercfg`, such as `115200,8,n,1,N`: in any order, a speed,
+/// data bits (5 to 9), stop bits (1, 1.5, 2), parity (n, o, e, m, s) and
+/// flow control (N, X, R, D). PrzmTerm's defaults are left unset.
+fn serial_config(config: &str, s: &mut SessionSettings) {
+    for item in config.split(',').map(str::trim) {
+        match item {
+            "5" | "6" | "7" => s.data_bits = item.parse().ok(),
+            "8" | "9" => {}
+            "1" | "1.5" => {}
+            "2" => s.stop_bits = Some(2),
+            "o" => s.parity = Some(Parity::Odd),
+            "e" => s.parity = Some(Parity::Even),
+            "n" | "m" | "s" => {}
+            "X" => s.flow_control = Some(FlowControl::Software),
+            "R" => s.flow_control = Some(FlowControl::Hardware),
+            // None, and DSR/DTR (not a choice in PrzmTerm).
+            "N" | "D" => {}
+            _ => {
+                s.baud_rate = item
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&b| b != 0 && b != crate::DEFAULT_BAUD_RATE);
+            }
+        }
+    }
 }
 
 fn convert(
@@ -163,14 +199,16 @@ fn server(node: roxmltree::Node, folder: &[String], report: &mut Report, based: 
     let words = field(node, "CLParams")
         .map(crate::sshcmd::shell_words)
         .unwrap_or_default();
-    let telnet = match kind(field(node, "PuttyConType"), &words) {
-        Kind::Ssh => false,
-        Kind::Telnet => true,
-        Kind::Other(why) => {
-            report.skipped.push((name, why.into()));
-            return;
-        }
-    };
+    let kind = kind(field(node, "PuttyConType"), &words);
+    if let Kind::Other(why) = kind {
+        report.skipped.push((name, why.into()));
+        return;
+    }
+    if kind == Kind::Serial {
+        serial(node, &words, name, folder, report);
+        return;
+    }
+    let telnet = kind == Kind::Telnet;
     let default_port = if telnet { 23 } else { 22 };
     let mut s = SessionSettings {
         protocol: telnet.then_some(Protocol::Telnet),
@@ -208,19 +246,7 @@ fn server(node: roxmltree::Node, folder: &[String], report: &mut Report, based: 
     }
     // The script: one line typed after an SSH login is a login command;
     // anything more is left for the user to set up.
-    let lines: Vec<&str> = node
-        .children()
-        .find(|c| c.has_tag_name("Script"))
-        .map(|script| {
-            script
-                .children()
-                .filter(roxmltree::Node::is_element)
-                .filter_map(|l| l.text())
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let lines = script(node);
     match lines.as_slice() {
         [] => {}
         [one] if !telnet => s.login_command = Some((*one).to_string()),
@@ -231,6 +257,51 @@ fn server(node: roxmltree::Node, folder: &[String], report: &mut Report, based: 
         name: clean_name(&name),
         settings: s,
     });
+}
+
+/// A serial server: its line (COM3) in the server name, as PuTTY's
+/// `-serial COM3` takes it, and its settings in `-sercfg`. No user,
+/// password or login command; a script is left for the user.
+fn serial(
+    node: roxmltree::Node,
+    words: &[String],
+    name: String,
+    folder: &[String],
+    report: &mut Report,
+) {
+    let mut s = SessionSettings {
+        protocol: Some(Protocol::Serial),
+        serial_port: field(node, "ServerName").map(str::to_string),
+        ..SessionSettings::default()
+    };
+    let mut ignored = SessionSettings::default();
+    if let Some(config) = command_line(words, &mut ignored, &mut Vec::new()).serial {
+        serial_config(&config, &mut s);
+    }
+    if !script(node).is_empty() {
+        report.scripted.push(name.clone());
+    }
+    report.sessions.push(Imported {
+        folder: folder.to_vec(),
+        name: clean_name(&name),
+        settings: s,
+    });
+}
+
+/// A server's script, its non-empty lines (`<L0>`, `<L1>`…).
+fn script<'a>(node: roxmltree::Node<'a, '_>) -> Vec<&'a str> {
+    node.children()
+        .find(|c| c.has_tag_name("Script"))
+        .map(|script| {
+            script
+                .children()
+                .filter(roxmltree::Node::is_element)
+                .filter_map(|l| l.text())
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn parse_xml(xml: &str) -> Result<Report, String> {
@@ -273,15 +344,7 @@ pub fn parse_xml(xml: &str) -> Result<Report, String> {
             imported.name = format!("{} ({n})", imported.name);
         }
     }
-    let mut report = report.finish();
-    if !report.scripted.is_empty() {
-        report.notes.push(format!(
-            "{} server(s) have a script of more than one line, or for Telnet: set it up in the \
-             session's Logon actions.",
-            report.scripted.len()
-        ));
-    }
-    Ok(report)
+    Ok(report.finish())
 }
 
 pub fn parse_file(path: &Path) -> Result<Report, String> {
@@ -357,6 +420,14 @@ mod tests {
         <DisplayName>console</DisplayName>
         <ServerName>COM3</ServerName>
         <PuttyConType>5</PuttyConType>
+        <UserName>przm-user</UserName>
+        <Password>bm90LWEtcmVhbC1wYXNzd29yZA==</Password>
+        <CLParams>COM3 -serial -sercfg 115200,7,e,2,X</CLParams>
+      </Node>
+      <Node Type="1">
+        <DisplayName>raw-port</DisplayName>
+        <ServerName>192.0.2.13</ServerName>
+        <PuttyConType>1</PuttyConType>
       </Node>
     </Putty>
   </Servers>
@@ -366,7 +437,7 @@ mod tests {
     fn servers_become_sessions_in_their_folders() {
         let report = parse_xml(FILE).unwrap();
         let names: Vec<&str> = report.sessions.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["core-ssh", "old-telnet", "from-putty"]);
+        assert_eq!(names, ["core-ssh", "old-telnet", "from-putty", "console"]);
 
         let ssh = &report.sessions[0];
         assert_eq!(ssh.folder, ["Lab", "North"]);
@@ -402,12 +473,25 @@ mod tests {
         assert!(based.folder.is_empty());
         assert_eq!(based.settings.port, Some(2222));
 
+        let console = &report.sessions[3].settings;
+        assert_eq!(console.protocol, Some(Protocol::Serial));
+        assert_eq!(console.serial_port.as_deref(), Some("COM3"));
+        assert_eq!(console.host, None);
+        assert_eq!(console.username, None);
+        assert_eq!(console.baud_rate, Some(115_200));
+        assert_eq!(console.data_bits, Some(7));
+        assert_eq!(console.parity, Some(Parity::Even));
+        assert_eq!(console.stop_bits, Some(2));
+        assert_eq!(console.flow_control, Some(FlowControl::Software));
+
         assert_eq!(report.skipped.len(), 1);
-        assert!(report.skipped[0].1.contains("serial"));
+        assert!(report.skipped[0].1.contains("Raw"));
         let notes = report.notes.join(" ");
         assert!(notes.contains("2 saved password"), "{notes}");
         assert!(notes.contains("PuTTY saved session"), "{notes}");
-        assert!(notes.contains("script"), "{notes}");
+        // The Telnet server's two lines and the serial one's none.
+        assert!(notes.contains("1 session(s) with logon actions"), "{notes}");
+        assert_eq!(notes.matches("logon actions").count(), 1, "{notes}");
     }
 
     #[test]

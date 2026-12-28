@@ -1099,7 +1099,10 @@ alone), or its `~/.putty/sessions` folder; *MTPuTTY* takes its
 `mtputty.xml` (in `%APPDATA%\TTYPlus`), whose folders come along and whose
 SSH and Telnet servers become sessions with their host, port and user, and
 from their PuTTY command line the key file (`-i`), tunnels
-(`-L`/`-R`/`-D`) and X11 (`-X`); a one-line script of an SSH server
+(`-L`/`-R`/`-D`) and X11 (`-X`); a serial server becomes a serial session
+with its line (the server name, such as `COM3`) and the speed, data bits,
+parity, stop bits and flow control of `-sercfg`; Raw and Rlogin servers
+are listed as not imported; a one-line script of an SSH server
 becomes its *Command after login*; servers based on a PuTTY saved session
 are counted (import PuTTY's sessions too), and the PuTTY sessions MTPuTTY
 lists come in with *PuTTY*; *Xshell* takes its export

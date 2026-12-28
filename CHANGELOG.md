@@ -10,8 +10,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 ### Added
 
 - Import from MTPuTTY: its servers in `mtputty.xml` (`%APPDATA%\TTYPlus`),
-  in their folders, with host, port, user, Telnet or SSH, and from their
-  PuTTY command line the key file, tunnels and X11; a one-line script
+  in their folders, with host, port, user, SSH, Telnet or serial (its line
+  and `-sercfg` settings), and from their PuTTY command line the key file,
+  tunnels and X11; a one-line script
   becomes the *Command after login*. Found on this computer too, and in
   the Setup Assistant. Passwords stay behind.
 - On Windows and Linux, Alt and a menu's first letter opens it (Alt+F
