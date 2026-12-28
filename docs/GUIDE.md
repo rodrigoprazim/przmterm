@@ -1095,7 +1095,14 @@ the XML file of *File › Export Settings* in that program, or its `Config`
 folder as it is on disk; *PuTTY* takes its key exported from the
 registry (`reg export HKCU\Software\SimonTatham\PuTTY putty.reg`: the
 sessions and the host keys; `…\PuTTY\Sessions` exports the sessions
-alone), or its `~/.putty/sessions` folder; *Xshell* takes its export
+alone), or its `~/.putty/sessions` folder; *MTPuTTY* takes its
+`mtputty.xml` (in `%APPDATA%\TTYPlus`), whose folders come along and whose
+SSH and Telnet servers become sessions with their host, port and user, and
+from their PuTTY command line the key file (`-i`), tunnels
+(`-L`/`-R`/`-D`) and X11 (`-X`); a one-line script of an SSH server
+becomes its *Command after login*; servers based on a PuTTY saved session
+are counted (import PuTTY's sessions too), and the PuTTY sessions MTPuTTY
+lists come in with *PuTTY*; *Xshell* takes its export
 (*File › Export*, an `.xts` file), its `Sessions` folder or one `.xsh`
 session; *MobaXterm* takes its `MobaXterm.ini` (in `%APPDATA%\MobaXterm`, or
 next to the portable edition) or sessions exported from it
@@ -1140,7 +1147,8 @@ just one; **Back** returns to the Import window). Looking reads names, and
 only the few files that tell whose they are.
 
 **Find on This Computer** in that window looks for the sessions of PuTTY
-(its registry key on Windows, `~/.putty/sessions` elsewhere), SecureCRT
+(its registry key on Windows, `~/.putty/sessions` elsewhere), MTPuTTY
+(its `mtputty.xml` on Windows), SecureCRT
 (the `Config` folder its options name, in the Windows registry or its
 macOS preferences, or the usual one), Xshell (each
 version's data folder, wherever Documents is), MobaXterm (its

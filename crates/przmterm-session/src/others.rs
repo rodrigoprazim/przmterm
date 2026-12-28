@@ -1,6 +1,6 @@
-//! Other terminals' saved sessions on this computer: where PuTTY, SecureCRT,
-//! Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2, Royal TS and
-//! WezTerm keep them, and how many there are, for PrzmTerm to offer to
+//! Other terminals' saved sessions on this computer: where PuTTY, MTPuTTY,
+//! SecureCRT, Xshell, MobaXterm, ZOC, OpenSSH (`~/.ssh/config`), iTerm2,
+//! Royal TS and WezTerm keep them, and how many there are, for PrzmTerm to offer to
 //! import them. Finding them reads only names; nothing is read from them
 //! until they are imported, and nothing of theirs is changed.
 
@@ -12,6 +12,8 @@ use crate::securecrt::{Report, sorted_entries};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
     PuTTY,
+    /// MTPuTTY's own servers, `mtputty.xml` (Windows).
+    MtPutty,
     SecureCrt,
     Xshell,
     MobaXterm,
@@ -27,8 +29,9 @@ pub enum Program {
 }
 
 impl Program {
-    pub const ALL: [Program; 9] = [
+    pub const ALL: [Program; 10] = [
         Program::PuTTY,
+        Program::MtPutty,
         Program::SecureCrt,
         Program::Xshell,
         Program::MobaXterm,
@@ -49,6 +52,7 @@ impl Program {
     pub fn name(self) -> &'static str {
         match self {
             Program::PuTTY => "PuTTY",
+            Program::MtPutty => "MTPuTTY",
             Program::SecureCrt => "SecureCRT",
             Program::Xshell => "Xshell",
             Program::MobaXterm => "MobaXterm",
@@ -111,6 +115,7 @@ impl Found {
             #[cfg(not(windows))]
             (Location::Registry, _) => Err("the registry is only on Windows".into()),
             (Location::Path(p), Program::PuTTY) => crate::putty::parse_file(p),
+            (Location::Path(p), Program::MtPutty) => crate::mtputty::parse_file(p),
             (Location::Path(p), Program::SecureCrt) => crate::securecrt::parse_file(p),
             (Location::Path(p), Program::Xshell) => crate::xshell::parse_path(p),
             (Location::Path(p), Program::MobaXterm) => crate::mobaxterm::parse_file(p),
@@ -344,7 +349,7 @@ const FIND_MAX: usize = 30;
 /// `program`'s sessions in the folder chosen, or in folders under it (a
 /// backup or a synced copy of the program's folder, or the folder above
 /// it): SecureCRT's `Config` folder or XML export, PuTTY's `sessions`
-/// folder or `.reg` export, Xshell's `Sessions` folder or `.xts` export,
+/// folder or `.reg` export, MTPuTTY's `mtputty.xml`, Xshell's `Sessions` folder or `.xts` export,
 /// MobaXterm's `MobaXterm.ini` or `.mxtsessions`, ZOC's
 /// `HostDirectory.zhd` or `.zcfg` export, an SSH `config`, iTerm2's
 /// preferences or JSON export, a Royal TS document (`.rtsz`), WezTerm's
@@ -512,6 +517,9 @@ fn file_found(program: Program, path: &Path) -> Option<Found> {
         {
             found_at(program, None, path, crate::iterm2::count(path))
         }
+        Program::MtPutty if lower.ends_with(".xml") && crate::mtputty::looks_like(&head(path)) => {
+            found_at(program, None, path, crate::mtputty::count(path))
+        }
         Program::RoyalTs if lower.ends_with(".rtsz") || lower.ends_with(".rtsx") => {
             found_at(program, None, path, crate::royal::count(path))
         }
@@ -565,6 +573,18 @@ pub fn detect() -> Vec<Found> {
                 program: Program::SecureCrt,
                 version: None,
                 location: Location::Path(dir),
+                sessions: n,
+            });
+        }
+    }
+
+    if let Some(file) = crate::mtputty::user_file() {
+        let n = crate::mtputty::count(&file);
+        if n > 0 {
+            found.push(Found {
+                program: Program::MtPutty,
+                version: None,
+                location: Location::Path(file),
                 sessions: n,
             });
         }

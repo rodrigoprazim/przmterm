@@ -9,6 +9,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Import from MTPuTTY: its servers in `mtputty.xml` (`%APPDATA%\TTYPlus`),
+  in their folders, with host, port, user, Telnet or SSH, and from their
+  PuTTY command line the key file, tunnels and X11; a one-line script
+  becomes the *Command after login*. Found on this computer too, and in
+  the Setup Assistant. Passwords stay behind.
 - On Windows and Linux, Alt and a menu's first letter opens it (Alt+F
   *File*, Alt+E *Edit* and so on, underlined while Alt is held); Up, Down
   and Enter go through it, Left and Right to the next menu.

@@ -162,7 +162,7 @@ pub struct Report {
     pub(crate) tunnels_off: usize,
     pub(crate) capped: usize,
     /// Sessions that run logon actions (Expect/Send) after connecting.
-    scripted: Vec<String>,
+    pub(crate) scripted: Vec<String>,
     /// Sessions without a host (or serial port): written, but not listed
     /// until that is filled in.
     incomplete: Vec<String>,

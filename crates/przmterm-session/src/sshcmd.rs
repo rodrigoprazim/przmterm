@@ -142,7 +142,12 @@ fn split_destination(text: &str) -> (Option<String>, String, Option<u16>) {
     (user, host.to_string(), None)
 }
 
-fn option(flag: char, value: &str, s: &mut SessionSettings, forwards: &mut Vec<Forward>) {
+pub(crate) fn option(
+    flag: char,
+    value: &str,
+    s: &mut SessionSettings,
+    forwards: &mut Vec<Forward>,
+) {
     match flag {
         'p' => s.port = value.parse().ok(),
         'l' => s.username = Some(value.to_string()),
