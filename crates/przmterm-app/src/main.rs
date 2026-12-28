@@ -3852,6 +3852,26 @@ impl PrzmApp {
 
     fn menu_bar(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let mut picked = None;
+        let ctx = ui.ctx().clone();
+        // Alt and a menu's letter opens it, as in other programs on Windows
+        // and Linux; not over a dialog, and a shortcut of the user's on the
+        // same keys (taken before the menus are drawn) comes first.
+        let alt = ui.input(|i| {
+            i.modifiers.alt && !i.modifiers.ctrl && !i.modifiers.shift && !i.modifiers.command
+        });
+        let mut by_key = None;
+        if alt && !self.modal_open() {
+            by_key = ui.input_mut(|i| {
+                let n = menubar::MENUS.iter().position(|(title, _)| {
+                    menubar::mnemonic(title).is_some_and(|k| i.consume_key(egui::Modifiers::ALT, k))
+                })?;
+                // Some systems type the letter too: it does not reach the
+                // terminal.
+                i.events.retain(|e| !matches!(e, egui::Event::Text(_)));
+                Some(n)
+            });
+        }
+        let focus_first = egui::Id::unique("menu-focus-first");
         // A menu bar takes the whole row: given only the room its titles
         // need, Quick connect and the rest follow on the same row.
         let font = egui::TextStyle::Button.resolve(ui.style());
@@ -3873,6 +3893,7 @@ impl PrzmApp {
         // widget): Help's own padding stands it off the separator, as far
         // as the separator is from Quick connect's icon.
         ui.spacing_mut().item_spacing.x = 0.0;
+        let mut titles: Vec<egui::Id> = Vec::new();
         ui.allocate_ui_with_layout(
             egui::vec2(width, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -3887,26 +3908,70 @@ impl PrzmApp {
                     .style(style)
                     .config(egui::containers::menu::MenuConfig::new().style(style))
                     .ui(ui, |ui| {
-                        for (title, entries) in menubar::MENUS {
-                            crate::theme::menu_button(ui, *title, |ui| {
+                        for (n, (title, entries)) in menubar::MENUS.iter().enumerate() {
+                            let shown = crate::theme::menu_button(ui, *title, |ui| {
                                 theme::menu(ui);
-                                self.menu_entries(ui, entries, &mut picked);
+                                // Opened with the keyboard: its first entry
+                                // has the keys.
+                                let mut first =
+                                    ctx.data(|d| d.get_temp::<usize>(focus_first)) == Some(n);
+                                if first {
+                                    ctx.data_mut(|d| d.remove_temp::<usize>(focus_first));
+                                }
+                                self.menu_entries(ui, entries, &mut picked, &mut first);
                             });
+                            // While Alt is held, a line under the title's
+                            // first letter, as wide as the letter; the text
+                            // stays whole, so its spacing does not change.
+                            if alt {
+                                menu_letter_line(ui, &shown.response, title, &font);
+                            }
+                            let popup = egui::Popup::default_response_id(&shown.response);
+                            titles.push(popup);
+                            if by_key == Some(n) {
+                                egui::Popup::open_id(&ctx, popup);
+                                ctx.data_mut(|d| d.insert_temp(focus_first, n));
+                                ctx.request_repaint();
+                            }
                         }
                     });
             },
         );
         ui.spacing_mut().item_spacing.x = spacing;
+        // Left and Right go to the menu beside the open one.
+        let open = titles
+            .iter()
+            .position(|&id| egui::Popup::is_id_open(&ctx, id));
+        if let Some(open) = open {
+            let step = ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) {
+                    Some(1)
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
+                    Some(titles.len() - 1)
+                } else {
+                    None
+                }
+            });
+            if let Some(step) = step {
+                let next = (open + step) % titles.len();
+                egui::Popup::open_id(&ctx, titles[next]);
+                ctx.data_mut(|d| d.insert_temp(focus_first, next));
+                ctx.request_repaint();
+            }
+        }
         if let Some(id) = picked {
             self.menu_pick(&ui.ctx().clone(), id, actions);
         }
     }
 
+    /// A menu's entries; `focus_first` gives the keyboard to the first one
+    /// that can be used (a menu opened with Alt and its letter).
     fn menu_entries(
         &self,
         ui: &mut egui::Ui,
         entries: &'static [menubar::Entry],
         picked: &mut Option<&'static str>,
+        focus_first: &mut bool,
     ) {
         // A menu with ticks keeps their room on every entry, so the words
         // line up.
@@ -3924,7 +3989,7 @@ impl PrzmApp {
                     let ticked =
                         matches!(entry, menubar::Entry::Check(..)) && self.menu_checked(id);
                     let enabled = self.menu_enabled(id);
-                    let clicked = if ticks {
+                    let response = if ticks {
                         let mark = egui::IdSalt::new("menu-tick");
                         let shown = ui
                             .add_enabled_ui(enabled, |ui| {
@@ -3940,21 +4005,28 @@ impl PrzmApp {
                             let color = ui.style().interact(&shown.response).text_color();
                             icons::draw(ui.painter(), icons::Icon::Check, rect, color);
                         }
-                        shown.response.clicked()
+                        shown.response
                     } else {
                         let button = egui::Button::new(text).shortcut_text(keys);
-                        ui.add_enabled(enabled, button).clicked()
+                        ui.add_enabled(enabled, button)
                     };
+                    if enabled && std::mem::take(focus_first) {
+                        response.request_focus();
+                    }
+                    let clicked = response.clicked();
                     if clicked {
                         *picked = Some(id);
                         ui.close();
                     }
                 }
                 menubar::Entry::Sub(title, inner) => {
-                    crate::theme::menu_button(ui, *title, |ui| {
+                    let shown = crate::theme::menu_button(ui, *title, |ui| {
                         theme::compact_menu(ui);
-                        self.menu_entries(ui, inner, picked);
+                        self.menu_entries(ui, inner, picked, &mut false);
                     });
+                    if std::mem::take(focus_first) {
+                        shown.response.request_focus();
+                    }
                 }
             }
         }
@@ -10164,6 +10236,32 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
             }
         }
     }
+}
+
+/// Underlines the first letter of a menu bar title drawn in `response`:
+/// the access letter that opens it with Alt.
+fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font: &egui::FontId) {
+    let galley = ui.fonts_mut(|f| {
+        f.layout_no_wrap(title.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
+    });
+    let Some(row) = galley.rows.first() else {
+        return;
+    };
+    let Some(glyph) = row.row.glyphs.first() else {
+        return;
+    };
+    let text = egui::Align2::LEFT_CENTER.align_size_within_rect(
+        galley.size(),
+        response.rect.shrink2(ui.spacing().button_padding),
+    );
+    let left = text.left() + row.pos.x + glyph.pos.x + glyph.uv_rect.offset.x;
+    let y = (text.top() + row.pos.y + glyph.pos.y + 2.0).round() + 0.5;
+    let color = ui.style().interact(response).text_color();
+    ui.painter().hline(
+        left..=left + glyph.uv_rect.size.x,
+        y,
+        egui::Stroke::new(1.0, color),
+    );
 }
 
 #[cfg(test)]

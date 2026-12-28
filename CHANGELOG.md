@@ -9,6 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- On Windows and Linux, Alt and a menu's first letter opens it (Alt+F
+  *File*, Alt+E *Edit* and so on, underlined while Alt is held); Up, Down
+  and Enter go through it, Left and Right to the next menu.
 - PrzmTerm can be installed with Homebrew on macOS
   (`brew install --cask rodrigoprazim/przmterm/przmterm`) and, from 1.0.0,
   with winget on Windows (`winget install RodrigoPrazim.PrzmTerm`). The
