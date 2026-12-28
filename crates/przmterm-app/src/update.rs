@@ -182,6 +182,18 @@ struct Release {
     assets: Vec<Asset>,
 }
 
+/// Whether `version` was skipped: it is the release chosen with *Skip This
+/// Version*, or not newer than it. A newer release is announced again.
+pub fn skipped(version: &str, skipped: Option<&str>) -> bool {
+    let Some(skipped) = skipped else {
+        return false;
+    };
+    match (Version::parse(version), Version::parse(skipped)) {
+        (Ok(version), Ok(skipped)) => !version.cmp_precedence(&skipped).is_gt(),
+        _ => version == skipped,
+    }
+}
+
 /// The newest of `releases` above `current`. Pre-releases count while this
 /// build is one (any 0.x, -dev or -rc): someone on 0.9 hears of 1.0.0-rc.1,
 /// someone on 1.0.0 does not.
@@ -1222,6 +1234,21 @@ pub fn finish_update(args: impl Iterator<Item = std::ffi::OsString>) -> Option<i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A skipped release stays quiet, and so does an older one; a newer
+    /// one is announced.
+    #[test]
+    fn a_newer_release_than_the_skipped_one_is_announced() {
+        assert!(!skipped("1.0.1", None));
+        assert!(skipped("1.0.1", Some("1.0.1")));
+        assert!(skipped("1.0.0", Some("1.0.1")));
+        assert!(!skipped("1.0.2", Some("1.0.1")));
+        assert!(!skipped("1.1.0", Some("1.1.0-rc.3")));
+        assert!(skipped("1.1.0-rc.2", Some("1.1.0-rc.3")));
+        // Something that is not a version is skipped only by name.
+        assert!(skipped("next", Some("next")));
+        assert!(!skipped("1.0.1", Some("next")));
+    }
 
     fn release(tag: &str, prerelease: bool) -> Release {
         Release {

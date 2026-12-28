@@ -9,6 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- On Windows and Linux, Alt and a menu's first letter opens it (Alt+F
+  *File*, Alt+E *Edit* and so on, underlined while Alt is held); Up, Down
+  and Enter go through it, Left and Right to the next menu.
 - PrzmTerm can be installed with Homebrew on macOS
   (`brew install --cask rodrigoprazim/przmterm/przmterm`) and, from 1.0.0,
   with winget on Windows (`winget install RodrigoPrazim.PrzmTerm`). The
@@ -20,6 +23,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- When PrzmTerm starts and finds a newer release, the *Software Update*
+  window opens (once) instead of only a link in the status bar. *Skip This
+  Version* keeps it closed for that release and older ones, until a newer
+  one comes out.
 - The site and the README name every program sessions are imported from,
   not SecureCRT alone, and the site's guide link goes to *Moving from
   another terminal*.

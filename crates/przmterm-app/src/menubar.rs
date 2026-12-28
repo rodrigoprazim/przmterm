@@ -130,6 +130,13 @@ pub const MENUS: &[(&str, &[Entry])] = &[
     ),
 ];
 
+/// The letter that opens a menu with Alt (Windows and Linux): its
+/// title's first, underlined while Alt is held.
+pub fn mnemonic(title: &str) -> Option<eframe::egui::Key> {
+    let letter = title.chars().next()?.to_ascii_uppercase();
+    eframe::egui::Key::from_name(&letter.to_string())
+}
+
 /// Every id in the menus, submenus included.
 #[cfg(test)]
 pub fn ids() -> Vec<&'static str> {
@@ -151,6 +158,20 @@ pub fn ids() -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Each menu opens with Alt and a letter of its own.
+    #[test]
+    fn every_menu_has_a_letter_of_its_own() {
+        let keys: Vec<_> = MENUS
+            .iter()
+            .map(|(title, _)| mnemonic(title).unwrap_or_else(|| panic!("{title}")))
+            .collect();
+        for (i, key) in keys.iter().enumerate() {
+            assert!(!keys[..i].contains(key), "{key:?} opens two menus");
+        }
+    }
+
     #[test]
     fn every_entry_is_something_the_app_does() {
         let ids = super::ids();
