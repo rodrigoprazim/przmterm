@@ -240,6 +240,12 @@ pub fn mode_text(mode: u32, is_dir: bool) -> String {
 }
 
 impl SftpBrowser {
+    /// A question is open: a password, a new folder's or a new name, or
+    /// a deletion to confirm.
+    pub fn asking(&self) -> bool {
+        self.ask.is_some()
+    }
+
     pub fn new(name: String, id: u64, client: SftpClient, protocol: &'static str) -> Self {
         Self {
             name,

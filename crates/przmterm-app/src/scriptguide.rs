@@ -214,7 +214,7 @@ impl ScriptGuide {
 
     /// Draws the window.
     pub fn show(&mut self, ctx: &egui::Context) -> GuideAnswer {
-        let mut open = true;
+        let mut open = !crate::theme::escape_closes(ctx);
         let mut edit = None;
         // A fixed size, within PrzmTerm's window.
         let (_, max) = crate::shell::fitting(ctx, vec2(520.0, 320.0), vec2(16.0, 16.0));

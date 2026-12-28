@@ -223,7 +223,7 @@ impl SetupWizard {
 
     pub fn show(&mut self, ctx: &egui::Context, app: Context) -> SetupResult {
         let mut result = SetupResult::Open;
-        let mut open = true;
+        let mut open = !crate::theme::escape_closes(ctx);
         let step = self.current();
         let last = self.step + 1 == Step::ALL.len();
         let mut app = app;

@@ -31,7 +31,7 @@ pub fn focus_ring(ui: &egui::Ui, response: &egui::Response) {
 /// [`focus_ring`] for a widget with corners of `radius`.
 pub fn focus_ring_with(ui: &egui::Ui, response: &egui::Response, radius: u8) {
     if response.has_focus() {
-        ui.painter().rect_stroke(
+        ring_painter(ui).rect_stroke(
             response.rect.expand(FOCUS_GAP),
             radius.saturating_add(FOCUS_GAP as u8),
             egui::Stroke::new(FOCUS_WIDTH, p().primary_text),
@@ -52,6 +52,17 @@ pub fn keep_focus_in<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<
 /// How far the focus ring stands off its widget, and how thick it is.
 const FOCUS_GAP: f32 = 2.0;
 const FOCUS_WIDTH: f32 = 1.5;
+
+/// A painter for a focus ring: it may reach past the edge of what it is
+/// drawn in (a window's content, a list) by the ring's own width, so a
+/// control at that edge keeps its whole ring. Windows clip their content
+/// at its edge, inside their margin.
+pub fn ring_painter(ui: &egui::Ui) -> egui::Painter {
+    // `with_clip_rect` would only narrow the clip: set it outright.
+    let mut painter = ui.painter().clone();
+    painter.set_clip_rect(ui.clip_rect().expand(FOCUS_GAP + FOCUS_WIDTH + 0.5));
+    painter
+}
 
 #[cfg(test)]
 mod tests {

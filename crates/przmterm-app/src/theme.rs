@@ -638,7 +638,7 @@ fn mark_and_text(
         );
         paint(ui.painter(), mark_rect, on, response.hovered());
         if response.has_focus() {
-            ui.painter().rect_stroke(
+            crate::widgets::ring_painter(ui).rect_stroke(
                 mark_rect.expand(2.0),
                 RADIUS_MARK + 2,
                 Stroke::new(1.5, p().primary_text),
@@ -1137,6 +1137,12 @@ pub fn hand_resize<R>(
         }
         ctx.request_repaint();
     }
+}
+
+/// Escape was pressed to close a window: not to close a list or menu open
+/// in it, which Escape closes first. Ask before the window is drawn.
+pub fn escape_closes(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ctx)
 }
 
 /// Keeps a window where it starts (in the middle): when it reopens after
