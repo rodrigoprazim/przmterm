@@ -396,26 +396,34 @@ impl ImportWizard {
         let pal = crate::theme::p();
         crate::importui::list_heading(ui, "Other", "", &[]);
         if hosts > 0 {
-            crate::importui::row(ui, |ui| {
-                ui.add_space(6.0);
-                crate::theme::checkbox(ui, &mut self.known_hosts, "").on_hover_text(
-                    "The keys of the servers already trusted: connecting to them \
+            let ((), clicked) =
+                crate::importui::box_row(ui, ui.scope_id().with("import-hosts"), |ui| {
+                    ui.add_space(6.0);
+                    crate::theme::checkbox(ui, &mut self.known_hosts, "").on_hover_text(
+                        "The keys of the servers already trusted: connecting to them \
                          asks nothing",
-                );
-                crate::icons::label(ui, crate::icons::Icon::Key, pal.text_secondary);
-                ui.label("Host keys");
-                crate::importui::pill(ui, &hosts.to_string(), pal.text_secondary);
-            });
+                    );
+                    crate::icons::label(ui, crate::icons::Icon::Key, pal.text_secondary);
+                    ui.label("Host keys");
+                    crate::importui::pill(ui, &hosts.to_string(), pal.text_secondary);
+                });
+            if clicked {
+                self.known_hosts = !self.known_hosts;
+            }
         }
         if !options.is_empty() {
-            crate::importui::row(ui, |ui| {
-                ui.add_space(6.0);
-                crate::theme::checkbox(ui, &mut self.preferences, "")
-                    .on_hover_text("These replace the same options in Settings");
-                crate::icons::label(ui, crate::icons::Icon::Gear, pal.text_secondary);
-                ui.label("Options");
-                crate::importui::pill(ui, &options.len().to_string(), pal.text_secondary);
-            });
+            let ((), clicked) =
+                crate::importui::box_row(ui, ui.scope_id().with("import-options-row"), |ui| {
+                    ui.add_space(6.0);
+                    crate::theme::checkbox(ui, &mut self.preferences, "")
+                        .on_hover_text("These replace the same options in Settings");
+                    crate::icons::label(ui, crate::icons::Icon::Gear, pal.text_secondary);
+                    ui.label("Options");
+                    crate::importui::pill(ui, &options.len().to_string(), pal.text_secondary);
+                });
+            if clicked {
+                self.preferences = !self.preferences;
+            }
             let shown = egui::CollapsingHeader::new(
                 egui::RichText::new("What the options set").color(pal.text_secondary),
             )
@@ -469,29 +477,35 @@ impl ImportWizard {
         for (folder, items) in folders {
             let key = folder.join("/");
             let open = *self.open_folders.entry(key.clone()).or_insert(start_open);
-            let mut all = items.iter().all(|&i| self.sessions[i]);
+            let all = items.iter().all(|&i| self.sessions[i]);
+            let some = items.iter().any(|&i| self.sessions[i]);
             let name = if folder.is_empty() {
                 "Top level".to_string()
             } else {
                 folder.join("  ›  ")
             };
-            let toggled = crate::importui::row(ui, |ui| {
-                let arrow = if open {
-                    crate::icons::Icon::ChevronDown
-                } else {
-                    crate::icons::Icon::ChevronRight
-                };
-                let toggle = crate::icons::button(ui, arrow, false);
-                if crate::theme::checkbox(ui, &mut all, "").changed() {
-                    for &i in &items {
-                        self.sessions[i] = all;
-                    }
+            // The row (or its box) ticks all its sessions, or none when all
+            // are; its arrow alone opens it.
+            let ((toggled, boxed), clicked) =
+                crate::importui::box_row(ui, ui.scope_id().with(("import-folder", &key)), |ui| {
+                    let arrow = if open {
+                        crate::icons::Icon::ChevronDown
+                    } else {
+                        crate::icons::Icon::ChevronRight
+                    };
+                    let toggle = crate::icons::button(ui, arrow, false);
+                    let mut ticked = all;
+                    let boxed = crate::theme::checkbox_some(ui, &mut ticked, some, "").changed();
+                    crate::icons::label(ui, crate::icons::Icon::Folder, pal.folder);
+                    named_label(ui, &name);
+                    crate::importui::pill(ui, &items.len().to_string(), pal.text_secondary);
+                    (toggle.clicked(), boxed)
+                });
+            if boxed || clicked {
+                for &i in &items {
+                    self.sessions[i] = !all;
                 }
-                crate::icons::label(ui, crate::icons::Icon::Folder, pal.folder);
-                named_label(ui, &name);
-                crate::importui::pill(ui, &items.len().to_string(), pal.text_secondary);
-                toggle.clicked()
-            });
+            }
             if toggled {
                 self.open_folders.insert(key, !open);
             }
@@ -514,28 +528,32 @@ impl ImportWizard {
                         }
                     });
                 let exists = self.exists[i];
-                crate::importui::row(ui, |ui| {
-                    // Under the folder's own box.
-                    ui.add_space(54.0);
-                    crate::theme::checkbox(ui, &mut self.sessions[i], "");
-                    crate::icons::label(
-                        ui,
-                        crate::icons::Icon::of_protocol(protocol),
-                        pal.text_secondary,
-                    );
-                    named_label(ui, &s.name);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(6.0);
-                        ui.label(
-                            egui::RichText::new(&target)
-                                .font(egui::FontId::monospace(crate::theme::TEXT_SMALL))
-                                .color(pal.text_disabled),
+                let ((), clicked) =
+                    crate::importui::box_row(ui, ui.scope_id().with(("import-session", i)), |ui| {
+                        // Under the folder's own box.
+                        ui.add_space(54.0);
+                        crate::theme::checkbox(ui, &mut self.sessions[i], "");
+                        crate::icons::label(
+                            ui,
+                            crate::icons::Icon::of_protocol(protocol),
+                            pal.text_secondary,
                         );
-                        if exists {
-                            crate::importui::pill(ui, "already here", pal.warning);
-                        }
+                        named_label(ui, &s.name);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(&target)
+                                    .font(egui::FontId::monospace(crate::theme::TEXT_SMALL))
+                                    .color(pal.text_disabled),
+                            );
+                            if exists {
+                                crate::importui::pill(ui, "already here", pal.warning);
+                            }
+                        });
                     });
-                });
+                if clicked {
+                    self.sessions[i] = !self.sessions[i];
+                }
             }
         }
     }
@@ -558,26 +576,30 @@ impl ImportWizard {
         }
         for (i, (name, set)) in self.report.keyword_sets.iter().enumerate() {
             let exists = self.keyword_exists[i];
-            crate::importui::row(ui, |ui| {
-                ui.add_space(6.0);
-                crate::theme::checkbox(ui, &mut self.keyword_sets[i], "");
-                crate::icons::label(ui, crate::icons::Icon::Highlight, pal.text_secondary);
-                named_label(ui, name);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let ((), clicked) =
+                crate::importui::box_row(ui, ui.scope_id().with(("import-keywords", i)), |ui| {
                     ui.add_space(6.0);
-                    crate::importui::pill(
-                        ui,
-                        &match set.rules.len() {
-                            1 => "1 rule".to_string(),
-                            n => format!("{n} rules"),
-                        },
-                        pal.text_secondary,
-                    );
-                    if exists {
-                        crate::importui::pill(ui, "already here", pal.warning);
-                    }
+                    crate::theme::checkbox(ui, &mut self.keyword_sets[i], "");
+                    crate::icons::label(ui, crate::icons::Icon::Highlight, pal.text_secondary);
+                    named_label(ui, name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(6.0);
+                        crate::importui::pill(
+                            ui,
+                            &match set.rules.len() {
+                                1 => "1 rule".to_string(),
+                                n => format!("{n} rules"),
+                            },
+                            pal.text_secondary,
+                        );
+                        if exists {
+                            crate::importui::pill(ui, "already here", pal.warning);
+                        }
+                    });
                 });
-            });
+            if clicked {
+                self.keyword_sets[i] = !self.keyword_sets[i];
+            }
         }
     }
 
@@ -600,28 +622,32 @@ impl ImportWizard {
         for (i, group) in self.report.button_groups.iter().enumerate() {
             let new = self.new_buttons[i];
             let total = group.buttons.len();
-            crate::importui::row(ui, |ui| {
-                ui.add_space(6.0);
-                crate::theme::checkbox(ui, &mut self.groups[i], "");
-                crate::icons::label(ui, crate::icons::Icon::ButtonBar, pal.text_secondary);
-                named_label(ui, &group.name);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let ((), clicked) =
+                crate::importui::box_row(ui, ui.scope_id().with(("import-buttons", i)), |ui| {
                     ui.add_space(6.0);
-                    let text = if new == total {
-                        format!("{total} button{}", if total == 1 { "" } else { "s" })
-                    } else if new == 0 {
-                        "all already here".to_string()
-                    } else {
-                        format!("{new} of {total} new")
-                    };
-                    let color = if new == 0 {
-                        pal.warning
-                    } else {
-                        pal.text_secondary
-                    };
-                    crate::importui::pill(ui, &text, color);
+                    crate::theme::checkbox(ui, &mut self.groups[i], "");
+                    crate::icons::label(ui, crate::icons::Icon::ButtonBar, pal.text_secondary);
+                    named_label(ui, &group.name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(6.0);
+                        let text = if new == total {
+                            format!("{total} button{}", if total == 1 { "" } else { "s" })
+                        } else if new == 0 {
+                            "all already here".to_string()
+                        } else {
+                            format!("{new} of {total} new")
+                        };
+                        let color = if new == 0 {
+                            pal.warning
+                        } else {
+                            pal.text_secondary
+                        };
+                        crate::importui::pill(ui, &text, color);
+                    });
                 });
-            });
+            if clicked {
+                self.groups[i] = !self.groups[i];
+            }
         }
     }
 }

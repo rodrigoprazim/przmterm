@@ -29,6 +29,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- In the import wizard's list, a click anywhere on a row ticks or unticks
+  it (a folder's row: all its sessions; its arrow alone opens it), the
+  whole row lights under the pointer, its words are no longer selectable,
+  and a folder whose sessions are only partly ticked shows a dash.
 - The Delete folder window keeps its size: it asks only "Delete the folder
   “name”?" (how many sessions it holds is beside *Keep*), and what keeping
   them or not does is in the (?) beside *Keep*, as in the window that

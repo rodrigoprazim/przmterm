@@ -191,24 +191,43 @@ pub fn list_heading(ui: &mut egui::Ui, title: &str, count: &str, links: &[&str])
     clicked
 }
 
-/// A row of a list, lit under the pointer: `add` lays it out left to
-/// right.
-pub fn row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+/// The rows' height: a box, an icon button and a line of text fit in it.
+const ROW_HEIGHT: f32 = 26.0;
+
+/// A row of a list with a box, lit under the pointer across the whole
+/// list: `add` lays it out left to right. A click anywhere on it but on
+/// its own controls (the box, an arrow) answers too, as a click on the box
+/// would; its words cannot be selected. Returns what `add` returns, and
+/// whether the row was clicked.
+pub fn box_row<R>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, bool) {
     let background = ui.painter().add(egui::Shape::Noop);
-    let inner = ui.horizontal(|ui| {
-        ui.set_min_height(26.0);
-        add(ui)
-    });
-    let rect = inner.response.rect.expand2(egui::vec2(2.0, 1.0));
-    if ui.rect_contains_pointer(rect) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ROW_HEIGHT),
+        egui::Sense::hover(),
+    );
+    // Before what the row holds, so its own controls take their clicks.
+    let clicked = ui.interact(rect, id, egui::Sense::click()).clicked();
+    let inner = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.style_mut().interaction.selectable_labels = false;
+                add(ui)
+            },
+        )
+        .inner;
+    let lit = rect.expand2(egui::vec2(2.0, 1.0));
+    if ui.rect_contains_pointer(lit) {
         ui.painter().set(
             background,
-            egui::Shape::rect_filled(
-                rect,
-                CornerRadius::same(5),
-                p().bg_hover.gamma_multiply(0.7),
-            ),
+            egui::Shape::rect_filled(lit, CornerRadius::same(5), p().bg_hover.gamma_multiply(0.7)),
         );
     }
-    inner.inner
+    (inner, clicked)
 }

@@ -540,6 +540,18 @@ pub fn checkbox(
     checked: &mut bool,
     text: impl Into<egui::WidgetText>,
 ) -> egui::Response {
+    checkbox_some(ui, checked, false, text)
+}
+
+/// A box for several things at once (a folder's sessions): ticked when all
+/// are, a dash when only `some` are; a click on the dash ticks them all.
+pub fn checkbox_some(
+    ui: &mut egui::Ui,
+    checked: &mut bool,
+    some: bool,
+    text: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    let mixed = some && !*checked;
     let response = mark_and_text(
         ui,
         text,
@@ -553,6 +565,13 @@ pub fn checkbox(
                     square,
                     p().on_primary,
                     0.85,
+                );
+            } else if mixed {
+                painter.rect_filled(square, RADIUS_MARK, p().primary);
+                let c = square.center();
+                painter.line_segment(
+                    [c - egui::vec2(4.0, 0.0), c + egui::vec2(4.0, 0.0)],
+                    Stroke::new(2.0, p().on_primary),
                 );
             } else {
                 painter.rect_filled(square, RADIUS_MARK, p().bg_input);
