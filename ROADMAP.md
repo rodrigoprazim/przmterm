@@ -269,6 +269,34 @@ critical bugs.
 
 ## After 1.0
 
+### VNC
+
+A VNC session type: for installing servers, for the graphical consoles of
+server management controllers that offer standard VNC, and later for Macs.
+It connects directly or through SSH: a VNC session can name an SSH session
+(with its jump hosts) to tunnel through, and new VNC sessions tunnel by
+default, since VNC itself is not encrypted.
+
+1. **External viewer.** A VNC session opens the system's viewer (Screen
+   Sharing on macOS, a viewer chosen in the preferences elsewhere) on a
+   port that PrzmTerm listens on at 127.0.0.1 only, for that viewer alone,
+   and forwards over SSH or straight to the server. For a server that wraps
+   VNC in TLS, PrzmTerm speaks TLS itself, so any viewer works.
+2. **Built-in viewer.** VNC tabs beside terminal tabs (panes get a second
+   kind of content): VNC password or none, TLS-wrapped VNC with its
+   certificate trusted on first use (as SSH host keys are), the common
+   encodings (Raw, CopyRect, Hextile, ZRLE, Tight), scaling, full screen,
+   the clipboard, view only, and a menu for the keys a local keyboard
+   cannot send (Ctrl+Alt+Del, Ctrl+Alt+F1 to F12, function keys).
+   Scripts, logs and button bars stay with terminals.
+3. **Macs.** Screen Sharing's own login (Apple Remote Desktop
+   authentication) and VeNCrypt.
+
+Out of scope: graphical consoles that are not standard VNC (vendor
+consoles, and VNC variants with their own pixel formats).
+
+### More
+
 More button functions, as in SecureCRT's *Map Button*: send to the command
 window, credentials, menu and scroll bar functions, Telnet/SSH/VT/TN3270
 functions, switching button bars, launching an application,
