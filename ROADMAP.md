@@ -296,6 +296,15 @@ encrypted.
 Out of scope: graphical consoles that are not standard VNC (vendor
 consoles, and VNC variants with their own pixel formats).
 
+Also in 1.1.0, off the D-Bus library with RUSTSEC-2026-0724 (accepted in
+`deny.toml` until then, Linux only):
+
+- [ ] File dialogs on `rfd` 0.18, which no longer goes through zbus
+- [ ] Saved passwords on `keyring` 4, through the system's libdbus on Linux,
+  tested with passwords saved by 1.0 on macOS, Windows and Linux first
+- [ ] The exception kept for accessibility alone (`accesskit_unix`), until
+  it moves to zbus 6.9
+
 **Gate:** server installs and management-controller consoles used through
 the built-in viewer, directly and through SSH, on several controller
 versions and with TLS on and off.
