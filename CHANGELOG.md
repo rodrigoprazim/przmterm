@@ -23,6 +23,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- When PrzmTerm starts and finds a newer release, the *Software Update*
+  window opens (once) instead of only a link in the status bar. *Skip This
+  Version* keeps it closed for that release and older ones, until a newer
+  one comes out.
 - The site and the README name every program sessions are imported from,
   not SecureCRT alone, and the site's guide link goes to *Moving from
   another terminal*.

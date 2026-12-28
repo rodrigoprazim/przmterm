@@ -79,8 +79,10 @@ longer want your sessions (see
   `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
 
 *Help* › *Check for Updates*
-looks for a newer release on GitHub; PrzmTerm also looks when it starts and
-shows a newer version in the status bar. The window shows what is new.
+looks for a newer release on GitHub; PrzmTerm also looks when it starts,
+opens that window when it finds one and shows it in the status bar. The
+window shows what is new; *Skip This Version* keeps it from opening for that
+release, until a newer one comes out.
 *Install and Restart* downloads the release, checks it against the signed
 checksums below, and replaces this copy: PrzmTerm.app on macOS, the
 programs in their folder elsewhere; a copy installed with the Windows
