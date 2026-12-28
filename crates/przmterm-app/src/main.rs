@@ -3905,25 +3905,7 @@ impl PrzmApp {
                     .config(egui::containers::menu::MenuConfig::new().style(style))
                     .ui(ui, |ui| {
                         for (n, (title, entries)) in menubar::MENUS.iter().enumerate() {
-                            // The letter underlined while Alt is held.
-                            let mut job = egui::text::LayoutJob::default();
-                            let plain =
-                                egui::TextFormat::simple(font.clone(), egui::Color32::PLACEHOLDER);
-                            let first = title.chars().next().map_or(0, char::len_utf8);
-                            job.append(
-                                &title[..first],
-                                0.0,
-                                egui::TextFormat {
-                                    underline: if alt {
-                                        egui::Stroke::new(1.0, egui::Color32::PLACEHOLDER)
-                                    } else {
-                                        egui::Stroke::NONE
-                                    },
-                                    ..plain.clone()
-                                },
-                            );
-                            job.append(&title[first..], 0.0, plain);
-                            let shown = crate::theme::menu_button(ui, job, |ui| {
+                            let shown = crate::theme::menu_button(ui, *title, |ui| {
                                 theme::menu(ui);
                                 // Opened with the keyboard: its first entry
                                 // has the keys.
@@ -3934,6 +3916,12 @@ impl PrzmApp {
                                 }
                                 self.menu_entries(ui, entries, &mut picked, &mut first);
                             });
+                            // While Alt is held, a line under the title's
+                            // first letter, as wide as the letter; the text
+                            // stays whole, so its spacing does not change.
+                            if alt {
+                                menu_letter_line(ui, &shown.response, title, &font);
+                            }
                             let popup = egui::Popup::default_response_id(&shown.response);
                             titles.push(popup);
                             if by_key == Some(n) {
@@ -10529,4 +10517,30 @@ mod tests {
         assert_eq!(tabs[1].active, 2, "the last pane moved in is active");
         assert_eq!(tabs[0].active, 0, "the tab that lost a pane stays valid");
     }
+}
+
+/// Underlines the first letter of a menu bar title drawn in `response`:
+/// the access letter that opens it with Alt.
+fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font: &egui::FontId) {
+    let galley = ui.fonts_mut(|f| {
+        f.layout_no_wrap(title.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
+    });
+    let Some(row) = galley.rows.first() else {
+        return;
+    };
+    let Some(glyph) = row.row.glyphs.first() else {
+        return;
+    };
+    let text = egui::Align2::LEFT_CENTER.align_size_within_rect(
+        galley.size(),
+        response.rect.shrink2(ui.spacing().button_padding),
+    );
+    let left = text.left() + row.pos.x + glyph.pos.x + glyph.uv_rect.offset.x;
+    let y = (text.top() + row.pos.y + glyph.pos.y + 2.0).round() + 0.5;
+    let color = ui.style().interact(response).text_color();
+    ui.painter().hline(
+        left..=left + glyph.uv_rect.size.x,
+        y,
+        egui::Stroke::new(1.0, color),
+    );
 }
