@@ -8202,23 +8202,10 @@ impl PrzmApp {
             let mut keep_open = true;
             let (title, question) = match &deletion {
                 Deletion::Session(s) => ("Delete session", format!("Delete “{}”?", s.name)),
-                Deletion::Folder {
-                    name,
-                    sessions,
-                    keep,
-                    ..
-                } => (
-                    "Delete folder",
-                    match (sessions, keep) {
-                        (0, _) | (_, true) => format!("Delete the folder “{name}”?"),
-                        (1, false) => {
-                            format!("Delete the folder “{name}” and the session in it?")
-                        }
-                        (n, false) => {
-                            format!("Delete the folder “{name}” and the {n} sessions in it?")
-                        }
-                    },
-                ),
+                // How many sessions go with it is beside its Keep box.
+                Deletion::Folder { name, .. } => {
+                    ("Delete folder", format!("Delete the folder “{name}”?"))
+                }
                 Deletion::Many {
                     sessions, folders, ..
                 } => {
@@ -8264,6 +8251,16 @@ impl PrzmApp {
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
+                    // With a Keep box, a set width: what it does is in the
+                    // (?) beside it, so the window keeps its size either way.
+                    let choice = match &deletion {
+                        Deletion::Folder { sessions, .. } => *sessions > 0,
+                        Deletion::Many { folders, .. } => folders.iter().any(|f| f.2 > 0),
+                        Deletion::Session(_) => false,
+                    };
+                    if choice {
+                        ui.set_width(theme::dialog_width(ui, 420.0));
+                    }
                     ui.label(question);
                     if let Some(Deletion::Folder { sessions, keep, .. }) = &mut self.confirm_delete
                         && *sessions > 0
@@ -8274,16 +8271,21 @@ impl PrzmApp {
                         } else {
                             format!("Keep the {sessions} sessions in it")
                         };
-                        theme::checkbox(ui, keep, what);
-                        ui.weak(if *keep {
-                            format!(
-                                "They move up to {above}, with the folder's settings, \
-                                 and its subfolders with them."
-                            )
-                        } else {
-                            "They are deleted with the folder.".to_string()
+                        ui.horizontal(|ui| {
+                            theme::checkbox(ui, keep, what);
+                            crate::widgets::help_icon(
+                                ui,
+                                &if *keep {
+                                    format!(
+                                        "They move up to {above}, with the folder's settings, \
+                                         and its subfolders with them."
+                                    )
+                                } else {
+                                    "They are deleted with the folder.".to_string()
+                                },
+                            );
                         });
-                        ui.add_space(4.0);
+                        ui.add_space(8.0);
                     }
                     if let Some(Deletion::Many { folders, keep, .. }) = &mut self.confirm_delete {
                         let inside: usize = folders.iter().map(|(_, _, n)| n).sum();
@@ -8294,14 +8296,19 @@ impl PrzmApp {
                             } else {
                                 format!("Keep the {inside} sessions in the folders")
                             };
-                            theme::checkbox(ui, keep, what);
-                            ui.weak(if *keep {
-                                "They move up a level, with their folder's settings, \
-                                 and its subfolders with them."
-                            } else {
-                                "They are deleted with the folders."
+                            ui.horizontal(|ui| {
+                                theme::checkbox(ui, keep, what);
+                                crate::widgets::help_icon(
+                                    ui,
+                                    if *keep {
+                                        "They move up a level, with their folder's settings, \
+                                         and its subfolders with them."
+                                    } else {
+                                        "They are deleted with the folders."
+                                    },
+                                );
                             });
-                            ui.add_space(4.0);
+                            ui.add_space(8.0);
                         }
                     }
                     ui.horizontal(|ui| {

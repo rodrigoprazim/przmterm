@@ -23,6 +23,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The Delete folder window keeps its size: it asks only "Delete the folder
+  “name”?" (how many sessions it holds is beside *Keep*), and what keeping
+  them or not does is in the (?) beside *Keep*, as in the window that
+  deletes several items.
 - When PrzmTerm starts and finds a newer release, the *Software Update*
   window opens (once) instead of only a link in the status bar. *Skip This
   Version* keeps it closed for that release and older ones, until a newer
