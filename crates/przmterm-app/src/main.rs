@@ -1558,6 +1558,9 @@ struct PrzmApp {
     /// A newer release being downloaded and installed.
     download: Option<update::Download>,
     update_window: bool,
+    /// The newer release found when PrzmTerm started was shown (or did not
+    /// need to be): its window opens once.
+    update_announced: bool,
     /// The Appearance window is open.
     /// The Settings window: PrzmTerm's preferences and the session defaults.
     settings_window: Option<settings::SettingsWindow>,
@@ -1851,6 +1854,7 @@ impl PrzmApp {
             update: None,
             download: None,
             update_window: false,
+            update_announced: false,
             settings_window: None,
             diagnostics_window: false,
             logged_ppp: 0.0,
@@ -5368,6 +5372,7 @@ impl PrzmApp {
             AppCommand::CheckUpdates => {
                 self.update = Some(update::Check::start(ctx));
                 self.update_window = true;
+                self.update_announced = true;
             }
             AppCommand::Appearance => self.open_settings(false),
             AppCommand::Diagnostics => {
@@ -5595,10 +5600,24 @@ impl PrzmApp {
 
     /// The "Check for Updates" window.
     fn update_ui(&mut self, ctx: &egui::Context) {
+        let outcome = self.update.as_ref().and_then(update::Check::outcome);
+        // A newer release found when PrzmTerm started opens this window,
+        // once, unless it was skipped; not over the setup assistant or the
+        // other first-start windows, which come first.
+        if !self.update_announced
+            && self.setup.is_none()
+            && self.others.is_none()
+            && self.folder_dialog.is_none()
+            && let Some(update::Outcome::Newer(found)) = &outcome
+        {
+            self.update_announced = true;
+            if !update::skipped(&found.version, self.prefs.skipped_version.as_deref()) {
+                self.update_window = true;
+            }
+        }
         if !self.update_window {
             return;
         }
-        let outcome = self.update.as_ref().and_then(update::Check::outcome);
         // The download of the release shown, if one runs.
         let stage = self
             .download
@@ -5652,7 +5671,7 @@ impl PrzmApp {
                                 .family(theme::semibold()),
                         );
                         let mut you = format!("You have {}.", przmterm_core::VERSION);
-                        if self.prefs.skipped_version.as_deref() == Some(&found.version) {
+                        if update::skipped(&found.version, self.prefs.skipped_version.as_deref()) {
                             you.push_str(" You chose to skip this version.");
                         }
                         ui.weak(you);
@@ -5787,8 +5806,8 @@ impl PrzmApp {
                                     if ui
                                         .button("Skip This Version")
                                         .on_hover_text(
-                                            "Not announced again when PrzmTerm starts; \
-                                             a newer one will be",
+                                            "This window no longer opens for it when \
+                                             PrzmTerm starts; it opens again for a newer one",
                                         )
                                         .clicked()
                                     {
@@ -9712,7 +9731,7 @@ impl eframe::App for PrzmApp {
         // A newer release found at startup: a link in the status bar.
         let newer = match self.update.as_ref().and_then(update::Check::outcome) {
             Some(update::Outcome::Newer(found))
-                if self.prefs.skipped_version.as_deref() != Some(&found.version) =>
+                if !update::skipped(&found.version, self.prefs.skipped_version.as_deref()) =>
             {
                 Some(found.version)
             }
