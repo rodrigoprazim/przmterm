@@ -101,6 +101,13 @@ macOS) hold every command, with its keyboard shortcut beside it:
 | Tools | Settings, password vault, keyboard shortcuts; the script manager, a new script, run and stop a script; the settings folder |
 | Help | Script guide, diagnostics, updates, the project's page, About |
 
+On Windows and Linux, Alt and a menu's first letter opens it (Alt+F
+*File*, Alt+E *Edit*, Alt+V *View*, Alt+S *Session*, Alt+T *Tools*, Alt+H
+*Help*; the letters are underlined while Alt is held). Up and Down go
+through its entries, Enter picks one, Left and Right go to the next menu
+and Escape closes it. A keyboard shortcut of yours on the same keys comes
+first, and the keys open no menu while a dialog is open.
+
 The **+** above the session list makes a session or a folder, or imports.
 
 ## Sessions and folders
