@@ -13,6 +13,14 @@ ignore = [
     # the SFTP Modified column), and russh-sftp depends on it as well. Move
     # to jiff once russh-sftp has moved off chrono.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained only; leave with russh-sftp, for jiff" },
+    # zbus before 6.9 stops reading its D-Bus connection at a message with
+    # a header field it does not know (a denial of service). On Linux only,
+    # PrzmTerm is a D-Bus client through zbus 4 (keyring's Secret Service,
+    # where saved passwords live) and zbus 5 (eframe's accessibility and the
+    # file dialogs' portal), all on the user's own session bus: a process of
+    # the same user could make those calls fail, nothing more. No zbus 4 or
+    # 5 release has the fix; it goes with keyring 4+ and the next eframe.
+    { id = "RUSTSEC-2026-0724", reason = "D-Bus client on the session bus; fixed only in zbus 6.9, with the next keyring and eframe" },
 ]
 # A version withdrawn from crates.io fails the check: `cargo update` it.
 yanked = "deny"

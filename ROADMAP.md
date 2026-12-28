@@ -302,6 +302,10 @@ versions and with TLS on and off.
 
 ## After 1.1
 
+zbus 6.9 or newer on Linux (RUSTSEC-2026-0724, accepted in `deny.toml`
+until then): through keyring 4 or newer, and the eframe release whose
+accessibility and file dialogs move to it.
+
 More button functions, as in SecureCRT's *Map Button*: send to the command
 window, credentials, menu and scroll bar functions, Telnet/SSH/VT/TN3270
 functions, switching button bars, launching an application,
