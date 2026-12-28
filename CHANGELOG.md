@@ -52,6 +52,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- Icons are centred in their buttons: each was off to the left by the
+  room its drawing leaves at its side (most by under a point, `×` and `#`
+  by nearly two).
 - Typing in *Find in the session*, or output coming in while it is open,
   no longer freezes the window with a long history: the search no longer
   goes through the whole history again at each key and every 300 ms of
@@ -59,8 +62,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   searched again, and a new search goes through the older history a few
   milliseconds a frame, newest first (the count shows `12+` meanwhile, and
   *Searching* until a match turns up). The newest 19,999 matches are kept,
-  as an editor does: past that the count reads `19999+`. The scroll bar's
-  marks for a session's highlights are worked out the same way.
+  as an editor does: past that the count reads `19999+`, and the `#`
+  button beside the arrows counts them all, on a line under the bar
+  (*Counting*, then the total). The scroll bar's marks for a session's
+  highlights are worked out the same way.
 - The keyboard stays with the window in front in the Setup Assistant,
   Software Update, About, Settings problems and the questions of SFTP and
   SCP windows: Tab and the letters no longer go to the session behind.

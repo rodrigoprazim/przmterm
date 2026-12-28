@@ -30,6 +30,8 @@ pub struct FindBar {
     focus: bool,
     /// The pane holding the match looked at.
     current_pane: Option<usize>,
+    /// The line under the bar with the count of every match is open.
+    count_open: bool,
 }
 
 /// What the bar asks of the app.
@@ -77,6 +79,8 @@ impl FindBar {
             }
             self.made_from = Some(key);
             self.jump = true;
+            // A count is of one search.
+            self.count_open = false;
             self.current_pane = None;
         }
         let n = panes.len();
@@ -178,6 +182,25 @@ impl FindBar {
             .enumerate()
             .filter(searched)
             .any(|(_, p)| !p.view.marks.found.complete());
+        // Past the most kept, a line below offers to count them all, and
+        // then shows the count.
+        let left_out = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .any(|(_, p)| p.view.marks.found.left_out());
+        let counts: Vec<Option<Option<usize>>> = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .map(|(_, p)| p.view.marks.found.counted())
+            .collect();
+        // `None` while counting.
+        let count = counts
+            .iter()
+            .map(|c| c.unwrap_or(None))
+            .sum::<Option<usize>>();
+        let mut count_toggled = false;
         let mut action = BarAction::None;
         let mut step = None;
         let pos = egui::pos2(area.right() - 18.0, area.top() + top + 6.0);
@@ -301,7 +324,8 @@ impl FindBar {
                                 (shown, ui.visuals().weak_text_color(), None)
                             }
                         };
-                        let width = if n > 1 { 130.0 } else { 90.0 };
+                        // Room for the longest, "19999 of 19999+".
+                        let width = if n > 1 { 170.0 } else { 124.0 };
                         let (slot, slot_response) =
                             ui.allocate_exact_size(egui::vec2(width, 20.0), egui::Sense::hover());
                         ui.painter().text(
@@ -332,6 +356,22 @@ impl FindBar {
                         {
                             step = Some(false);
                         }
+                        // Past the most kept: count them all, on a line below.
+                        let can_count = left_out || self.count_open;
+                        if ui
+                            .add_enabled_ui(can_count, |ui| {
+                                icons::button(ui, Icon::Count, self.count_open)
+                            })
+                            .inner
+                            .on_hover_text(format!(
+                                "Count every match: past {}, only the newest are marked \
+                                 and stepped through",
+                                crate::marks::MOST_FOUND
+                            ))
+                            .clicked()
+                        {
+                            count_toggled = true;
+                        }
                         let can_mark = self.pattern.is_some();
                         if ui
                             .add_enabled_ui(can_mark, |ui| {
@@ -353,8 +393,35 @@ impl FindBar {
                             action = BarAction::Closed;
                         }
                     });
+                    if self.count_open {
+                        ui.horizontal(|ui| {
+                            // Under the text field.
+                            ui.add_space(22.0 + ui.spacing().item_spacing.x);
+                            let weak = ui.visuals().weak_text_color();
+                            match count {
+                                None => ui.colored_label(weak, "Counting"),
+                                Some(total) => {
+                                    let s = if total == 1 { "" } else { "es" };
+                                    ui.colored_label(weak, format!("{total} match{s}"))
+                                }
+                            };
+                        });
+                    }
                 });
             });
+        if count_toggled {
+            self.count_open = !self.count_open;
+            let open = self.count_open;
+            for (i, pane) in panes.iter_mut().enumerate() {
+                if self.searches(i, n, active) {
+                    if open {
+                        pane.view.marks.found.count_all();
+                    } else {
+                        pane.view.marks.found.stop_count();
+                    }
+                }
+            }
+        }
         if let Some(older) = step {
             self.step(panes, active, older);
         }

@@ -64,6 +64,23 @@ impl AtRow for Hit {
     }
 }
 
+/// How many matches a row holds, for a count of them all.
+#[derive(Debug, Clone, Copy)]
+struct RowCount {
+    row: usize,
+    n: usize,
+}
+
+impl AtRow for RowCount {
+    fn row(&self) -> usize {
+        self.row
+    }
+
+    fn up(&mut self, by: usize) {
+        self.row -= by;
+    }
+}
+
 /// A highlight on the scroll bar: its row and colour.
 #[derive(Debug, Clone, Copy)]
 struct Tick {
@@ -103,9 +120,11 @@ struct Scan<T> {
     /// The contents the screen part was found in, and when.
     generation: u64,
     at: Option<Instant>,
-    /// Older matches were left out (past [`MOST_FOUND`]): rows below this
-    /// held some.
+    /// Older matches were left out (past `most`): rows below this held
+    /// some.
     left_out_to: usize,
+    /// The most kept: [`MOST_FOUND`], or no limit for a count.
+    most: usize,
 }
 
 impl<T> Default for Scan<T> {
@@ -121,6 +140,7 @@ impl<T> Default for Scan<T> {
             generation: 0,
             at: None,
             left_out_to: 0,
+            most: MOST_FOUND,
         }
     }
 }
@@ -136,9 +156,9 @@ impl<T: AtRow> Scan<T> {
         self.left_out_to > 0
     }
 
-    /// Leaves out the oldest kept beyond [`MOST_FOUND`].
+    /// Leaves out the oldest kept beyond the most.
     fn keep_newest(&mut self) {
-        while self.len() > MOST_FOUND {
+        while self.len() > self.most {
             let Some(t) = self.history.pop_front() else {
                 break;
             };
@@ -182,6 +202,7 @@ impl<T: AtRow> Scan<T> {
                 rewrites: screen.rewrites(),
                 low: top,
                 high: top,
+                most: self.most,
                 ..Self::default()
             };
         }
@@ -224,7 +245,7 @@ impl<T: AtRow> Scan<T> {
         while self.low > 0 && Instant::now() < until {
             let from = search::line_start(screen, self.low.saturating_sub(CHUNK));
             for t in find(screen, from..self.low).into_iter().rev() {
-                if self.len() < MOST_FOUND {
+                if self.len() < self.most {
                     self.history.push_front(t);
                 } else {
                     // Full: what is older is left out, and not looked for.
@@ -410,6 +431,8 @@ pub type Frame = (usize, (usize, usize));
 pub struct Found {
     pattern: Option<Rc<Pattern>>,
     hits: Scan<Hit>,
+    /// All the matches counted, when asked for: past the most kept.
+    count: Option<Scan<RowCount>>,
     /// The match looked at: its line (with the history base) and column.
     current: Option<(u64, usize)>,
 }
@@ -429,8 +452,32 @@ impl Found {
         if !same {
             self.pattern = pattern;
             self.hits = Scan::default();
+            self.count = None;
             self.current = None;
         }
+    }
+
+    /// Counts every match in the history, past the most kept; it keeps
+    /// count as output comes in, until the search changes.
+    pub fn count_all(&mut self) {
+        if self.pattern.is_some() && self.count.is_none() {
+            self.count = Some(Scan {
+                most: usize::MAX,
+                ..Scan::default()
+            });
+        }
+    }
+
+    /// Stops counting.
+    pub fn stop_count(&mut self) {
+        self.count = None;
+    }
+
+    /// The count of every match: `None` if not asked for, `Some(None)`
+    /// while counting.
+    pub fn counted(&self) -> Option<Option<usize>> {
+        let count = self.count.as_ref()?;
+        Some(count.complete().then(|| count.iter().map(|c| c.n).sum()))
     }
 
     /// Brings the matches up to date (see [`Scan`]).
@@ -441,6 +488,21 @@ impl Found {
         self.hits.refresh(term, ctx, |screen, rows| {
             search::search(screen, pattern, rows)
         });
+        if let Some(count) = &mut self.count {
+            count.refresh(term, ctx, |screen, rows| {
+                let mut rows_found: Vec<RowCount> = Vec::new();
+                for hit in search::search(screen, pattern, rows) {
+                    match rows_found.last_mut() {
+                        Some(last) if last.row == hit.start.0 => last.n += 1,
+                        _ => rows_found.push(RowCount {
+                            row: hit.start.0,
+                            n: 1,
+                        }),
+                    }
+                }
+                rows_found
+            });
+        }
     }
 
     /// Whether the whole history has been searched yet.
@@ -775,6 +837,40 @@ mod tests {
         settle(&mut f, &term, &ctx);
         assert!(!f.left_out());
         assert_eq!(found(&f, &term), full(&term, &p));
+    }
+
+    #[test]
+    fn a_count_of_every_match_goes_past_the_most_kept_and_keeps_up() {
+        let ctx = eframe::egui::Context::default();
+        // Two matches a line, and a history that drops its oldest lines.
+        let mut term = Terminal::with_scrollback(30, 4, 20_000);
+        for i in 0..25_000 {
+            term.feed(format!("{i} error error\r\n").as_bytes());
+        }
+        let p = Pattern::new("error", false, false).unwrap().unwrap();
+        let mut f = Found::default();
+        f.set_pattern(Some(Rc::new(p.clone())));
+        assert_eq!(f.counted(), None, "not asked for");
+        f.count_all();
+        f.refresh(&term, &ctx);
+        while f.counted() == Some(None) {
+            f.refresh(&term, &ctx);
+        }
+        assert!(f.left_out());
+        assert_eq!(f.counted(), Some(Some(full(&term, &p).len())));
+        for i in 0..3_000 {
+            term.feed(format!("more {i} error\r\n").as_bytes());
+        }
+        settle(&mut f, &term, &ctx);
+        while f.counted() == Some(None) {
+            f.refresh(&term, &ctx);
+        }
+        assert_eq!(f.counted(), Some(Some(full(&term, &p).len())));
+        // Another search: not counted until asked again.
+        f.set_pattern(Some(Rc::new(
+            Pattern::new("more", false, false).unwrap().unwrap(),
+        )));
+        assert_eq!(f.counted(), None);
     }
 
     #[test]

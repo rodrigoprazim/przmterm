@@ -137,6 +137,8 @@ pub enum Icon {
     Broadcast,
     /// A file.
     File,
+    /// A count: a hash sign.
+    Count,
 }
 
 impl Icon {
@@ -204,6 +206,7 @@ impl Icon {
             Icon::Separate => 0xE467,
             Icon::Broadcast => 0xE404,
             Icon::File => 0xE0C0,
+            Icon::Count => 0xE0EF,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -219,7 +222,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 61] = [
+    const ALL: [Icon; 62] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -281,6 +284,7 @@ impl Icon {
         Icon::Separate,
         Icon::Broadcast,
         Icon::File,
+        Icon::Count,
     ];
 }
 
@@ -431,10 +435,19 @@ pub fn draw_scaled(painter: &egui::Painter, icon: Icon, rect: Rect, color: Color
     let font = FontId::new(14.0 * scale, FontFamily::Name(FAMILY.into()));
     let galley = painter.layout_no_wrap(icon.glyph().to_string(), font, color);
     let size = galley.size();
-    let pos = Pos2::new(
-        rect.center().x - size.x / 2.0,
-        rect.center().y - size.y / 2.0,
-    );
+    // Across, the ink is centred: the glyph is drawn from where its ink
+    // starts, so a centred box left each icon off by its side bearing (the
+    // narrower ones, `#` and `×`, the most). Up and down the line stays,
+    // so icons sit on the text beside them.
+    let ink_x = galley
+        .rows
+        .first()
+        .and_then(|row| {
+            let g = row.glyphs.first()?;
+            Some(row.pos.x + g.pos.x + g.uv_rect.offset.x + g.uv_rect.size.x / 2.0)
+        })
+        .unwrap_or(size.x / 2.0);
+    let pos = Pos2::new(rect.center().x - ink_x, rect.center().y - size.y / 2.0);
     painter.galley(pos, galley, color);
 }
 
