@@ -4,6 +4,8 @@
 //! Both are painted over everything else, the program's own colours
 //! included: a highlight is there to be seen.
 
+use std::collections::VecDeque;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -28,9 +30,184 @@ pub const COLORS: [(&str, [u8; 3]); 8] = [
 pub const FOUND: [u8; 3] = [0x8a, 0x6d, 0x1f];
 pub const FOUND_CURRENT: [u8; 3] = [0xff, 0x9f, 0x1c];
 
-/// Work over the whole history is redone at most this often while output
-/// comes in.
-const REFRESH: Duration = Duration::from_millis(300);
+/// New output and the screen are searched again at most this often while
+/// output comes in (at once in tests).
+const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 });
+/// Time a frame gives to the history not searched yet, so a new search of
+/// a long history never holds the window up.
+const BUDGET: Duration = Duration::from_millis(6);
+/// Rows of history searched in one go, before the time is looked at.
+const CHUNK: usize = 2_000;
+
+/// Something found at a row: the row (a combined index as found), and how
+/// it follows when older history goes.
+trait AtRow {
+    fn row(&self) -> usize;
+    /// The history above it lost `by` rows.
+    fn up(&mut self, by: usize);
+}
+
+impl AtRow for Hit {
+    fn row(&self) -> usize {
+        self.start.0
+    }
+
+    fn up(&mut self, by: usize) {
+        self.start.0 -= by;
+        self.end.0 -= by;
+        // A line whose first rows went keeps what is left of it.
+        self.line = self.line.start.saturating_sub(by)..self.line.end - by;
+    }
+}
+
+/// A highlight on the scroll bar: its row and colour.
+#[derive(Debug, Clone, Copy)]
+struct Tick {
+    row: usize,
+    color: [u8; 3],
+}
+
+impl AtRow for Tick {
+    fn row(&self) -> usize {
+        self.row
+    }
+
+    fn up(&mut self, by: usize) {
+        self.row -= by;
+    }
+}
+
+/// What is found in the whole history, kept: rows that left the screen do
+/// not change, so as output comes in only they and the screen are searched,
+/// and a new search goes through the older history a few milliseconds a
+/// frame, newest first. Searching the whole history again at each key or
+/// each burst of output stalled the window when the history was long.
+struct Scan<T> {
+    started: bool,
+    /// The history base the rows are counted from.
+    base: u64,
+    /// [`Screen::rewrites`] when it started: a new one starts it over.
+    rewrites: u64,
+    /// The history rows searched: `low..high`, each the start of a line.
+    low: usize,
+    high: usize,
+    /// What is in `low..high`, in order.
+    history: VecDeque<T>,
+    /// What is from `high` on (the screen, and a line that runs onto it),
+    /// found again when the contents change.
+    screen: Vec<T>,
+    /// The contents the screen part was found in, and when.
+    generation: u64,
+    at: Option<Instant>,
+}
+
+impl<T> Default for Scan<T> {
+    fn default() -> Self {
+        Self {
+            started: false,
+            base: 0,
+            rewrites: 0,
+            low: 0,
+            high: 0,
+            history: VecDeque::new(),
+            screen: Vec::new(),
+            generation: 0,
+            at: None,
+        }
+    }
+}
+
+impl<T: AtRow> Scan<T> {
+    /// Whether the whole history has been searched.
+    fn complete(&self) -> bool {
+        self.started && self.low == 0
+    }
+
+    fn len(&self) -> usize {
+        self.history.len() + self.screen.len()
+    }
+
+    fn get(&self, i: usize) -> Option<&T> {
+        match i.checked_sub(self.history.len()) {
+            None => self.history.get(i),
+            Some(i) => self.screen.get(i),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.history.iter().chain(&self.screen)
+    }
+
+    /// Brings it up to date with `find`, which gives what is in the lines
+    /// that touch some rows, in order. A repaint is asked for while there is
+    /// more to do.
+    fn refresh(
+        &mut self,
+        term: &Terminal,
+        ctx: &eframe::egui::Context,
+        find: impl Fn(&Screen, Range<usize>) -> Vec<T>,
+    ) {
+        let screen = term.screen();
+        let fresh = !self.started
+            || self.rewrites != screen.rewrites()
+            || screen.history_base() < self.base;
+        if fresh {
+            let top = search::line_start(screen, screen.scrollback_len());
+            *self = Self {
+                started: true,
+                base: screen.history_base(),
+                rewrites: screen.rewrites(),
+                low: top,
+                high: top,
+                ..Self::default()
+            };
+        }
+        // The oldest history went: what was found in it goes too.
+        let gone = (screen.history_base() - self.base) as usize;
+        if gone > 0 {
+            self.base = screen.history_base();
+            while self.history.front().is_some_and(|t| t.row() < gone) {
+                self.history.pop_front();
+            }
+            for t in &mut self.history {
+                t.up(gone);
+            }
+            self.low = self.low.saturating_sub(gone);
+            self.high = self.high.saturating_sub(gone);
+        }
+        // Rows that left the screen, and the screen: when the contents
+        // changed, at most every REFRESH.
+        if fresh || gone > 0 || self.generation != term.generation() {
+            let wait = self
+                .at
+                .map_or(Duration::ZERO, |at| REFRESH.saturating_sub(at.elapsed()));
+            if !fresh && gone == 0 && !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+            } else {
+                let top = search::line_start(screen, screen.scrollback_len()).max(self.high);
+                if top > self.high {
+                    self.history.extend(find(screen, self.high..top));
+                    self.high = top;
+                }
+                self.screen = find(screen, self.high..screen.total_lines());
+                self.generation = term.generation();
+                self.at = Some(Instant::now());
+            }
+        }
+        // The older history, newest first, a few milliseconds a frame.
+        let until = Instant::now() + BUDGET;
+        while self.low > 0 && Instant::now() < until {
+            let from = search::line_start(screen, self.low.saturating_sub(CHUNK));
+            for t in find(screen, from..self.low).into_iter().rev() {
+                self.history.push_front(t);
+            }
+            self.low = from;
+        }
+        if self.low > 0 {
+            ctx.request_repaint();
+        }
+    }
+}
 
 /// Text that reads on `bg`: near black on light colours, white on dark.
 pub fn contrast([r, g, b]: [u8; 3]) -> [u8; 3] {
@@ -199,12 +376,7 @@ pub type Frame = (usize, (usize, usize));
 #[derive(Default)]
 pub struct Found {
     pattern: Option<Rc<Pattern>>,
-    hits: Vec<Hit>,
-    /// The history base the hits were found at.
-    base: u64,
-    /// The contents they were found in.
-    generation: u64,
-    at: Option<Instant>,
+    hits: Scan<Hit>,
     /// The match looked at: its line (with the history base) and column.
     current: Option<(u64, usize)>,
 }
@@ -223,38 +395,29 @@ impl Found {
         };
         if !same {
             self.pattern = pattern;
-            self.hits.clear();
+            self.hits = Scan::default();
             self.current = None;
-            self.at = None;
         }
     }
 
-    /// Finds the matches again if the contents changed, at most every
-    /// [`REFRESH`] (a repaint is asked for when it waits).
+    /// Brings the matches up to date (see [`Scan`]).
     pub fn refresh(&mut self, term: &Terminal, ctx: &eframe::egui::Context) {
         let Some(pattern) = &self.pattern else {
             return;
         };
-        let fresh = self.at.is_none();
-        if !fresh && self.generation == term.generation() {
-            return;
-        }
-        if let Some(at) = self.at
-            && at.elapsed() < REFRESH
-        {
-            ctx.request_repaint_after(REFRESH - at.elapsed());
-            return;
-        }
-        let screen = term.screen();
-        self.hits = search::search(screen, pattern, 0..screen.total_lines());
-        self.base = screen.history_base();
-        self.generation = term.generation();
-        self.at = Some(Instant::now());
+        self.hits.refresh(term, ctx, |screen, rows| {
+            search::search(screen, pattern, rows)
+        });
+    }
+
+    /// Whether the whole history has been searched yet.
+    pub fn complete(&self) -> bool {
+        self.pattern.is_none() || self.hits.complete()
     }
 
     /// How far the history moved since the hits were found.
     fn shift(&self, screen: &Screen) -> usize {
-        screen.history_base().saturating_sub(self.base) as usize
+        screen.history_base().saturating_sub(self.hits.base) as usize
     }
 
     /// The hits as of now: (row of the start, the hit as found).
@@ -272,16 +435,17 @@ impl Found {
     /// Which hit is the current one.
     pub fn current(&self) -> Option<usize> {
         let (line, col) = self.current?;
+        let base = self.hits.base;
         self.hits
             .iter()
-            .position(|h| self.base + h.start.0 as u64 == line && h.start.1 == col)
+            .position(|h| base + h.start.0 as u64 == line && h.start.1 == col)
     }
 
     /// Makes hit `i` the current one (`None`: none here).
     pub fn set_current(&mut self, i: Option<usize>) {
         self.current = i
             .and_then(|i| self.hits.get(i))
-            .map(|h| (self.base + h.start.0 as u64, h.start.1));
+            .map(|h| (self.hits.base + h.start.0 as u64, h.start.1));
     }
 
     /// The paint of the matches on the rows `rows`; the current one also
@@ -333,54 +497,54 @@ impl Found {
 pub struct Marks {
     pub highlights: Highlights,
     pub found: Found,
-    /// Highlights in the whole history, for the scroll bar: line (with the
-    /// history base) and colour.
-    ticks: Vec<(u64, [u8; 3])>,
-    /// What the ticks were worked out for: contents and highlights.
-    ticks_for: Option<(u64, u64)>,
-    ticks_at: Option<Instant>,
+    /// Highlights in the whole history, for the scroll bar.
+    ticks: Scan<Tick>,
+    /// The highlights the ticks were worked out for.
+    ticks_for: u64,
 }
 
 impl Marks {
     /// Brings the search and the scroll bar's marks up to date.
     pub fn refresh(&mut self, term: &Terminal, ctx: &eframe::egui::Context) {
         self.found.refresh(term, ctx);
-        let key = (term.generation(), self.highlights.version);
-        if self.ticks_for == Some(key) {
+        if self.ticks_for != self.highlights.version {
+            self.ticks = Scan::default();
+            self.ticks_for = self.highlights.version;
+        }
+        if self.highlights.count() == 0 {
             return;
         }
-        let rules_changed = self.ticks_for.map(|(_, v)| v) != Some(key.1);
-        if !rules_changed
-            && let Some(at) = self.ticks_at
-            && at.elapsed() < REFRESH
-        {
-            ctx.request_repaint_after(REFRESH - at.elapsed());
-            return;
-        }
-        let screen = term.screen();
-        let base = screen.history_base();
-        self.ticks.clear();
-        for (rule, pattern) in self.highlights.active() {
-            let mut last = None;
-            for hit in search::search(screen, pattern, 0..screen.total_lines()) {
-                if last != Some(hit.start.0) {
-                    last = Some(hit.start.0);
-                    self.ticks.push((base + hit.start.0 as u64, rule.color));
+        let highlights = &self.highlights;
+        self.ticks.refresh(term, ctx, |screen, rows| {
+            let mut ticks = Vec::new();
+            for (rule, pattern) in highlights.active() {
+                let mut last = None;
+                for hit in search::search(screen, pattern, rows.clone()) {
+                    if last != Some(hit.start.0) {
+                        last = Some(hit.start.0);
+                        ticks.push(Tick {
+                            row: hit.start.0,
+                            color: rule.color,
+                        });
+                    }
                 }
             }
-        }
-        self.ticks_for = Some(key);
-        self.ticks_at = Some(Instant::now());
+            ticks.sort_by_key(|t| t.row);
+            ticks
+        });
     }
 
     /// Where the scroll bar marks something: row (as of now) and colour.
     pub fn ticks(&self, screen: &Screen) -> Vec<(usize, [u8; 3])> {
-        let base = screen.history_base();
-        let mut out: Vec<(usize, [u8; 3])> = self
-            .ticks
-            .iter()
-            .filter_map(|&(line, color)| Some((line.checked_sub(base)? as usize, color)))
-            .collect();
+        let shift = screen.history_base().saturating_sub(self.ticks.base) as usize;
+        let mut out: Vec<(usize, [u8; 3])> = if self.highlights.count() == 0 {
+            Vec::new()
+        } else {
+            self.ticks
+                .iter()
+                .filter_map(|t| Some((t.row.checked_sub(shift)?, t.color)))
+                .collect()
+        };
         out.extend(self.found.hits(screen).map(|(row, _)| (row, FOUND_CURRENT)));
         out
     }
@@ -471,6 +635,89 @@ pub fn to_keyword_set(rules: &[Rule]) -> KeywordSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The matches as rows and columns, as of now.
+    fn found(f: &Found, term: &Terminal) -> Vec<(usize, usize)> {
+        f.hits(term.screen())
+            .map(|(row, h)| (row, h.start.1))
+            .collect()
+    }
+
+    /// What a search of the whole history gives.
+    fn full(term: &Terminal, p: &Pattern) -> Vec<(usize, usize)> {
+        let s = term.screen();
+        search::search(s, p, 0..s.total_lines())
+            .iter()
+            .map(|h| (h.start.0, h.start.1))
+            .collect()
+    }
+
+    /// Refreshes until the whole history is searched.
+    fn settle(f: &mut Found, term: &Terminal, ctx: &eframe::egui::Context) {
+        f.refresh(term, ctx);
+        while !f.complete() {
+            f.refresh(term, ctx);
+        }
+    }
+
+    #[test]
+    fn the_kept_search_matches_a_search_of_the_whole_history() {
+        let ctx = eframe::egui::Context::default();
+        let p = Pattern::new("err", false, false).unwrap().unwrap();
+        // A history that drops its oldest lines, and lines that wrap.
+        let mut term = Terminal::with_scrollback(12, 4, 300);
+        let mut f = Found::default();
+        f.set_pattern(Some(Rc::new(p.clone())));
+        for i in 0..900 {
+            let line = match i % 7 {
+                0 => format!("{i} error here\r\n"),
+                3 => format!("{i} a long line that wraps and has an ERR in it\r\n"),
+                5 => format!("{i} no match"),
+                _ => format!("{i} ok\r\n"),
+            };
+            term.feed(line.as_bytes());
+            if i % 13 == 0 {
+                settle(&mut f, &term, &ctx);
+                assert_eq!(found(&f, &term), full(&term, &p), "after line {i}");
+            }
+        }
+        settle(&mut f, &term, &ctx);
+        assert_eq!(found(&f, &term), full(&term, &p));
+
+        // A new width re-wraps the history: searched again.
+        term.resize(7, 4);
+        settle(&mut f, &term, &ctx);
+        assert_eq!(found(&f, &term), full(&term, &p));
+
+        // Cleared history: only the screen is left.
+        term.clear_scrollback();
+        settle(&mut f, &term, &ctx);
+        assert_eq!(found(&f, &term), full(&term, &p));
+    }
+
+    #[test]
+    fn a_new_search_of_a_long_history_is_done_a_piece_at_a_time() {
+        let ctx = eframe::egui::Context::default();
+        let mut term = Terminal::with_scrollback(40, 5, 128_000);
+        for i in 0..100_000 {
+            term.feed(format!("line {i} with error\r\n").as_bytes());
+        }
+        let p = Pattern::new("error", false, false).unwrap().unwrap();
+        let mut f = Found::default();
+        f.set_pattern(Some(Rc::new(p.clone())));
+        let start = Instant::now();
+        f.refresh(&term, &ctx);
+        let first = start.elapsed();
+        // One frame's share: the screen and the newest history at least.
+        assert!(
+            !f.complete(),
+            "a hundred thousand lines take more than one frame"
+        );
+        assert!(first < Duration::from_millis(200), "{first:?}");
+        assert!(f.len() > 0);
+        settle(&mut f, &term, &ctx);
+        assert_eq!(found(&f, &term), full(&term, &p));
+    }
 
     fn highlights(rules: Vec<Rule>) -> Highlights {
         let mut h = Highlights::default();

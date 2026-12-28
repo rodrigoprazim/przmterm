@@ -52,6 +52,14 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- Typing in *Find in the session*, or output coming in while it is open,
+  no longer freezes the window with a long history: the search no longer
+  goes through the whole history again at each key and every 300 ms of
+  output. What it found is kept, only new lines and the screen are
+  searched again, and a new search goes through the older history a few
+  milliseconds a frame, newest first (the count shows `12+` meanwhile, and
+  *Searching* until a match turns up). The scroll bar's marks for a
+  session's highlights are worked out the same way.
 - The keyboard stays with the window in front in the Setup Assistant,
   Software Update, About, Settings problems and the questions of SFTP and
   SCP windows: Tab and the letters no longer go to the session behind.
