@@ -38,6 +38,10 @@ const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 }
 const BUDGET: Duration = Duration::from_millis(6);
 /// Rows of history searched in one go, before the time is looked at.
 const CHUNK: usize = 2_000;
+/// The most matches kept, the newest: more is shown as `19999+`, as an
+/// editor does. Nobody steps through more one by one, and every frame goes
+/// through those kept.
+pub const MOST_FOUND: usize = 19_999;
 
 /// Something found at a row: the row (a combined index as found), and how
 /// it follows when older history goes.
@@ -99,6 +103,9 @@ struct Scan<T> {
     /// The contents the screen part was found in, and when.
     generation: u64,
     at: Option<Instant>,
+    /// Older matches were left out (past [`MOST_FOUND`]): rows below this
+    /// held some.
+    left_out_to: usize,
 }
 
 impl<T> Default for Scan<T> {
@@ -113,6 +120,7 @@ impl<T> Default for Scan<T> {
             screen: Vec::new(),
             generation: 0,
             at: None,
+            left_out_to: 0,
         }
     }
 }
@@ -121,6 +129,21 @@ impl<T: AtRow> Scan<T> {
     /// Whether the whole history has been searched.
     fn complete(&self) -> bool {
         self.started && self.low == 0
+    }
+
+    /// Whether older matches were left out, past [`MOST_FOUND`].
+    fn left_out(&self) -> bool {
+        self.left_out_to > 0
+    }
+
+    /// Leaves out the oldest kept beyond [`MOST_FOUND`].
+    fn keep_newest(&mut self) {
+        while self.len() > MOST_FOUND {
+            let Some(t) = self.history.pop_front() else {
+                break;
+            };
+            self.left_out_to = self.left_out_to.max(t.row() + 1);
+        }
     }
 
     fn len(&self) -> usize {
@@ -174,6 +197,7 @@ impl<T: AtRow> Scan<T> {
             }
             self.low = self.low.saturating_sub(gone);
             self.high = self.high.saturating_sub(gone);
+            self.left_out_to = self.left_out_to.saturating_sub(gone);
         }
         // Rows that left the screen, and the screen: when the contents
         // changed, at most every REFRESH.
@@ -190,6 +214,7 @@ impl<T: AtRow> Scan<T> {
                     self.high = top;
                 }
                 self.screen = find(screen, self.high..screen.total_lines());
+                self.keep_newest();
                 self.generation = term.generation();
                 self.at = Some(Instant::now());
             }
@@ -199,9 +224,17 @@ impl<T: AtRow> Scan<T> {
         while self.low > 0 && Instant::now() < until {
             let from = search::line_start(screen, self.low.saturating_sub(CHUNK));
             for t in find(screen, from..self.low).into_iter().rev() {
-                self.history.push_front(t);
+                if self.len() < MOST_FOUND {
+                    self.history.push_front(t);
+                } else {
+                    // Full: what is older is left out, and not looked for.
+                    self.left_out_to = self.left_out_to.max(t.row() + 1);
+                    self.low = 0;
+                }
             }
-            self.low = from;
+            if self.low > 0 {
+                self.low = from;
+            }
         }
         if self.low > 0 {
             ctx.request_repaint();
@@ -413,6 +446,12 @@ impl Found {
     /// Whether the whole history has been searched yet.
     pub fn complete(&self) -> bool {
         self.pattern.is_none() || self.hits.complete()
+    }
+
+    /// Whether there are more matches than those kept: the newest
+    /// [`MOST_FOUND`] are, the older ones left out.
+    pub fn left_out(&self) -> bool {
+        self.pattern.is_some() && self.hits.left_out()
     }
 
     /// How far the history moved since the hits were found.
@@ -696,6 +735,49 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_matches_are_kept_and_the_older_left_out() {
+        let ctx = eframe::egui::Context::default();
+        let mut term = Terminal::with_scrollback(30, 4, 128_000);
+        for i in 0..30_000 {
+            term.feed(format!("line {i} error\r\n").as_bytes());
+        }
+        let p = Pattern::new("error", false, false).unwrap().unwrap();
+        let mut f = Found::default();
+        f.set_pattern(Some(Rc::new(p.clone())));
+        settle(&mut f, &term, &ctx);
+        let all = full(&term, &p);
+        assert_eq!(f.len(), MOST_FOUND);
+        assert!(f.left_out());
+        assert_eq!(found(&f, &term), all[all.len() - MOST_FOUND..]);
+
+        // New output: still the newest, the oldest kept making room.
+        for i in 0..500 {
+            term.feed(format!("more {i} error\r\n").as_bytes());
+        }
+        settle(&mut f, &term, &ctx);
+        let all = full(&term, &p);
+        assert_eq!(found(&f, &term), all[all.len() - MOST_FOUND..]);
+        assert!(f.left_out());
+
+        // The history cleared: nothing is left out any more.
+        term.clear_scrollback();
+        settle(&mut f, &term, &ctx);
+        assert!(!f.left_out());
+        assert_eq!(found(&f, &term), full(&term, &p));
+
+        // Few matches: all kept, none left out.
+        let mut term = Terminal::with_scrollback(30, 4, 1000);
+        for i in 0..900 {
+            term.feed(format!("line {i}{}\r\n", if i % 9 == 0 { " error" } else { "" }).as_bytes());
+        }
+        let mut f = Found::default();
+        f.set_pattern(Some(Rc::new(p.clone())));
+        settle(&mut f, &term, &ctx);
+        assert!(!f.left_out());
+        assert_eq!(found(&f, &term), full(&term, &p));
+    }
+
+    #[test]
     fn a_new_search_of_a_long_history_is_done_a_piece_at_a_time() {
         let ctx = eframe::egui::Context::default();
         let mut term = Terminal::with_scrollback(40, 5, 128_000);
@@ -716,7 +798,8 @@ mod tests {
         assert!(first < Duration::from_millis(200), "{first:?}");
         assert!(f.len() > 0);
         settle(&mut f, &term, &ctx);
-        assert_eq!(found(&f, &term), full(&term, &p));
+        let all = full(&term, &p);
+        assert_eq!(found(&f, &term), all[all.len() - MOST_FOUND..]);
     }
 
     fn highlights(rules: Vec<Rule>) -> Highlights {

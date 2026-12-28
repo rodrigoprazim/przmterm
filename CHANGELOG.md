@@ -58,8 +58,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   output. What it found is kept, only new lines and the screen are
   searched again, and a new search goes through the older history a few
   milliseconds a frame, newest first (the count shows `12+` meanwhile, and
-  *Searching* until a match turns up). The scroll bar's marks for a
-  session's highlights are worked out the same way.
+  *Searching* until a match turns up). The newest 19,999 matches are kept,
+  as an editor does: past that the count reads `19999+`. The scroll bar's
+  marks for a session's highlights are worked out the same way.
 - The keyboard stays with the window in front in the Setup Assistant,
   Software Update, About, Settings problems and the questions of SFTP and
   SCP windows: Tab and the letters no longer go to the session behind.

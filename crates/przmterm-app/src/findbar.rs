@@ -165,11 +165,19 @@ impl FindBar {
             order.iter().position(|&x| x == (p, h))
         });
         let n = panes.len();
-        // Older history still being searched: the count grows (shown "12+").
+        // Older history still being searched (the count grows), or more
+        // matches than are kept: shown "12+".
+        let searched = |(i, _): &(usize, &Pane)| self.searches(*i, n, active);
         let more = panes
             .iter()
             .enumerate()
-            .any(|(i, p)| self.searches(i, n, active) && !p.view.marks.found.complete());
+            .filter(searched)
+            .any(|(_, p)| !p.view.marks.found.complete() || p.view.marks.found.left_out());
+        let searching = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .any(|(_, p)| !p.view.marks.found.complete());
         let mut action = BarAction::None;
         let mut step = None;
         let pos = egui::pos2(area.right() - 18.0, area.top() + top + 6.0);
@@ -259,7 +267,7 @@ impl FindBar {
                             _ if self.text.is_empty() => {
                                 (String::new(), ui.visuals().weak_text_color(), None)
                             }
-                            (None, 0, _) if more => (
+                            (None, 0, _) if searching => (
                                 "Searching".to_string(),
                                 ui.visuals().weak_text_color(),
                                 None,
