@@ -4,8 +4,23 @@ on:
   push:
     tags: ["v*.*.*"]
   # A test build of any branch: the same files, kept with the run (Actions ›
-  # the run › Artifacts), no release published.
+  # the run › Artifacts), no release published. Only the systems ticked are
+  # built (`gh workflow run release.yml --ref <branch> -f macos=false`); a
+  # release (a tag) always builds all three.
   workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows
+        type: boolean
+        default: true
+      macos:
+        description: macOS
+        type: boolean
+        default: true
+      linux:
+        description: Linux
+        type: boolean
+        default: true
 
 # Read only; the publish job alone may write (it makes the release).
 permissions:
@@ -24,6 +39,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      matrix: ${{ steps.systems.outputs.matrix }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - id: v
@@ -50,26 +66,36 @@ jobs:
           esac
           echo "version=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+      # The systems to build: those ticked for a test build, all three for
+      # a release.
+      - id: systems
+        env:
+          WINDOWS: ${{ inputs.windows }}
+          MACOS: ${{ inputs.macos }}
+          LINUX: ${{ inputs.linux }}
+        run: |
+          want() { [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$1" = true ]; }
+          # The oldest Ubuntu still offered: the programs need the C library
+          # of the system they are built on, or newer (22.04 and later).
+          all=()
+          want "$LINUX" && all+=('{"name":"linux-x86_64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"}')
+          want "$MACOS" && all+=('{"name":"macos-universal","os":"macos-latest","target":"aarch64-apple-darwin","extra_target":"x86_64-apple-darwin"}')
+          want "$WINDOWS" && all+=('{"name":"windows-x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc"}')
+          if [ ${#all[@]} -eq 0 ]; then
+            echo "::error::No system ticked: nothing to build."
+            exit 1
+          fi
+          matrix="{\"include\":[$(IFS=,; echo "${all[*]}")]}"
+          echo "$matrix" | jq -e . > /dev/null
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build (${{ matrix.name }})
     needs: verify
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # The oldest Ubuntu still offered: the programs need the C library
-          # of the system they are built on, or newer (22.04 and later).
-          - name: linux-x86_64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - name: macos-universal
-            os: macos-latest
-            target: aarch64-apple-darwin
-            extra_target: x86_64-apple-darwin
-          - name: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
+      # Linux, macOS (universal) and Windows, or those ticked (verify).
+      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       # Windows binaries are signed through the SignPath Foundation when its

@@ -36,6 +36,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   another terminal*.
 - CI skips pull requests that change only the site, the README, the guide
   or the changelog; `main` still runs everything after each merge.
+- A test build (*Actions › Release › Run workflow*) builds only the systems
+  ticked (Windows, macOS, Linux); a release still builds all three.
 
 ### Fixed
 
