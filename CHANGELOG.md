@@ -9,6 +9,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- The Setup Assistant asks how many lines of history each session keeps
+  (*Session logs* › *History*): 10000 unless another number is typed, up
+  to 128000.
 - Import from MTPuTTY: its servers in `mtputty.xml` (`%APPDATA%\TTYPlus`)
   or exported from it, in their folders, with host, port, user, SSH, Telnet or serial (its line
   and `-sercfg` settings), and from their PuTTY command line the key file,
