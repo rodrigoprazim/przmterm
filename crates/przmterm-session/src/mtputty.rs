@@ -21,9 +21,19 @@ const MAX_SIZE: u64 = 16 * 1024 * 1024;
 /// The saved session a server takes nothing from.
 const DEFAULT_SESSION: &str = "Default Settings";
 
-/// Whether `head` (the start of a file) is MTPuTTY's.
+/// Whether `head` (the start of a file) is MTPuTTY's: its `mtputty.xml`,
+/// or servers exported from it, which start at `<Servers><Putty>`.
 pub fn looks_like(head: &str) -> bool {
-    head.contains("<MTPutty")
+    if head.contains("<MTPutty") {
+        return true;
+    }
+    // The export: its first element is <Servers>, and <Putty> in it.
+    let body = head.trim_start_matches('\u{feff}').trim_start();
+    let body = match body.strip_prefix("<?xml") {
+        Some(rest) => rest.split_once("?>").map_or("", |(_, b)| b).trim_start(),
+        None => body,
+    };
+    body.starts_with("<Servers>") && body.contains("<Putty")
 }
 
 /// The text of a node's child element, trimmed; `None` when empty.
@@ -308,16 +318,18 @@ pub fn parse_xml(xml: &str) -> Result<Report, String> {
     let xml = xml.trim_start_matches('\u{feff}');
     let doc = roxmltree::Document::parse(xml).map_err(|e| format!("not valid XML: {e}"))?;
     let root = doc.root_element();
-    if !root.has_tag_name("MTPutty") {
-        return Err("not MTPuTTY's mtputty.xml".into());
-    }
+    // mtputty.xml holds <Servers> with its settings; an export of the
+    // servers is <Servers> alone.
+    let servers = if root.has_tag_name("MTPutty") {
+        root.children().find(|c| c.has_tag_name("Servers"))
+    } else if root.has_tag_name("Servers") {
+        Some(root)
+    } else {
+        return Err("not MTPuTTY's mtputty.xml or servers exported from it".into());
+    };
     let mut report = Report::default();
     let mut based = Vec::new();
-    if let Some(tree) = root
-        .children()
-        .find(|c| c.has_tag_name("Servers"))
-        .and_then(|s| s.children().find(|c| c.has_tag_name("Putty")))
-    {
+    if let Some(tree) = servers.and_then(|s| s.children().find(|c| c.has_tag_name("Putty"))) {
         convert(tree, &mut Vec::new(), &mut report, &mut based);
     }
     if !based.is_empty() {
@@ -502,6 +514,25 @@ mod tests {
         assert!(report.sessions.is_empty());
         assert!(looks_like(
             "<?xml version=\"1.0\"?>\n<MTPutty version=\"1.7\">"
+        ));
+    }
+
+    #[test]
+    fn servers_exported_from_it_are_read_as_well() {
+        // The export is <Servers> alone, without <MTPutty> and its settings.
+        let start = FILE.find("<Servers>").unwrap();
+        let end = FILE.find("</Servers>").unwrap() + "</Servers>".len();
+        let export = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{}",
+            &FILE[start..end]
+        );
+        assert!(looks_like(&export));
+        let report = parse_xml(&export).unwrap();
+        assert_eq!(report.sessions.len(), 4);
+        assert_eq!(report.sessions[0].folder, ["Lab", "North"]);
+        // Another program's <Servers> is not taken for it.
+        assert!(!looks_like(
+            "<?xml version=\"1.0\"?>\n<Servers><Server/></Servers>"
         ));
     }
 

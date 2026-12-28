@@ -1096,7 +1096,8 @@ folder as it is on disk; *PuTTY* takes its key exported from the
 registry (`reg export HKCU\Software\SimonTatham\PuTTY putty.reg`: the
 sessions and the host keys; `…\PuTTY\Sessions` exports the sessions
 alone), or its `~/.putty/sessions` folder; *MTPuTTY* takes its
-`mtputty.xml` (in `%APPDATA%\TTYPlus`), whose folders come along and whose
+`mtputty.xml` (in `%APPDATA%\TTYPlus`) or servers exported from it (an
+`.xml` file), whose folders come along and whose
 SSH and Telnet servers become sessions with their host, port and user, and
 from their PuTTY command line the key file (`-i`), tunnels
 (`-L`/`-R`/`-D`) and X11 (`-X`); a serial server becomes a serial session
