@@ -5356,6 +5356,13 @@ impl PrzmApp {
             || self.vault.modal()
             || self.settings_window.is_some()
             || self.diagnostics_window
+            || self.setup.is_some()
+            || self.update_window
+            || self.about.is_some()
+            || self.problems.open
+            // An SFTP or SCP window's questions; the window itself leaves
+            // the keys to the terminal, to type in it while files move.
+            || self.sftp_windows.iter().any(sftp::SftpBrowser::asking)
     }
 
     /// Runs a command of the app menu (macOS) or the **+** menu.

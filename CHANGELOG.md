@@ -26,6 +26,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - CI skips pull requests that change only the site, the README, the guide
   or the changelog; `main` still runs everything after each merge.
 
+### Fixed
+
+- The keyboard stays with the window in front in the Setup Assistant,
+  Software Update, About, Settings problems and the questions of SFTP and
+  SCP windows: Tab and the letters no longer go to the session behind.
+
 ## [1.0.0-rc.25] - 2026-12-25
 
 ### Added
