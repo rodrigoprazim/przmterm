@@ -27,6 +27,7 @@ pub mod iterm2;
 pub mod keymap;
 pub mod location;
 pub mod mobaxterm;
+pub mod mtputty;
 pub mod others;
 pub mod preferences;
 pub mod putty;

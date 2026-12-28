@@ -54,6 +54,7 @@ pub fn monogram(program: &str) -> String {
         "iTerm2" => "iT".into(),
         "Royal TS" | "Royal TSX" => "RTS".into(),
         "WezTerm" => "Wz".into(),
+        "MTPuTTY" => "MT".into(),
         other => other.chars().take(2).collect(),
     }
 }

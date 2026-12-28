@@ -22,8 +22,8 @@ platform for macOS, Windows and Linux. No Electron, no web view.
 - **Native and fast.** egui on the GPU; the terminal grid has its own wgpu
   renderer, glyphs drawn once into an atlas.
 - **Built for network gear.** Serial with BREAK, Telnet, legacy SSH algorithms
-  per session, and sessions imported from SecureCRT, PuTTY, Xshell,
-  MobaXterm, ZOC, iTerm2, Royal TS, WezTerm and OpenSSH's config.
+  per session, and sessions imported from SecureCRT, PuTTY, MTPuTTY,
+  Xshell, MobaXterm, ZOC, iTerm2, Royal TS, WezTerm and OpenSSH's config.
 - **Everything is a command.** The GUI, the `przm` CLI, scripts and an MCP server
   call the same command bus.
 - **Plain-text configuration.** Sessions are TOML files you can keep in Git.

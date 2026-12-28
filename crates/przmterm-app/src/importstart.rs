@@ -19,6 +19,8 @@ pub enum Source {
     /// PuTTY's sessions exported from the registry (`.reg`), or its
     /// `sessions` folder.
     PuTTY,
+    /// MTPuTTY's servers, `mtputty.xml`.
+    MtPutty,
     /// Xshell's `Sessions` folder.
     Xshell,
     /// MobaXterm's `MobaXterm.ini`, or sessions exported from it
@@ -37,10 +39,11 @@ pub enum Source {
 }
 
 impl Source {
-    pub const ALL: [Source; 10] = [
+    pub const ALL: [Source; 11] = [
         Source::PrzmTerm,
         Source::SecureCrt,
         Source::PuTTY,
+        Source::MtPutty,
         Source::Xshell,
         Source::MobaXterm,
         Source::Zoc,
@@ -55,6 +58,7 @@ impl Source {
             Source::PrzmTerm => "PrzmTerm backup or export",
             Source::SecureCrt => "SecureCRT",
             Source::PuTTY => "PuTTY",
+            Source::MtPutty => "MTPuTTY",
             Source::Xshell => "Xshell",
             Source::MobaXterm => "MobaXterm",
             Source::Zoc => "ZOC",
@@ -72,6 +76,7 @@ impl Source {
             Source::PrzmTerm => None,
             Source::SecureCrt => Some(Program::SecureCrt),
             Source::PuTTY => Some(Program::PuTTY),
+            Source::MtPutty => Some(Program::MtPutty),
             Source::Xshell => Some(Program::Xshell),
             Source::MobaXterm => Some(Program::MobaXterm),
             Source::Zoc => Some(Program::Zoc),
@@ -108,6 +113,13 @@ impl Source {
                  HKCU\\Software\\SimonTatham\\PuTTY putty.reg: sessions and host keys), \
                  or the ~/.putty/sessions folder. PuTTY keeps no passwords. A folder \
                  holding a copy (a backup, OneDrive…) is looked through."
+            }
+            Source::MtPutty => {
+                "Its servers, mtputty.xml (in %APPDATA%\\TTYPlus), or servers exported from \
+                 it. Its folders come along; SSH, Telnet and serial servers become sessions, \
+                 with the port, key, tunnels and a one-line script from their PuTTY command \
+                 line; passwords stay behind. The PuTTY sessions it lists are imported from \
+                 PuTTY."
             }
             Source::Xshell => {
                 "Its export, an .xts file (File › Export there), or its Sessions folder \
@@ -163,6 +175,7 @@ impl Source {
             Source::PrzmTerm => &[przmterm_session::bundle::EXTENSION],
             Source::SecureCrt => &["xml"],
             Source::PuTTY => &["reg"],
+            Source::MtPutty => &["xml"],
             Source::Xshell => &["xts", "xsh"],
             Source::MobaXterm => &["ini", "mxtsessions"],
             Source::Zoc => &["zcfg", "zhd"],
@@ -180,6 +193,7 @@ impl Source {
             Source::PrzmTerm => "PrzmTerm backup or export",
             Source::SecureCrt => "Exported settings (.xml)",
             Source::PuTTY => "PuTTY sessions (.reg)",
+            Source::MtPutty => "MTPuTTY servers (mtputty.xml or an export)",
             Source::Xshell => "Xshell export (.xts) or session (.xsh)",
             Source::MobaXterm => "MobaXterm sessions (.ini, .mxtsessions)",
             Source::Zoc => "ZOC export (.zcfg) or host directory (.zhd)",
@@ -301,6 +315,7 @@ impl ImportStart {
                             Source::PrzmTerm => "backup.przm",
                             Source::SecureCrt => "export.xml or Config",
                             Source::PuTTY => "putty.reg or sessions",
+                            Source::MtPutty => "mtputty.xml",
                             Source::Xshell => "export.xts or Sessions",
                             Source::MobaXterm => "MobaXterm.ini",
                             Source::Zoc => "export.zcfg or HostDirectory.zhd",
