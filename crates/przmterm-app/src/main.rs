@@ -10219,6 +10219,32 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
     }
 }
 
+/// Underlines the first letter of a menu bar title drawn in `response`:
+/// the access letter that opens it with Alt.
+fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font: &egui::FontId) {
+    let galley = ui.fonts_mut(|f| {
+        f.layout_no_wrap(title.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
+    });
+    let Some(row) = galley.rows.first() else {
+        return;
+    };
+    let Some(glyph) = row.row.glyphs.first() else {
+        return;
+    };
+    let text = egui::Align2::LEFT_CENTER.align_size_within_rect(
+        galley.size(),
+        response.rect.shrink2(ui.spacing().button_padding),
+    );
+    let left = text.left() + row.pos.x + glyph.pos.x + glyph.uv_rect.offset.x;
+    let y = (text.top() + row.pos.y + glyph.pos.y + 2.0).round() + 0.5;
+    let color = ui.style().interact(response).text_color();
+    ui.painter().hline(
+        left..=left + glyph.uv_rect.size.x,
+        y,
+        egui::Stroke::new(1.0, color),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::{InFront, Session, unused_accounts};
@@ -10517,30 +10543,4 @@ mod tests {
         assert_eq!(tabs[1].active, 2, "the last pane moved in is active");
         assert_eq!(tabs[0].active, 0, "the tab that lost a pane stays valid");
     }
-}
-
-/// Underlines the first letter of a menu bar title drawn in `response`:
-/// the access letter that opens it with Alt.
-fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font: &egui::FontId) {
-    let galley = ui.fonts_mut(|f| {
-        f.layout_no_wrap(title.to_string(), font.clone(), egui::Color32::PLACEHOLDER)
-    });
-    let Some(row) = galley.rows.first() else {
-        return;
-    };
-    let Some(glyph) = row.row.glyphs.first() else {
-        return;
-    };
-    let text = egui::Align2::LEFT_CENTER.align_size_within_rect(
-        galley.size(),
-        response.rect.shrink2(ui.spacing().button_padding),
-    );
-    let left = text.left() + row.pos.x + glyph.pos.x + glyph.uv_rect.offset.x;
-    let y = (text.top() + row.pos.y + glyph.pos.y + 2.0).round() + 0.5;
-    let color = ui.style().interact(response).text_color();
-    ui.painter().hline(
-        left..=left + glyph.uv_rect.size.x,
-        y,
-        egui::Stroke::new(1.0, color),
-    );
 }
