@@ -8249,18 +8249,14 @@ impl PrzmApp {
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
-                .resizable(false)
+                // As narrow as what it holds: a window that is only not
+                // resizable starts 320 points wide and never shrinks.
+                .auto_sized()
                 .show_fit(ctx, |ui| {
-                    // With a Keep box, a set width: what it does is in the
-                    // (?) beside it, so the window keeps its size either way.
-                    let choice = match &deletion {
-                        Deletion::Folder { sessions, .. } => *sessions > 0,
-                        Deletion::Many { folders, .. } => folders.iter().any(|f| f.2 > 0),
-                        Deletion::Session(_) => false,
-                    };
-                    if choice {
-                        ui.set_width(theme::dialog_width(ui, 420.0));
-                    }
+                    // As wide as what it says, a long name wrapping at 420.
+                    // Ticking Keep changes no words in it (what it does is in
+                    // the (?) beside it), so the window keeps its size.
+                    ui.set_max_width(theme::dialog_width(ui, 420.0));
                     ui.label(question);
                     if let Some(Deletion::Folder { sessions, keep, .. }) = &mut self.confirm_delete
                         && *sessions > 0
@@ -8311,6 +8307,10 @@ impl PrzmApp {
                             ui.add_space(8.0);
                         }
                     }
+                    // The buttons keep to the right of what is above them:
+                    // right-aligned, they would take all the width there is.
+                    let used = ui.min_rect().width();
+                    ui.set_max_width(used);
                     ui.horizontal(|ui| {
                         // It deletes: the keyboard starts on Cancel.
                         let answer = crate::widgets::question_buttons(
