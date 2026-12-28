@@ -29,6 +29,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- A session keeps at most 128,000 lines of history: a larger number in
+  *Scrollback* becomes 128,000 when the field is left, and sessions saved
+  with more open with 128,000. Each line holds the terminal's whole width,
+  so a history with no limit took gigabytes of memory and searching it
+  froze the window. Imports cap at the same number (100,000 before).
 - In the import wizard's list, a click anywhere on a row ticks or unticks
   it (a folder's row: all its sessions; its arrow alone opens it), the
   whole row lights under the pointer, its words are no longer selectable,

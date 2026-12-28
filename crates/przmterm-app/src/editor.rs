@@ -808,7 +808,8 @@ impl Editor {
             flow_control: self.flow_control,
             terminal: TerminalSettings {
                 term_type: self.term_type.clone(),
-                scrollback: number("Scrollback", &self.scrollback)?,
+                scrollback: number::<usize>("Scrollback", &self.scrollback)?
+                    .map(|n| n.min(przmterm_session::MAX_SCROLLBACK)),
                 font: self.font.clone(),
                 font_size: match number::<u16>("Font size", &self.font_size)? {
                     Some(n) if !przmterm_session::FONT_SIZES.contains(&n) => {
@@ -2423,14 +2424,30 @@ impl Editor {
                 },
             );
             let hint = cx.hint("terminal.scrollback");
-            settings_row(ui, "Scrollback", "Lines of history kept", |ui| {
-                Field::new(&mut self.scrollback)
-                    .hint(&hint)
-                    .mono()
-                    .width(PORT_WIDTH)
-                    .error(err(errors, "terminal.scrollback"))
-                    .show(ui);
-            });
+            let most = przmterm_session::MAX_SCROLLBACK;
+            settings_row(
+                ui,
+                "Scrollback",
+                &format!("Lines of history kept, up to {most}"),
+                |ui| {
+                    let field = Field::new(&mut self.scrollback)
+                        .hint(&hint)
+                        .mono()
+                        .width(PORT_WIDTH)
+                        .error(err(errors, "terminal.scrollback"))
+                        .show(ui);
+                    // More than the most becomes the most, once the field is left.
+                    if !field.has_focus()
+                        && self
+                            .scrollback
+                            .trim()
+                            .parse::<usize>()
+                            .is_ok_and(|n| n > most)
+                    {
+                        self.scrollback = most.to_string();
+                    }
+                },
+            );
         });
         section(ui, "Font", "", |ui| {
             settings_row(ui, "Family", "Built in, or one installed here", |ui| {
@@ -3583,6 +3600,21 @@ mod tests {
             Ok(()),
             "an inherited host does"
         );
+    }
+
+    #[test]
+    fn a_scrollback_above_the_most_is_saved_as_the_most() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut e = Editor::new_session(&[]);
+        e.name = "big".into();
+        e.host = "192.0.2.1".into();
+        e.scrollback = "999999999".into();
+        e.save(tmp.path(), Scope::Inheriting).unwrap();
+        let tree = przmterm_session::SessionTree::load(tmp.path());
+        let big = tree.root.all_sessions()[0];
+        assert_eq!(big.scrollback, przmterm_session::MAX_SCROLLBACK);
+        let toml = std::fs::read_to_string(tmp.path().join("sessions/big.toml")).unwrap();
+        assert!(toml.contains("scrollback = 128000"), "{toml}");
     }
 
     #[test]
