@@ -27,6 +27,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   PrzmTerm started is the one shown), what was found staying in the
   window meanwhile, and if the network fails. Check for Updates in the
   menu does the same. Not while an update is downloading or ready.
+- The Import list and the Setup Assistant's pages scroll with the file
+  browser's scroll bar: thin and grey, beside the content, shown at rest.
 - The files of a build in GitHub Actions are named with the version
   (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
 - Every question before deleting (sessions, folders, files on a server,

@@ -272,25 +272,24 @@ impl SetupWizard {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                         // What does not fit (many programs found, larger
                         // text) scrolls, with a bar that shows it.
-                        ui.spacing_mut().scroll = crate::theme::visible_scroll();
-                        egui::ScrollArea::vertical()
+                        let area = egui::ScrollArea::vertical()
                             .id_salt(("setup-step", self.step))
                             .max_height(BODY_HEIGHT)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                let picked = match step {
-                                    Step::Look => self.look_step(ui),
-                                    Step::Folder => folder_step(ui, &app),
-                                    Step::Mouse => self.mouse_step(ui),
-                                    Step::Logging => self.logging_step(ui, &app),
-                                    Step::Import => import_step(ui, &mut app),
-                                    Step::Vault => vault_step(ui, &app),
-                                    Step::Done => done_step(ui),
-                                };
-                                if picked != SetupResult::Open {
-                                    result = picked;
-                                }
-                            });
+                            .auto_shrink([false, false]);
+                        crate::theme::quiet_scroll_area(ui, area, |ui| {
+                            let picked = match step {
+                                Step::Look => self.look_step(ui),
+                                Step::Folder => folder_step(ui, &app),
+                                Step::Mouse => self.mouse_step(ui),
+                                Step::Logging => self.logging_step(ui, &app),
+                                Step::Import => import_step(ui, &mut app),
+                                Step::Vault => vault_step(ui, &app),
+                                Step::Done => done_step(ui),
+                            };
+                            if picked != SetupResult::Open {
+                                result = picked;
+                            }
+                        });
                     },
                 );
                 ui.add_space(FOOTER_GAP);

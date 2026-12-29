@@ -876,27 +876,46 @@ pub fn color_swatches(
     picked
 }
 
-/// `want` points, or less when PrzmTerm's window is too narrow for it: the
-/// width a dialog's content sets itself to.
-/// A scroll bar that is seen before it is touched: beside the content (not
-/// over it), its handle in the text's colour and shown at rest, so a list
-/// with more below says so.
-pub fn visible_scroll() -> egui::style::ScrollStyle {
+/// A scroll bar that is seen before it is touched, quietly: beside the
+/// content (not over it), thin, its handle a grey that shows at rest
+/// without standing out, so a list with more below says so. A solid bar
+/// takes the controls' colours: [`quiet_scroll_area`] gives it its greys.
+pub fn quiet_scroll() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
-        foreground_color: true,
-        bar_width: 8.0,
+        foreground_color: false,
+        bar_width: 6.0,
         handle_min_length: 24.0,
-        bar_inner_margin: 6.0,
-        dormant_background_opacity: 0.18,
-        active_background_opacity: 0.3,
-        interact_background_opacity: 0.4,
-        dormant_handle_opacity: 0.5,
-        active_handle_opacity: 0.7,
-        interact_handle_opacity: 0.9,
+        bar_inner_margin: 4.0,
+        bar_outer_margin: 2.0,
         ..egui::style::ScrollStyle::solid()
     }
 }
 
+/// `area` with the [`quiet_scroll`] bar: its handle in greys, the contents
+/// keeping the usual colours of their controls.
+pub fn quiet_scroll_area<R>(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let pal = p();
+    ui.scope(|ui| {
+        let widgets = ui.visuals().widgets.clone();
+        ui.spacing_mut().scroll = quiet_scroll();
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.bg_fill = pal.border_strong;
+        w.hovered.bg_fill = pal.text_disabled;
+        w.active.bg_fill = pal.text_secondary;
+        area.show(ui, |ui| {
+            ui.visuals_mut().widgets = widgets;
+            contents(ui)
+        })
+    })
+    .inner
+}
+
+/// `want` points, or less when PrzmTerm's window is too narrow for it: the
+/// width a dialog's content sets itself to.
 pub fn dialog_width(ui: &egui::Ui, want: f32) -> f32 {
     want.min(ui.ctx().content_rect().width() - 48.0).max(120.0)
 }
