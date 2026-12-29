@@ -36,6 +36,9 @@ const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 }
 /// Time a frame gives to the history not searched yet, so a new search of
 /// a long history never holds the window up.
 const BUDGET: Duration = Duration::from_millis(6);
+/// The same for a count of every match, asked for and waited on: more, and
+/// still a frame the window keeps up with.
+const COUNT_BUDGET: Duration = Duration::from_millis(12);
 /// Rows of history searched in one go, before the time is looked at.
 const CHUNK: usize = 2_000;
 /// The most matches kept, the newest: more is shown as `19999+`, as an
@@ -125,6 +128,10 @@ struct Scan<T> {
     left_out_to: usize,
     /// The most kept: [`MOST_FOUND`], or no limit for a count.
     most: usize,
+    /// Time a frame gives to the older history.
+    budget: Duration,
+    /// The history rows there were to search when it started.
+    to_search: usize,
 }
 
 impl<T> Default for Scan<T> {
@@ -141,6 +148,8 @@ impl<T> Default for Scan<T> {
             at: None,
             left_out_to: 0,
             most: MOST_FOUND,
+            budget: BUDGET,
+            to_search: 0,
         }
     }
 }
@@ -149,6 +158,17 @@ impl<T: AtRow> Scan<T> {
     /// Whether the whole history has been searched.
     fn complete(&self) -> bool {
         self.started && self.low == 0
+    }
+
+    /// How much of the older history is searched, from 0 to 1.
+    fn progress(&self) -> f32 {
+        if !self.started {
+            return 0.0;
+        }
+        if self.to_search == 0 {
+            return 1.0;
+        }
+        1.0 - self.low.min(self.to_search) as f32 / self.to_search as f32
     }
 
     /// Whether older matches were left out, past [`MOST_FOUND`].
@@ -203,6 +223,8 @@ impl<T: AtRow> Scan<T> {
                 low: top,
                 high: top,
                 most: self.most,
+                budget: self.budget,
+                to_search: top,
                 ..Self::default()
             };
         }
@@ -241,7 +263,7 @@ impl<T: AtRow> Scan<T> {
             }
         }
         // The older history, newest first, a few milliseconds a frame.
-        let until = Instant::now() + BUDGET;
+        let until = Instant::now() + self.budget;
         while self.low > 0 && Instant::now() < until {
             let from = search::line_start(screen, self.low.saturating_sub(CHUNK));
             for t in find(screen, from..self.low).into_iter().rev() {
@@ -463,6 +485,7 @@ impl Found {
         if self.pattern.is_some() && self.count.is_none() {
             self.count = Some(Scan {
                 most: usize::MAX,
+                budget: COUNT_BUDGET,
                 ..Scan::default()
             });
         }
@@ -471,6 +494,11 @@ impl Found {
     /// Stops counting.
     pub fn stop_count(&mut self) {
         self.count = None;
+    }
+
+    /// How far a count has gone, from 0 to 1 (none: not counting).
+    pub fn count_progress(&self) -> Option<f32> {
+        self.count.as_ref().map(Scan::progress)
     }
 
     /// The count of every match: `None` if not asked for, `Some(None)`

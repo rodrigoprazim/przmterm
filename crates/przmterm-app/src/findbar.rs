@@ -200,6 +200,14 @@ impl FindBar {
             .iter()
             .map(|c| c.unwrap_or(None))
             .sum::<Option<usize>>();
+        // How far, over the panes counted.
+        let progress: Vec<f32> = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .filter_map(|(_, p)| p.view.marks.found.count_progress())
+            .collect();
+        let progress = progress.iter().sum::<f32>() / progress.len().max(1) as f32;
         let mut count_toggled = false;
         let mut action = BarAction::None;
         let mut step = None;
@@ -399,12 +407,16 @@ impl FindBar {
                             ui.add_space(22.0 + ui.spacing().item_spacing.x);
                             let weak = ui.visuals().weak_text_color();
                             match count {
-                                None => ui.colored_label(weak, "Counting"),
+                                None => {
+                                    spinner(ui, weak);
+                                    let percent = (progress * 100.0).floor() as u32;
+                                    ui.colored_label(weak, format!("Counting {percent}%"));
+                                }
                                 Some(total) => {
                                     let s = if total == 1 { "" } else { "es" };
-                                    ui.colored_label(weak, format!("{total} match{s}"))
+                                    ui.colored_label(weak, format!("{total} match{s}"));
                                 }
-                            };
+                            }
                         });
                     }
                 });
@@ -432,4 +444,24 @@ impl FindBar {
         }
         action
     }
+}
+/// Something going on: a faint ring with an arc turning round it, a
+/// turn a second (egui's own shrinks to a dot half the time).
+fn spinner(ui: &mut egui::Ui, color: egui::Color32) {
+    use std::f32::consts::TAU;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+    let center = rect.center();
+    let radius = 5.0;
+    let stroke = |color| egui::Stroke::new(1.5, color);
+    ui.painter()
+        .circle_stroke(center, radius, stroke(color.gamma_multiply(0.35)));
+    let start = ui.input(|i| i.time) as f32 * TAU;
+    let points = (0..=12)
+        .map(|k| {
+            let a = start + k as f32 / 12.0 * (TAU / 3.0);
+            center + radius * egui::vec2(a.cos(), a.sin())
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, stroke(color)));
+    ui.ctx().request_repaint();
 }

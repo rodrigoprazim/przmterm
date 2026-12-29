@@ -64,7 +64,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
   *Searching* until a match turns up). The newest 19,999 matches are kept,
   as an editor does: past that the count reads `19999+`, and the `#`
   button beside the arrows counts them all, on a line under the bar
-  (*Counting*, then the total). The scroll bar's marks for a session's
+  (*Counting* with a turning ring and how far it got, then the total). The scroll bar's marks for a session's
   highlights are worked out the same way.
 - The keyboard stays with the window in front in the Setup Assistant,
   Software Update, About, Settings problems and the questions of SFTP and
