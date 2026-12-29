@@ -13,6 +13,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
   Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
   with none, gives the keys back to the terminal).
+- Selecting in the file browser as in Windows: Shift+↑/↓ (and Shift+Home
+  or End) stretches the selection from the last row clicked; Home and End
+  go to the first and last rows; Ctrl/⌘+Shift+click adds the range to
+  the selection.
 
 ### Changed
 

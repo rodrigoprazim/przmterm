@@ -90,8 +90,12 @@ pub struct SftpBrowser {
     drag_from: Option<(egui::Pos2, BTreeSet<String>)>,
     /// Whether the list scrolled last frame: its bar then has a strip.
     list_overflows: bool,
-    /// The last row clicked, for Shift+click ranges.
+    /// Where a Shift range starts: the last row clicked or moved to
+    /// without Shift.
     anchor: Option<String>,
+    /// The row the keyboard is on: the anchor, or where Shift+click or
+    /// Shift+arrows took it.
+    cursor: Option<String>,
     /// What was typed to find a name (the list has the keys), and when the
     /// last key came: a pause starts a new search.
     typed: String,
@@ -268,6 +272,7 @@ impl SftpBrowser {
             drag_from: None,
             list_overflows: false,
             anchor: None,
+            cursor: None,
             typed: String::new(),
             typed_at: 0.0,
             sort: (SortBy::Name, true),
@@ -813,6 +818,7 @@ impl SftpBrowser {
                         ListKey::Clear => {
                             self.selected.clear();
                             self.anchor = None;
+                            self.cursor = None;
                         }
                         // Esc with nothing selected: the keys back to the
                         // terminal.
@@ -847,19 +853,29 @@ impl SftpBrowser {
                         }
                         _ => true,
                     });
-                    let step = if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-                        1
-                    } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-                        -1
-                    } else {
-                        0
-                    };
+                    // The arrows, Home and End; with Shift they stretch the
+                    // selection from the anchor (as in Windows).
+                    let mut step = (0, false);
+                    for (key, by) in [
+                        (egui::Key::ArrowDown, 1),
+                        (egui::Key::ArrowUp, -1),
+                        (egui::Key::Home, isize::MIN),
+                        (egui::Key::End, isize::MAX),
+                    ] {
+                        // Shift first: a plain key matches with Shift held too.
+                        if i.consume_key(egui::Modifiers::SHIFT, key) {
+                            step = (by, true);
+                        } else if i.consume_key(egui::Modifiers::NONE, key) {
+                            step = (by, false);
+                        }
+                    }
                     let enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
                     (typed, step, enter, i.time)
                 });
+                let (step, stretch) = step;
                 let current = names
                     .iter()
-                    .position(|(n, _)| self.anchor.as_ref() == Some(n));
+                    .position(|(n, _)| self.cursor.as_ref().or(self.anchor.as_ref()) == Some(n));
                 let target = if !typed.is_empty() {
                     if now - self.typed_at > TYPE_PAUSE {
                         self.typed.clear();
@@ -867,20 +883,25 @@ impl SftpBrowser {
                     self.typed.push_str(&typed);
                     self.typed_at = now;
                     find_typed(&names, &self.typed)
-                } else if step != 0 && !names.is_empty() {
-                    Some(match current {
-                        Some(at) => {
-                            (at as isize + step).clamp(0, names.len() as isize - 1) as usize
-                        }
-                        None => 0,
-                    })
+                } else if step != 0 {
+                    moved(current, step, names.len())
                 } else {
                     None
                 };
+                let from = names
+                    .iter()
+                    .position(|(n, _)| self.anchor.as_ref() == Some(n));
                 if let Some(at) = target {
                     let name = names[at].0.clone();
-                    self.selected = BTreeSet::from([name.clone()]);
-                    self.anchor = Some(name.clone());
+                    if stretch && let Some(from) = from {
+                        // Shift: everything from the anchor to here.
+                        let (lo, hi) = (from.min(at), from.max(at));
+                        self.selected = names[lo..=hi].iter().map(|(n, _)| n.clone()).collect();
+                    } else {
+                        self.selected = BTreeSet::from([name.clone()]);
+                        self.anchor = Some(name.clone());
+                    }
+                    self.cursor = Some(name.clone());
                     jump_to = Some(name);
                 }
                 if enter
@@ -951,7 +972,7 @@ impl SftpBrowser {
                     {
                         let r = row_rect.shrink2(egui::vec2(0.0, 1.0));
                         ui.painter().rect_filled(r, 5.0, fill);
-                        if on && self.selected.len() > 1 && self.anchor.as_ref() == Some(&e.name) {
+                        if on && self.selected.len() > 1 && self.cursor.as_ref() == Some(&e.name) {
                             ui.painter().rect_stroke(
                                 r,
                                 5.0,
@@ -1043,6 +1064,7 @@ impl SftpBrowser {
                     if row.secondary_clicked() && !on {
                         self.selected = BTreeSet::from([e.name.clone()]);
                         self.anchor = Some(e.name.clone());
+                        self.cursor = Some(e.name.clone());
                     }
                     if live {
                         row.context_menu(|ui| {
@@ -1092,6 +1114,7 @@ impl SftpBrowser {
                             self.selected = BTreeSet::from([e.name.clone()]);
                             self.anchor = Some(e.name.clone());
                         }
+                        self.cursor = Some(e.name.clone());
                     }
                     if row.double_clicked() {
                         if e.is_dir {
@@ -1469,9 +1492,13 @@ impl SftpBrowser {
         });
         let Some(pos) = pos else { return };
         // Not under a question, and not while something else is dragged
-        // (the scroll bar, a column's edge, the window): the rows only
-        // click, so anything dragged is not the list.
-        if self.ask.is_some() || ui.ctx().dragged_id().is_some() {
+        // (the scroll bar, a column's edge): the rows only click, so
+        // anything dragged is not the list. egui counts a press anywhere in
+        // the window as a drag of the window itself (it moves only by its
+        // title bar): that one is the list's.
+        let window = egui::Id::unique(("sftp", self.id)).with("move");
+        let other = ui.ctx().dragged_id().is_some_and(|d| d != window);
+        if self.ask.is_some() || other {
             self.drag_from = None;
             return;
         }
@@ -1724,6 +1751,21 @@ fn find_typed(names: &[(String, bool)], typed: &str) -> Option<usize> {
         .position(|(n, _)| n.to_lowercase().starts_with(&typed))
 }
 
+/// Where the keyboard goes in a list `len` long from `current` (none yet:
+/// the first row), `step` rows on; `isize::MIN` / `MAX` for Home / End.
+fn moved(current: Option<usize>, step: isize, len: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let last = len as isize - 1;
+    Some(match (current, step) {
+        (_, isize::MIN) => 0,
+        (_, isize::MAX) => last as usize,
+        (Some(at), _) => (at as isize).saturating_add(step).clamp(0, last) as usize,
+        (None, _) => 0,
+    })
+}
+
 /// What a key does in the list, when it has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ListKey {
@@ -1952,6 +1994,18 @@ mod tests {
             list_key(Key::ArrowUp, command, true, false),
             Some(ListKey::Up)
         );
+    }
+
+    #[test]
+    fn the_keyboard_moves_within_the_list() {
+        use super::moved;
+        assert_eq!(moved(None, 1, 5), Some(0));
+        assert_eq!(moved(Some(2), 1, 5), Some(3));
+        assert_eq!(moved(Some(4), 1, 5), Some(4), "stays on the last");
+        assert_eq!(moved(Some(0), -1, 5), Some(0), "stays on the first");
+        assert_eq!(moved(Some(3), isize::MIN, 5), Some(0));
+        assert_eq!(moved(None, isize::MAX, 5), Some(4));
+        assert_eq!(moved(Some(1), 1, 0), None);
     }
 
     #[test]
