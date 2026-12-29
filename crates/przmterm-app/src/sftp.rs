@@ -99,6 +99,13 @@ pub struct SftpBrowser {
     /// The ids of what takes the keys in the window: the list and the
     /// path field.
     keys_ids: [Option<egui::Id>; 2],
+    /// The window has the keys, as any other window in front: from when it
+    /// opens or is clicked until something outside it is (the terminal).
+    active: bool,
+    /// Esc with nothing selected: the window closes.
+    close: bool,
+    /// The list had the keyboard last frame.
+    list_had_keys: bool,
     /// Whether the list scrolled last frame: its bar then has a strip.
     list_overflows: bool,
     /// Where a Shift range starts: the last row clicked or moved to
@@ -285,6 +292,9 @@ impl SftpBrowser {
             // Opened, the window has the keys (not the terminal behind).
             refocus: true,
             keys_ids: [None, None],
+            active: true,
+            close: false,
+            list_had_keys: false,
             list_overflows: false,
             anchor: None,
             cursor: None,
@@ -447,15 +457,28 @@ impl SftpBrowser {
         .collapsible(false)
         .show(ctx, |ui| self.body(ui));
         crate::theme::hand_resize(ctx, window_id, response.as_ref(), size, min, max);
-        // A press on the window brings the keys to it: to the list, unless
-        // what was pressed takes them (the path field).
-        if let Some(r) = &response {
-            let rect = r.response.rect;
-            if ctx.input(|i| {
-                i.pointer.any_pressed()
-                    && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
-            }) {
+        // A press on the window brings the keys to it (to the list, unless
+        // what was pressed takes them: the path field); one on the
+        // terminal or another window takes them away. Presses on its own
+        // questions, menus and tooltips (in front of everything) change
+        // nothing.
+        if let Some(r) = &response
+            && self.ask.is_none()
+            && let Some(at) = ctx.input(|i| {
+                i.pointer
+                    .any_pressed()
+                    .then(|| i.pointer.interact_pos())
+                    .flatten()
+            })
+        {
+            if r.response.rect.contains(at) {
+                self.active = true;
                 self.refocus = true;
+            } else if ctx
+                .layer_id_at(at)
+                .is_none_or(|l| l.order <= egui::Order::Middle && l != r.response.layer_id)
+            {
+                self.active = false;
             }
         }
         // Files dropped on the window are uploaded to the current folder.
@@ -484,7 +507,12 @@ impl SftpBrowser {
             }
         }
         self.dialogs(ctx);
-        open
+        open && !std::mem::take(&mut self.close)
+    }
+
+    /// Whether the window has the keys (the terminal then has not).
+    pub fn has_keys(&self) -> bool {
+        self.active
     }
 
     fn body(&mut self, ui: &mut egui::Ui) {
@@ -789,14 +817,21 @@ impl SftpBrowser {
                 m.focused()
                     .is_some_and(|f| self.keys_ids.contains(&Some(f)))
             });
-            if std::mem::take(&mut self.refocus) && !ours && self.ask.is_none() {
+            // While the window is in use, the keys stay in it: back to the
+            // list whenever nothing of it has them.
+            let refocus = std::mem::take(&mut self.refocus) || self.active;
+            if refocus && !ours && self.ask.is_none() {
                 ui.memory_mut(|m| m.request_focus(keys));
             }
             if behind.clicked() {
                 ui.memory_mut(|m| m.request_focus(keys));
             }
             let mut jump_to = None;
-            if ui.memory(|m| m.has_focus(keys)) {
+            // The list's keys only once it had the keyboard the frame before:
+            // the key that just moved the keyboard to it (Esc in the path
+            // field) is not one of them.
+            let had = std::mem::replace(&mut self.list_had_keys, ui.memory(|m| m.has_focus(keys)));
+            if had && ui.memory(|m| m.has_focus(keys)) {
                 // The arrows, Tab and Esc are the list's: egui would
                 // otherwise move the keyboard to another control (of this
                 // window or not) or let go of it, and the terminal behind
@@ -857,7 +892,7 @@ impl SftpBrowser {
                         }
                         // Esc with nothing selected: the keys back to the
                         // terminal.
-                        ListKey::Leave => ui.memory_mut(|m| m.surrender_focus(keys)),
+                        ListKey::Close => self.close = true,
                         ListKey::Rename if live && selected.len() == 1 => {
                             let name = selected[0].0.clone();
                             self.ask = Some(Ask::Rename {
@@ -1843,14 +1878,14 @@ enum ListKey {
     Refresh,
     Up,
     Clear,
-    Leave,
+    Close,
 }
 
 /// The list's key for `key` with `m` held, if it is one. Ctrl on Windows
 /// and Linux is ⌘ on a Mac (`command`). On a Mac the key marked delete is
 /// Backspace: alone it goes up a folder, with ⌘ it deletes (as in Finder),
-/// and ⌘↑ goes up too. Esc clears the selection; with none, it leaves the
-/// list (the keys go back to the terminal).
+/// and ⌘↑ goes up too. Esc clears the selection; with none, it closes the
+/// window, as Esc closes the others.
 fn list_key(key: egui::Key, m: egui::Modifiers, mac: bool, any_selected: bool) -> Option<ListKey> {
     use egui::Key;
     let plain = m.is_none();
@@ -1866,7 +1901,7 @@ fn list_key(key: egui::Key, m: egui::Modifiers, mac: bool, any_selected: bool) -
         Key::ArrowUp if m.alt && !m.command && !m.shift => ListKey::Up,
         Key::ArrowUp if mac && command => ListKey::Up,
         Key::Escape if plain && any_selected => ListKey::Clear,
-        Key::Escape if plain => ListKey::Leave,
+        Key::Escape if plain => ListKey::Close,
         _ => return None,
     })
 }
@@ -2049,7 +2084,7 @@ mod tests {
             assert_eq!(list_key(Key::Escape, none, mac, true), Some(ListKey::Clear));
             assert_eq!(
                 list_key(Key::Escape, none, mac, false),
-                Some(ListKey::Leave)
+                Some(ListKey::Close)
             );
         }
         // ⌘⌫ deletes and ⌘↑ goes up on a Mac, as in Finder.

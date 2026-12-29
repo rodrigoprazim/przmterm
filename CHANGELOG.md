@@ -12,7 +12,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Keys in the file browser's list: Ctrl/⌘+A selects all, F2 renames,
   Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
   Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
-  with none, gives the keys back to the terminal).
+  with none, closes the window, as Esc closes the others).
 - Selecting in the file browser as in Windows: Shift+↑/↓ (and Shift+Home
   or End) stretches the selection from the last row clicked; Home and End
   go to the first and last rows; Ctrl/⌘+Shift+click adds the range to
@@ -62,10 +62,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   they no longer move the keyboard to the window's buttons or path, or out
   to the terminal (where F5 then typed `~`). Tab stays in the path field.
   After Rename, Delete or New folder the list has the keys again.
-- The file browser has the keys as it opens, and again when it is
-  clicked anywhere (its list, or the path field when that is clicked):
-  typing no longer goes to the terminal behind until something in it is
-  clicked.
+- The file browser has the keys as any window in front: from when it
+  opens, and when it is clicked anywhere, until the terminal (or another
+  window) is clicked; typing no longer goes to the terminal behind. It is
+  still not in the way: the terminal is a click away.
 
 ## [1.0.0] - 2026-12-28
 

@@ -6617,7 +6617,8 @@ impl PrzmApp {
             egui::CentralPanel::default().show(ui, |ui| self.locked_ui(ui));
             return;
         }
-        let modal = self.modal_open();
+        // A file browser in use has the keys, as a dialog has.
+        let modal = self.modal_open() || self.sftp_windows.iter().any(sftp::SftpBrowser::has_keys);
         // What was typed in the active pane, for "send to all".
         // Each pane draws in the font it asks for (loaded when first asked).
         for pane in &mut self.tabs[self.active_tab].panes {
