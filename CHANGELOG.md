@@ -7,6 +7,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The files of a build in GitHub Actions are named with the version
+  (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
