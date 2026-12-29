@@ -194,7 +194,7 @@ and, when a device is at hand, a serial console (Xmodem or Ymodem).
   down (2026-11-09) for lack of public adoption; apply again once the
   project has a following. Not required for 1.0: until then the executables
   are unsigned and the README explains SmartScreen
-- [ ] Release candidates `1.0.0-rc.N`
+- [x] Release candidates `1.0.0-rc.N` (rc.1 to rc.25)
 - [x] Configuration format declared stable (compatibility promise for 1.x):
   every file and key in [docs/CONFIG.md](docs/CONFIG.md); unknown keys are
   left out with a note instead of refusing the file; button groups are
