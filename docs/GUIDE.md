@@ -179,7 +179,7 @@ the session defaults. A session's or folder's settings (right-click ›
 | Authentication | User name, vault entry, key file, saving the password; *Advanced*: debug login |
 | SSH | Jump host, X11, tunnels; *Advanced*: legacy algorithms, SCP shell |
 | Serial port | Baud rate and the line (folders and defaults; a serial session has them on *Connection*) |
-| Terminal | Terminal type, Backspace, scrollback, font, colours, cursor |
+| Terminal | Terminal type, Backspace, scrollback (up to 128,000 lines), font, colours, cursor |
 | Keywords | The keyword set, and the sets themselves |
 | Automation | Command after login, logon script, triggers |
 | Logging | Log to file, folder, file name |
@@ -1183,7 +1183,7 @@ What comes along with each session: host, port, user name, key file, jump
 host, X11, port forwards (local and remote, with the address they listen on
 when one was given; those that take a port another of the session takes
 come in switched off), the serial line, terminal type, scrollback (up to
-100,000 lines), keepalive, anti-idle, auto-reconnect, the font and its size
+128,000 lines), keepalive, anti-idle, auto-reconnect, the font and its size
 when one was chosen, the colours of its colour scheme, the cursor's shape,
 blinking and colour, what Backspace sends, the log (its file name pattern,
 the time on each line) and the description; from PuTTY, Xshell and

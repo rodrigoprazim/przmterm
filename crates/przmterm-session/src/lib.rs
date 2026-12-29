@@ -63,6 +63,10 @@ pub const KNOWN_HOSTS_FILE: &str = "known_hosts";
 
 pub const DEFAULT_TERM_TYPE: &str = "xterm-256color";
 pub const DEFAULT_SCROLLBACK: usize = 10_000;
+/// The most lines of history a session keeps: more is taken as this. Each
+/// line holds the terminal's whole width, so a history with no limit can
+/// take gigabytes, and searching it stalls the window.
+pub const MAX_SCROLLBACK: usize = 128_000;
 /// Seconds between keepalives.
 pub const DEFAULT_KEEPALIVE: u32 = 30;
 /// Seconds without typing before the anti-idle text is sent.
@@ -1008,7 +1012,11 @@ impl Session {
                 .term_type
                 .clone()
                 .unwrap_or_else(|| DEFAULT_TERM_TYPE.to_string()),
-            scrollback: settings.terminal.scrollback.unwrap_or(DEFAULT_SCROLLBACK),
+            scrollback: settings
+                .terminal
+                .scrollback
+                .unwrap_or(DEFAULT_SCROLLBACK)
+                .min(MAX_SCROLLBACK),
             font: settings
                 .terminal
                 .font
@@ -2171,6 +2179,20 @@ fn load_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_saved_with_a_scrollback_above_the_most_keeps_the_most() {
+        let mut settings = SessionSettings {
+            host: Some("192.0.2.1".into()),
+            ..SessionSettings::default()
+        };
+        settings.terminal.scrollback = Some(999_999_999);
+        let s = Session::resolve("big", vec![], "big.toml", &settings).unwrap();
+        assert_eq!(s.scrollback, MAX_SCROLLBACK);
+        settings.terminal.scrollback = Some(500);
+        let s = Session::resolve("small", vec![], "small.toml", &settings).unwrap();
+        assert_eq!(s.scrollback, 500);
+    }
 
     #[test]
     fn colors_as_text() {
