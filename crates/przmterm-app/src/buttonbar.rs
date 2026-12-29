@@ -719,33 +719,21 @@ the prompt it answers, so a stray press does not show it on screen.",
         }
 
         if let Some(i) = self.delete_tab {
-            let mut done = None;
             let tab = &self.bar.tabs[i];
-            let shown = egui::Window::new("Delete group")
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(center)
-                .collapsible(false)
-                .resizable(false)
-                .show_fit(ctx, |ui| {
-                    ui.label(format!(
-                        "Delete the group {} and its {} button(s)?",
-                        tab.name,
-                        tab.buttons.len()
-                    ));
-                    ui.horizontal(|ui| {
-                        // It deletes: the keyboard starts on Cancel.
-                        done = crate::widgets::question_buttons(
-                            ui,
-                            ("Delete", crate::widgets::Yes::Danger),
-                            "Cancel",
-                            true,
-                        );
-                        if escape {
-                            done = Some(false);
-                        }
-                    });
-                });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            let intro = match tab.buttons.len() {
+                0 => "This group will be deleted:".to_string(),
+                1 => "This group and its button will be deleted:".to_string(),
+                n => format!("This group and its {n} buttons will be deleted:"),
+            };
+            let done = crate::widgets::ConfirmDelete::new(
+                "Delete button group",
+                &intro,
+                crate::widgets::Target::One {
+                    name: &tab.name,
+                    mono: false,
+                },
+            )
+            .show(ctx, egui::Id::unique("delete-button-group"), escape, |_| {});
             match done {
                 Some(true) => {
                     self.bar.tabs.remove(i);

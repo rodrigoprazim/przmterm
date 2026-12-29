@@ -3,7 +3,6 @@
 //! more), and what it opens: the script editor, and the questions before
 //! deleting.
 
-use crate::theme::FitScreen as _;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
@@ -367,87 +366,72 @@ impl PrzmApp {
     }
 
     fn script_delete_question(&mut self, ctx: &egui::Context, deletion: &ScriptDeletion) {
-        let (title, question, warning) = match deletion {
-            ScriptDeletion::Script(path) => {
-                let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                let users = self.script_users(path, false);
-                (
-                    "Delete script",
-                    format!("Delete the script “{name}”?"),
-                    users.map(|u| format!("{u} will not find it any more.")),
-                )
-            }
+        let (name, mono, intro, title, warning) = match deletion {
+            ScriptDeletion::Script(path) => (
+                path.file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                true,
+                "This script will be deleted:".to_string(),
+                "Delete script",
+                self.script_users(path, false)
+                    .map(|u| format!("{u} will not find it any more.")),
+            ),
             ScriptDeletion::Folder { dir, name, scripts } => (
-                "Delete folder",
+                name.clone(),
+                false,
                 match scripts {
-                    0 => format!("Delete the folder “{name}”?"),
-                    1 => format!("Delete the folder “{name}” and the script in it?"),
-                    n => format!("Delete the folder “{name}” and the {n} scripts in it?"),
+                    0 => "This folder will be deleted:".to_string(),
+                    1 => "This folder and the script in it will be deleted:".to_string(),
+                    n => format!("This folder and the {n} scripts in it will be deleted:"),
                 },
+                "Delete folder",
                 self.script_users(dir, true)
                     .map(|u| format!("{u} will not find their scripts any more.")),
             ),
         };
-        let mut keep_open = true;
-        let shown = egui::Window::new(title)
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .collapsible(false)
-            .resizable(false)
-            .show_fit(ctx, |ui| {
-                ui.label(question);
-                if let Some(w) = warning {
-                    ui.add_space(4.0);
-                    ui.colored_label(ui.visuals().warn_fg_color, w);
-                }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let answer = crate::widgets::question_buttons(
-                        ui,
-                        ("Delete", crate::widgets::Yes::Danger),
-                        "Cancel",
-                        true,
-                    );
-                    if answer == Some(false) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        keep_open = false;
-                    }
-                    if answer == Some(true) {
-                        let root = self.scripts.dir.clone();
-                        let result = match deletion {
-                            ScriptDeletion::Script(path) => scripts::delete_script(path)
-                                .and_then(|()| scripts::colors_deleted(&root, path, false)),
-                            ScriptDeletion::Folder { dir, .. } => {
-                                przmterm_session::delete_folder(dir)
-                                    .and_then(|()| scripts::colors_deleted(&root, dir, true))
-                            }
-                        };
-                        let gone = match deletion {
-                            ScriptDeletion::Script(path) => path.clone(),
-                            ScriptDeletion::Folder { dir, .. } => dir.clone(),
-                        };
-                        self.notice = Some(match result {
-                            Ok(()) => format!(
-                                "Deleted {}.",
-                                gone.file_stem().unwrap_or_default().to_string_lossy()
-                            ),
-                            Err(e) => format!("Cannot delete: {e}"),
-                        });
-                        // The editor of what was deleted closes.
-                        if self
-                            .script_editor
-                            .as_ref()
-                            .and_then(|e| e.path())
-                            .is_some_and(|p| p.starts_with(&gone))
-                        {
-                            self.script_editor = None;
-                        }
-                        keep_open = false;
-                        self.reload_scripts();
-                    }
-                });
+        let question = crate::widgets::ConfirmDelete {
+            warning: warning.as_deref(),
+            ..crate::widgets::ConfirmDelete::new(
+                title,
+                &intro,
+                crate::widgets::Target::One { name: &name, mono },
+            )
+        };
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let answer = question.show(ctx, egui::Id::unique("delete-script"), escape, |_| {});
+        if answer == Some(true) {
+            let root = self.scripts.dir.clone();
+            let result = match deletion {
+                ScriptDeletion::Script(path) => scripts::delete_script(path)
+                    .and_then(|()| scripts::colors_deleted(&root, path, false)),
+                ScriptDeletion::Folder { dir, .. } => przmterm_session::delete_folder(dir)
+                    .and_then(|()| scripts::colors_deleted(&root, dir, true)),
+            };
+            let gone = match deletion {
+                ScriptDeletion::Script(path) => path.clone(),
+                ScriptDeletion::Folder { dir, .. } => dir.clone(),
+            };
+            self.notice = Some(match result {
+                Ok(()) => format!(
+                    "Deleted {}.",
+                    gone.file_stem().unwrap_or_default().to_string_lossy()
+                ),
+                Err(e) => format!("Cannot delete: {e}"),
             });
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
-        if !keep_open {
+            // The editor of what was deleted closes.
+            if self
+                .script_editor
+                .as_ref()
+                .and_then(|e| e.path())
+                .is_some_and(|p| p.starts_with(&gone))
+            {
+                self.script_editor = None;
+            }
+            self.reload_scripts();
+        }
+        if answer.is_some() {
             self.script_deletion = None;
         }
     }

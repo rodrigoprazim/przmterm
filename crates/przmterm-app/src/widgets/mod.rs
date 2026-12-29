@@ -4,6 +4,7 @@
 
 mod buttons;
 mod choice;
+mod confirm;
 mod fields;
 mod layout;
 
@@ -11,6 +12,7 @@ pub use buttons::{
     Yes, colored_button, primary_button, question_buttons, readable_on, secondary_button,
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
+pub use confirm::{ConfirmDelete, Target, WIDTH as DIALOG_WIDTH, titled};
 pub use fields::{
     Field, Pick, mono_field, path_field, path_field_labelled, path_or_folder_field, text_field,
 };

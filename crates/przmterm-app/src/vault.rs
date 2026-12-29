@@ -743,37 +743,30 @@ impl VaultUi {
         let Some((name, users)) = self.delete.clone() else {
             return;
         };
-        let mut done = None;
-        let shown = egui::Window::new("Delete entry")
-            .pivot(egui::Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .collapsible(false)
-            .resizable(false)
-            .show_fit(ctx, |ui| {
-                ui.label(format!("Delete the vault entry {name}?"));
-                if users > 0 {
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        format!(
-                            "{users} session or folder file(s) use it. They will fail to \
-                             connect until they get another entry."
-                        ),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    // It deletes: the keyboard starts on Cancel.
-                    done = crate::widgets::question_buttons(
-                        ui,
-                        ("Delete", crate::widgets::Yes::Danger),
-                        "Cancel",
-                        true,
-                    );
-                    if escape {
-                        done = Some(false);
-                    }
-                });
-            });
-        crate::widgets::keep_focus_in(ctx, shown.as_ref());
+        let warning = match users {
+            0 => None,
+            1 => Some(
+                "1 session or folder file uses it. It will fail to connect until it gets \
+                 another entry."
+                    .to_string(),
+            ),
+            n => Some(format!(
+                "{n} session or folder files use it. They will fail to connect until they \
+                 get another entry."
+            )),
+        };
+        let done = crate::widgets::ConfirmDelete {
+            warning: warning.as_deref(),
+            ..crate::widgets::ConfirmDelete::new(
+                "Delete vault entry",
+                "This vault entry will be deleted:",
+                crate::widgets::Target::One {
+                    name: &name,
+                    mono: false,
+                },
+            )
+        }
+        .show(ctx, egui::Id::unique("delete-vault-entry"), escape, |_| {});
         match done {
             Some(true) => {
                 if let Some(vault) = &mut self.vault {
