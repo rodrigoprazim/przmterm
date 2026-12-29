@@ -783,7 +783,7 @@ impl SftpBrowser {
             // When the list scrolls, it has that strip at the right: the
             // columns (headers and rows alike) end before it, so the lines
             // between columns stay in line with the headers.
-            ui.spacing_mut().scroll = quiet_scroll();
+            ui.spacing_mut().scroll = crate::theme::quiet_scroll();
             let strip = if self.list_overflows {
                 scroll_bar_width(&ui.spacing().scroll)
             } else {
@@ -1066,7 +1066,7 @@ impl SftpBrowser {
                 .max_height(list_h)
                 .auto_shrink([false, false]);
             let autoscroll = self.autoscroll;
-            let list = quiet_scroll_area(ui, area, |ui| {
+            let list = crate::theme::quiet_scroll_area(ui, area, |ui| {
                 // The selection box dragged past the edge scrolls the list.
                 if autoscroll != 0.0 {
                     ui.scroll_with_delta(egui::vec2(0.0, autoscroll));
@@ -1475,7 +1475,7 @@ impl SftpBrowser {
                 .min_scrolled_height(self.transfers.len().min(4) as f32 * ROW_HEIGHT)
                 // The whole width of the panel, not just what the rows ask.
                 .auto_shrink([false, true]);
-            quiet_scroll_area(ui, area, |ui| {
+            crate::theme::quiet_scroll_area(ui, area, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // The name takes about two fifths, the bar the rest.
                 let width = ui.available_width();
@@ -2000,41 +2000,6 @@ fn list_panel() -> egui::Frame {
         .inner_margin(4)
 }
 
-/// `area` with the quiet scroll bar: its handle in greys (a solid bar takes
-/// the controls' colours), the contents keeping the usual ones.
-fn quiet_scroll_area<R>(
-    ui: &mut egui::Ui,
-    area: egui::ScrollArea,
-    contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::scroll_area::ScrollAreaOutput<R> {
-    let pal = crate::theme::p();
-    ui.scope(|ui| {
-        let widgets = ui.visuals().widgets.clone();
-        ui.spacing_mut().scroll = quiet_scroll();
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.bg_fill = pal.border_strong;
-        w.hovered.bg_fill = pal.text_disabled;
-        w.active.bg_fill = pal.text_secondary;
-        area.show(ui, |ui| {
-            ui.visuals_mut().widgets = widgets;
-            contents(ui)
-        })
-    })
-    .inner
-}
-
-/// The list's scroll bar: beside the rows, not over them; thin, and a grey
-/// that shows at rest without standing out on the dark.
-fn quiet_scroll() -> egui::style::ScrollStyle {
-    egui::style::ScrollStyle {
-        foreground_color: false,
-        bar_width: 6.0,
-        bar_inner_margin: 4.0,
-        bar_outer_margin: 2.0,
-        ..crate::theme::visible_scroll()
-    }
-}
-
 /// The status line's left part: how many items there are (and how many
 /// are hidden), or how many are selected and what their files weigh (a
 /// folder's size is not known).
@@ -2116,7 +2081,7 @@ mod tests {
         assert!(!area.contains(egui::pos2(list.right() - 1.0, 100.0)));
         assert!(area.contains(egui::pos2(list.right() - bar - 1.0, 100.0)));
         // A solid bar is outside the list's rectangle: nothing to leave out.
-        let solid = crate::theme::visible_scroll();
+        let solid = crate::theme::quiet_scroll();
         assert_eq!(super::box_area(list, true, &solid), list);
     }
 

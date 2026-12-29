@@ -159,21 +159,20 @@ impl ImportWizard {
                     .max(120.0);
                 crate::importui::well(ui, |ui| {
                     // A bar that shows there is more below.
-                    ui.spacing_mut().scroll = crate::theme::visible_scroll();
-                    egui::ScrollArea::vertical()
+                    let area = egui::ScrollArea::vertical()
                         .min_scrolled_height(height)
                         .max_height(height)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            // Long names are cut ("…", whole on hover), so a
-                            // long list never widens the window.
-                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            self.sessions_ui(ui);
-                            self.keywords_ui(ui);
-                            self.buttons_ui(ui);
-                            self.other_ui(ui);
-                        });
+                        .auto_shrink([false, false]);
+                    crate::theme::quiet_scroll_area(ui, area, |ui| {
+                        // Long names are cut ("…", whole on hover), so a
+                        // long list never widens the window.
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        self.sessions_ui(ui);
+                        self.keywords_ui(ui);
+                        self.buttons_ui(ui);
+                        self.other_ui(ui);
+                    });
                 });
                 if already > 0 {
                     ui.add_space(10.0);

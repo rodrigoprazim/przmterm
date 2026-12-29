@@ -22,6 +22,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The Import list and the Setup Assistant's pages scroll with the file
+  browser's scroll bar: thin and grey, beside the content, shown at rest.
 - The files of a build in GitHub Actions are named with the version
   (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
 - Every question before deleting (sessions, folders, files on a server,
