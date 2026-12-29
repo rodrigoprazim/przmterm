@@ -943,7 +943,7 @@ pub(crate) fn follow_selection(ui: &egui::Ui, id: egui::Id) {
 /// How far the view moves this frame (`dt` seconds) with the pointer at
 /// `pointer` and the view at `view`: nothing inside it, more the further
 /// past an edge.
-fn edge_scroll(pointer: egui::Pos2, view: egui::Rect, dt: f32) -> egui::Vec2 {
+pub(crate) fn edge_scroll(pointer: egui::Pos2, view: egui::Rect, dt: f32) -> egui::Vec2 {
     let past = |at: f32, low: f32, high: f32| {
         if at < low {
             at - low

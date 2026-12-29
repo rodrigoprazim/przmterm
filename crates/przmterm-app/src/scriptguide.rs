@@ -316,31 +316,33 @@ impl ScriptGuide {
                 if to_top {
                     scroll = scroll.vertical_scroll_offset(0.0);
                 }
+                // How much of the page is seen (the area takes all the room).
+                let seen = ui.available_height();
                 scroll.show(ui, |ui| {
-                    ui.set_max_width(ui.available_width() - SCROLL_ROOM);
-                    // Where the page starts and how much of it is seen, not
-                    // moved by scrolling.
-                    let top = ui.min_rect().top();
-                    let seen = ui.clip_rect().height();
-                    ui.label(
-                        egui::RichText::new(title)
-                            .font(title_font())
-                            .color(p().text_primary),
-                    );
-                    ui.add_space(TITLE_GAP);
-                    for (i, paragraph) in text.split("\n\n").enumerate() {
-                        if i > 0 {
-                            ui.add_space(PARAGRAPH_GAP);
+                    crate::theme::follow_text_selection(ui, |ui| {
+                        ui.set_max_width(ui.available_width() - SCROLL_ROOM);
+                        // Where the page starts, not moved by scrolling.
+                        let top = ui.min_rect().top();
+                        ui.label(
+                            egui::RichText::new(title)
+                                .font(title_font())
+                                .color(p().text_primary),
+                        );
+                        ui.add_space(TITLE_GAP);
+                        for (i, paragraph) in text.split("\n\n").enumerate() {
+                            if i > 0 {
+                                ui.add_space(PARAGRAPH_GAP);
+                            }
+                            ui.label(egui::RichText::new(paragraph).color(p().text_primary));
                         }
-                        ui.label(egui::RichText::new(paragraph).color(p().text_primary));
-                    }
-                    ui.add_space(CODE_GAP);
-                    let used = ui.cursor().top() - top;
-                    // Less the box's border and the gap egui leaves after
-                    // it (its padding is inside its scrolling).
-                    let room = seen - used - PAGE_END_GAP - 2.0 - ui.spacing().item_spacing.y;
-                    self.code_box(ui, room.max(CODE_MIN_HEIGHT));
-                    ui.add_space(PAGE_END_GAP);
+                        ui.add_space(CODE_GAP);
+                        let used = ui.cursor().top() - top;
+                        // Less the box's border and the gap egui leaves after
+                        // it (its padding is inside its scrolling).
+                        let room = seen - used - PAGE_END_GAP - 2.0 - ui.spacing().item_spacing.y;
+                        self.code_box(ui, room.max(CODE_MIN_HEIGHT));
+                        ui.add_space(PAGE_END_GAP);
+                    })
                 });
             },
         );

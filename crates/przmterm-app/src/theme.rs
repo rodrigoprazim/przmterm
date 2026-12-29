@@ -891,27 +891,117 @@ pub fn quiet_scroll() -> egui::style::ScrollStyle {
     }
 }
 
+/// [`quiet_scroll`], thinner and closer to the edge, for a card whose
+/// own margins hold the bar (a release's notes).
+pub fn thin_scroll() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        bar_width: 4.0,
+        bar_inner_margin: 8.0,
+        bar_outer_margin: 0.0,
+        ..quiet_scroll()
+    }
+}
+
 /// `area` with the [`quiet_scroll`] bar: its handle in greys, the contents
-/// keeping the usual colours of their controls.
+/// keeping the usual colours of their controls. Text selected with the
+/// mouse in it follows the pointer past its edges
+/// ([`follow_text_selection`]).
 pub fn quiet_scroll_area<R>(
     ui: &mut egui::Ui,
     area: egui::ScrollArea,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
+    quiet_scroll_area_with(ui, area, quiet_scroll(), contents)
+}
+
+/// [`quiet_scroll_area`] with the bar sized by `style`.
+pub fn quiet_scroll_area_with<R>(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    style: egui::style::ScrollStyle,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
     let pal = p();
     ui.scope(|ui| {
         let widgets = ui.visuals().widgets.clone();
-        ui.spacing_mut().scroll = quiet_scroll();
+        ui.spacing_mut().scroll = style;
         let w = &mut ui.visuals_mut().widgets;
         w.inactive.bg_fill = pal.border_strong;
         w.hovered.bg_fill = pal.text_disabled;
         w.active.bg_fill = pal.text_secondary;
         area.show(ui, |ui| {
             ui.visuals_mut().widgets = widgets;
-            contents(ui)
+            follow_text_selection(ui, contents)
         })
     })
     .inner
+}
+
+/// Text selected with the mouse in a scroll area, `contents` being what
+/// goes in it, follows the pointer past the top or the bottom: the area
+/// scrolls that way, faster the further past, and the selection runs on
+/// with it.
+///
+/// egui only selects in texts in view, and lets a selection go when its
+/// start scrolls out; while a selection made here lasts (until a press
+/// somewhere else), every text of the area counts as in view (painted,
+/// still, only inside it).
+pub fn follow_text_selection<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let view = ui.clip_rect();
+    let mine = ui.scope_id().with("follow-text-selection");
+    let (down, pressed, here) = ui.input(|i| {
+        (
+            i.pointer.primary_down(),
+            i.pointer.any_pressed(),
+            i.pointer.press_origin().is_some_and(|at| view.contains(at)),
+        )
+    });
+    let selection = ui
+        .ctx()
+        .with_plugin(|s: &mut egui::text_selection::LabelSelectionState| s.has_selection())
+        .unwrap_or(false);
+    let was = ui.data(|d| d.get_temp::<bool>(mine).unwrap_or(false));
+    let selecting = selection && ((down && here) || (was && !(pressed && !here)));
+    if selecting != was {
+        ui.data_mut(|d| d.insert_temp(mine, selecting));
+    }
+    if !selecting {
+        return contents(ui);
+    }
+    let layer = ui.layer_id();
+    let first = ui
+        .ctx()
+        .graphics_mut(|g| g.get(layer).map(|list| list.next_idx().0))
+        .unwrap_or(0);
+    ui.set_clip_rect(egui::Rect::from_x_y_ranges(
+        view.x_range(),
+        egui::Rangef::EVERYTHING,
+    ));
+    let inner = contents(ui);
+    ui.set_clip_rect(view);
+    ui.ctx().graphics_mut(|g| {
+        if let Some(list) = g.get_mut(layer) {
+            for i in first..list.next_idx().0 {
+                list.mutate_shape(egui::layers::ShapeIdx(i), |shape| {
+                    shape.clip_rect = shape.clip_rect.intersect(view);
+                });
+            }
+        }
+    });
+    if down
+        && here
+        && let Some(pointer) = ui.input(|i| i.pointer.latest_pos())
+    {
+        let step = crate::scripteditor::edge_scroll(pointer, view, ui.input(|i| i.stable_dt)).y;
+        if step != 0.0 {
+            ui.scroll_with_delta_animation(
+                egui::vec2(0.0, -step),
+                egui::style::ScrollAnimation::none(),
+            );
+            ui.ctx().request_repaint();
+        }
+    }
+    inner
 }
 
 /// `want` points, or less when PrzmTerm's window is too narrow for it: the
@@ -953,7 +1043,7 @@ impl FitScreen for egui::Window<'_> {
                 .max_height(tallest)
                 .min_scrolled_height(tallest)
                 .auto_shrink([true, true])
-                .show(ui, add)
+                .show(ui, |ui| follow_text_selection(ui, add))
                 .inner
         });
         keep_placed(ctx, shown.as_ref());
@@ -1224,6 +1314,85 @@ pub fn keep_placed<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Selects text with the mouse from the top of a scroll area 100
+    /// points tall down to 60 points under it, held there for half a
+    /// second, then copies it: whether text was still selected on letting
+    /// go, and what was copied.
+    fn select_past_the_bottom(follow: bool) -> (bool, String) {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::base_definitions());
+        let mut time = 0.0;
+        let mut copied = String::new();
+        let mut run = |events: Vec<egui::Event>| {
+            time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 400.0),
+                )),
+                time: Some(time),
+                predicted_dt: 1.0 / 60.0,
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(100.0)
+                    .show(ui, |ui| {
+                        let lines = |ui: &mut egui::Ui| {
+                            for i in 0..40 {
+                                ui.label(format!("line {i}"));
+                            }
+                        };
+                        if follow {
+                            follow_text_selection(ui, lines);
+                        } else {
+                            lines(ui);
+                        }
+                    });
+            });
+            out.textures_delta.clear();
+            for command in out.platform_output.commands {
+                if let egui::OutputCommand::CopyText(text) = command {
+                    copied = text;
+                }
+            }
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let start = egui::pos2(12.0, 8.0);
+        let below = egui::pos2(30.0, 160.0);
+        run(vec![]);
+        run(vec![egui::Event::PointerMoved(start)]);
+        run(vec![button(start, true)]);
+        for _ in 0..30 {
+            run(vec![egui::Event::PointerMoved(below)]);
+        }
+        run(vec![button(below, false)]);
+        let selected = ctx
+            .with_plugin(|s: &mut egui::text_selection::LabelSelectionState| s.has_selection())
+            .unwrap_or(false);
+        run(vec![egui::Event::Copy]);
+        (selected, copied)
+    }
+
+    #[test]
+    fn selecting_text_past_a_scroll_areas_edge_scrolls_and_keeps_the_selection() {
+        let (selected, copied) = select_past_the_bottom(true);
+        assert!(selected, "the selection was let go");
+        // Lines 0 to 5 are in view at first: the rest came in by scrolling,
+        // the start still selected.
+        assert!(copied.contains("e 0\nline 1\n"), "{copied:?}");
+        assert!(copied.contains("line 20"), "{copied:?}");
+        // egui alone stops at the edge.
+        let (_, alone) = select_past_the_bottom(false);
+        assert!(!alone.contains("line 8"), "{alone:?}");
+    }
 
     #[test]
     fn a_backdrop_lets_the_desktop_through_as_the_compositor_reads_it() {

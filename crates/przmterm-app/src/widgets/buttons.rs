@@ -103,13 +103,15 @@ pub fn question_buttons_with(
         let by_keys = ui.input(|i| i.pointer.time_since_last_click() > 0.3);
         let at_first = look.ring_at_first || by_keys;
         let ring = ui.data(|d| d.get_temp(ring_key)).unwrap_or(at_first);
-        let quiet = !ring;
+        // egui draws a button with the keyboard as pressed, with a blue
+        // edge: never here, the halo alone says where the keyboard is
+        // (one ring, not two).
         let mut yes_fills = fills;
-        if quiet && !careful && !ui.input(|i| i.pointer.any_down()) {
+        if !ui.input(|i| i.pointer.any_down()) {
             yes_fills[2] = fills[0];
         }
         let yes_button = filled_plain(ui, yes.0, yes_fills, pal.on_primary);
-        let no_button = secondary_plain(ui, no, quiet && careful);
+        let no_button = secondary_plain(ui, no, true);
         let opened = focus_when_shown(ui, if careful { &no_button } else { &yes_button });
         let mut ring = ring;
         if opened {

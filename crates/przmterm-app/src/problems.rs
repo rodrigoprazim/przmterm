@@ -106,12 +106,14 @@ impl Problems {
                 egui::ScrollArea::vertical()
                     .max_height(ctx.content_rect().height() * 0.6)
                     .show(ui, |ui| {
-                        for (i, error) in errors.iter().enumerate() {
-                            if i > 0 {
-                                ui.separator();
+                        crate::theme::follow_text_selection(ui, |ui| {
+                            for (i, error) in errors.iter().enumerate() {
+                                if i > 0 {
+                                    ui.separator();
+                                }
+                                fix = fix.take().or(self.problem(ui, error, config_dir));
                             }
-                            fix = fix.take().or(self.problem(ui, error, config_dir));
-                        }
+                        })
                     });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {

@@ -77,6 +77,7 @@ ICONS = [
     "ungroup",
     "radio-tower",
     "hash",
+    "external-link",
 ]
 
 

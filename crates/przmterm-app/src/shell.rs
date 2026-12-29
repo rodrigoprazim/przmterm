@@ -164,9 +164,11 @@ impl Shell {
                                     .id_salt(self.id.with("page"))
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
-                                        ui.set_max_width(ui.available_width() - SPACE_8);
-                                        page(ui);
-                                        ui.add_space(SPACE_16);
+                                        crate::theme::follow_text_selection(ui, |ui| {
+                                            ui.set_max_width(ui.available_width() - SPACE_8);
+                                            page(ui);
+                                            ui.add_space(SPACE_16);
+                                        })
                                     });
                             },
                         );

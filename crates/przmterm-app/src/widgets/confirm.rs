@@ -154,6 +154,110 @@ pub fn question_window<R>(
     (shown.inner, beside)
 }
 
+/// How wide every alert's contents are: the same for all, whatever the
+/// length of their words.
+pub const ALERT_WIDTH: f32 = 400.0;
+
+/// An alert (Close tab?, Quit PrzmTerm?…), all of it but the window: on
+/// one left edge, a warning mark centred on the first line with the text
+/// beside it; under them, across the whole width, a note of what else it
+/// stops (a tinted strip with a bar at its left); then a thin line and the
+/// buttons at the right. `careful`: the keyboard starts on Cancel (an
+/// action that cannot be undone), so Enter does not do it. The answer
+/// given this frame, if any (Esc is the caller's, as with every question).
+pub fn alert(
+    ui: &mut egui::Ui,
+    text: &str,
+    note: Option<&str>,
+    yes: (&str, super::Yes),
+    no: &str,
+    careful: bool,
+) -> Option<bool> {
+    let pal = p();
+    ui.set_width(theme::dialog_width(ui, ALERT_WIDTH));
+    // The gaps are the ones below, not egui's.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let size = 18.0;
+        let (slot, _) =
+            ui.allocate_exact_size(egui::vec2(size, line.max(size)), egui::Sense::hover());
+        let mark = egui::Rect::from_center_size(
+            egui::pos2(slot.center().x, slot.top() + line / 2.0),
+            egui::vec2(size, size),
+        );
+        crate::icons::draw(ui.painter(), crate::icons::Icon::Warning, mark, pal.warning);
+        ui.add(egui::Label::new(text).wrap());
+    });
+    if let Some(note) = note {
+        ui.add_space(12.0);
+        let shown = egui::Frame::new()
+            .fill(pal.warning.gamma_multiply(0.07))
+            .corner_radius(4)
+            .inner_margin(egui::Margin {
+                left: 13,
+                right: 10,
+                top: 6,
+                bottom: 6,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(RichText::new(note).color(pal.text_primary)).wrap());
+            });
+        let r = shown.response.rect;
+        ui.painter().rect_filled(
+            egui::Rect::from_min_max(r.min, egui::pos2(r.left() + 3.0, r.bottom())),
+            egui::CornerRadius {
+                nw: 4,
+                sw: 4,
+                ne: 0,
+                se: 0,
+            },
+            pal.warning,
+        );
+    }
+    ui.add_space(16.0);
+    let y = ui.cursor().top();
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        y,
+        egui::Stroke::new(1.0, pal.border_subtle),
+    );
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        super::buttons::question_buttons_with(
+            ui,
+            yes,
+            no,
+            careful,
+            super::buttons::Look {
+                ring_at_first: false,
+            },
+        )
+    })
+    .inner
+}
+
+/// "1 connected session" or "3 connected sessions".
+pub fn connected_sessions(n: usize) -> String {
+    if n == 1 {
+        "1 connected session".to_string()
+    } else {
+        format!("{n} connected sessions")
+    }
+}
+
+/// The note of an alert when file transfers would stop.
+pub fn transfers_stop(n: usize) -> String {
+    if n == 1 {
+        "1 file transfer is running and will stop.".to_string()
+    } else {
+        format!("{n} file transfers are running and will stop.")
+    }
+}
+
 /// The name (or names), on a slightly different ground: one name wraps
 /// when long, each of a list is cut short with … (the whole of it on
 /// hover).
