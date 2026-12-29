@@ -1617,6 +1617,11 @@ fn log_choice(dir: &std::path::Path) -> setup::LogChoice {
         enabled: defaults.log.enabled.unwrap_or(true),
         dir: defaults.log.dir,
         timestamp: defaults.log.timestamp.unwrap_or(false),
+        scrollback: defaults
+            .terminal
+            .scrollback
+            .unwrap_or(przmterm_session::DEFAULT_SCROLLBACK)
+            .min(przmterm_session::MAX_SCROLLBACK),
     }
 }
 
@@ -1901,6 +1906,9 @@ impl PrzmApp {
             defaults.log.enabled = (!choice.enabled).then_some(false);
             defaults.log.dir = choice.dir.clone();
             defaults.log.timestamp = choice.timestamp.then_some(true);
+            defaults.terminal.scrollback = (choice.scrollback
+                != przmterm_session::DEFAULT_SCROLLBACK)
+                .then_some(choice.scrollback);
         });
     }
 

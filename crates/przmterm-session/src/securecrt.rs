@@ -27,9 +27,9 @@ use crate::{
     Backspace, CursorShape, DEFAULT_KEEPALIVE, LogSettings, SessionSettings, TerminalSettings,
 };
 
-/// Scrollback above this many lines is capped on import (SecureCRT allows
-/// far more than is sensible to keep in memory per pane).
-pub const MAX_SCROLLBACK: usize = 100_000;
+/// Scrollback above PrzmTerm's most is capped on import too (SecureCRT
+/// allows far more than is sensible to keep in memory per pane).
+pub use crate::MAX_SCROLLBACK;
 
 /// One value of a SecureCRT setting.
 #[derive(Debug, Clone, PartialEq, Eq)]

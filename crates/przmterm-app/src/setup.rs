@@ -107,13 +107,28 @@ pub enum SetupResult {
     Close,
 }
 
-/// The log choices, for the session defaults.
+/// What is kept of the sessions (logs, history), for the session defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogChoice {
     pub enabled: bool,
     /// `None`: the default folder, `<settings>/logs`.
     pub dir: Option<String>,
     pub timestamp: bool,
+    /// Lines of history each session keeps.
+    pub scrollback: usize,
+}
+
+/// Width of the history field: a number of up to six digits.
+const HISTORY_WIDTH: f32 = 96.0;
+
+/// The lines of history typed in the assistant: empty (or not a number) is
+/// the default; more than the most is the most.
+fn history(text: &str) -> usize {
+    text.trim()
+        .parse::<usize>()
+        .ok()
+        .unwrap_or(przmterm_session::DEFAULT_SCROLLBACK)
+        .min(przmterm_session::MAX_SCROLLBACK)
 }
 
 /// The terminal's colours and cursor, for the session defaults.
@@ -181,6 +196,8 @@ pub struct SetupWizard {
     log: LogChoice,
     /// What the log folder field holds.
     log_dir: String,
+    /// The history field as typed: empty is the default.
+    scrollback: String,
     term: TermChoice,
 }
 
@@ -193,6 +210,11 @@ impl SetupWizard {
             copy_on_select: prefs.mouse.copy_on_select,
             paste: prefs.mouse.paste.then_some(prefs.mouse.paste_button),
             log_dir: log.dir.clone().unwrap_or_default(),
+            scrollback: if log.scrollback == przmterm_session::DEFAULT_SCROLLBACK {
+                String::new()
+            } else {
+                log.scrollback.to_string()
+            },
             log,
             term,
         }
@@ -214,6 +236,7 @@ impl SetupWizard {
                 let dir = self.log_dir.trim();
                 SetupResult::Logging(LogChoice {
                     dir: (!dir.is_empty()).then(|| dir.to_string()),
+                    scrollback: history(&self.scrollback),
                     ..self.log.clone()
                 })
             }
@@ -478,6 +501,33 @@ impl SetupWizard {
                 );
             });
         });
+        ui.add_space(GROUP_GAP);
+        group(ui, "History", |ui| {
+            let most = przmterm_session::MAX_SCROLLBACK;
+            option_row(
+                ui,
+                "Lines kept",
+                &format!("What each session keeps to scroll back to, up to {most}"),
+                |ui| {
+                    let field = crate::widgets::Field::new(&mut self.scrollback)
+                        .hint(&przmterm_session::DEFAULT_SCROLLBACK.to_string())
+                        .mono()
+                        .width(HISTORY_WIDTH)
+                        .show(ui);
+                    // More than the most becomes the most, once the field
+                    // is left.
+                    if !field.has_focus()
+                        && self
+                            .scrollback
+                            .trim()
+                            .parse::<usize>()
+                            .is_ok_and(|n| n > most)
+                    {
+                        self.scrollback = most.to_string();
+                    }
+                },
+            );
+        });
         SetupResult::Open
     }
 }
@@ -671,7 +721,8 @@ fn group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
             ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
-    ui.add_space(GROUP_GAP);
+    // No room after it: what follows (a group, a note) makes its own, so
+    // the last of a page does not make it scroll for nothing.
 }
 
 /// The line between two options in a card, with room above and below.
@@ -896,6 +947,7 @@ fn done_step(ui: &mut egui::Ui) -> SetupResult {
 
 /// Words under a card, in the secondary colour.
 fn note(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(GROUP_GAP);
     ui.add_space(NOTE_GAP);
     ui.label(egui::RichText::new(text).color(crate::theme::p().text_secondary));
 }
@@ -908,6 +960,14 @@ mod tests {
     /// Every step drawn, to look at
     /// (`cargo test -p przmterm-app snapshot -- --ignored`).
     #[test]
+    fn the_history_typed_is_the_default_when_empty_and_never_above_the_most() {
+        assert_eq!(history(""), przmterm_session::DEFAULT_SCROLLBACK);
+        assert_eq!(history("lots"), przmterm_session::DEFAULT_SCROLLBACK);
+        assert_eq!(history(" 50000 "), 50_000);
+        assert_eq!(history("999999999"), przmterm_session::MAX_SCROLLBACK);
+    }
+
+    #[test]
     #[ignore]
     fn snapshot_setup() {
         let prefs = Preferences::default();
@@ -915,6 +975,7 @@ mod tests {
             enabled: true,
             dir: None,
             timestamp: false,
+            scrollback: przmterm_session::DEFAULT_SCROLLBACK,
         };
         let term = TermChoice {
             background: przmterm_session::DEFAULT_BACKGROUND,
