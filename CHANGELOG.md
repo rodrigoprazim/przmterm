@@ -12,10 +12,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The files of a build in GitHub Actions are named with the version
   (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
 - Every question before deleting (sessions, folders, files on a server,
-  scripts, vault entries, keyword sets, button groups) looks the same: the
-  title on a band, the name set apart (file names in a fixed-width font),
-  what else it affects, "This can't be undone.", and Cancel / Delete at
-  the bottom right, always as wide. Long lists show their first ten names.
+  scripts, vault entries, keyword sets, button groups) looks the same: a
+  window with the usual title bar, fixed in the middle over the dimmed
+  app (a click beside it cancels), the name set apart (file names in a
+  fixed-width font), what else it affects, "This can't be undone.", and
+  Cancel / Delete at the bottom right, always as wide. Long lists show
+  their first ten names.
   The keyboard still starts on Cancel, its ring shown when the question
   was opened from the keyboard (Delete), or once Tab or an arrow is
   pressed. Renaming a keyword set asks in the same layout.
