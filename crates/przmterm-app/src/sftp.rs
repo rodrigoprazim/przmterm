@@ -1651,36 +1651,38 @@ impl SftpBrowser {
             Ask::Rename { .. } => "Rename",
             Ask::Delete(_) => return,
         };
-        let modal = egui::Modal::new(egui::Id::unique(("sftp-ask", self.id)))
-            .frame(crate::widgets::ConfirmDelete::frame(&ctx.global_style()))
-            .show(ctx, |ui| {
-                crate::widgets::titled(ui, title, crate::widgets::DIALOG_WIDTH, |ui| {
-                    match ask {
-                        Ask::Password { why, text } => {
-                            ui.add(egui::Label::new(why.as_str()).wrap());
-                            ui.add_space(6.0);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut **text)
-                                    .password(true)
-                                    .desired_width(f32::INFINITY),
-                            )
-                            .request_focus();
-                        }
-                        Ask::NewFolder(name) => {
-                            ui.label("Name:");
-                            ui.add_space(6.0);
-                            ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
-                                .request_focus();
-                        }
-                        Ask::Rename { to, .. } => {
-                            ui.label("New name:");
-                            ui.add_space(6.0);
-                            ui.add(egui::TextEdit::singleline(to).desired_width(f32::INFINITY))
-                                .request_focus();
-                        }
-                        Ask::Delete(_) => {}
+        let (_, beside) = crate::widgets::question_window(
+            ctx,
+            egui::Id::unique(("sftp-ask", self.id)),
+            title,
+            |ui| {
+                match ask {
+                    Ask::Password { why, text } => {
+                        ui.add(egui::Label::new(why.as_str()).wrap());
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut **text)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        )
+                        .request_focus();
                     }
-                    ui.add_space(20.0);
+                    Ask::NewFolder(name) => {
+                        ui.label("Name:");
+                        ui.add_space(6.0);
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
+                            .request_focus();
+                    }
+                    Ask::Rename { to, .. } => {
+                        ui.label("New name:");
+                        ui.add_space(6.0);
+                        ui.add(egui::TextEdit::singleline(to).desired_width(f32::INFINITY))
+                            .request_focus();
+                    }
+                    Ask::Delete(_) => {}
+                }
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let ok = match ask {
@@ -1697,8 +1699,9 @@ impl SftpBrowser {
                         }
                     });
                 });
-            });
-        if done.is_none() && modal.backdrop_response.clicked() {
+            },
+        );
+        if done.is_none() && beside {
             done = Some(false);
         }
         // Its own questions closed, the list has the keys again (the
