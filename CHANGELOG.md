@@ -19,6 +19,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   The keyboard still starts on Cancel, its ring shown only once Tab or an
   arrow is pressed. Renaming a keyword set asks in the same layout.
 
+### Fixed
+
+- Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
+  and no longer selects the files under the pointer as well.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

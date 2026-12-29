@@ -955,7 +955,9 @@ impl SftpBrowser {
             headers[0].bottom() + ui.spacing().item_spacing.y / 2.0,
             line,
         );
-        self.box_select(ui, list.inner_rect, &rows, multi);
+        let overflows = list.content_size.y > list.inner_rect.height();
+        let area = box_area(list.inner_rect, overflows, &ui.spacing().scroll);
+        self.box_select(ui, area, &rows, multi);
         if let Some(d) = open_dir {
             self.go(&d);
         }
@@ -1464,8 +1466,35 @@ fn find_typed(names: &[(String, bool)], typed: &str) -> Option<usize> {
         .position(|(n, _)| n.to_lowercase().starts_with(&typed))
 }
 
+/// Where a press starts a selection box: the list, less its scroll bar
+/// when it has one, so dragging the bar scrolls and selects nothing. The
+/// bar is floating and widens under the pointer: its full width is left
+/// out, not the thin line it draws at rest.
+fn box_area(list: egui::Rect, overflows: bool, scroll: &egui::style::ScrollStyle) -> egui::Rect {
+    let mut area = list;
+    if overflows {
+        let bar = scroll.bar_inner_margin + scroll.bar_width + scroll.bar_outer_margin;
+        area.max.x = (area.max.x - bar).max(area.min.x);
+    }
+    area
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dragging_the_scroll_bar_draws_no_box() {
+        let scroll = egui::style::ScrollStyle::default();
+        let list = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(400.0, 300.0));
+        let bar = scroll.bar_inner_margin + scroll.bar_width + scroll.bar_outer_margin;
+        // Everything fits: no bar, the whole list starts a box.
+        assert_eq!(super::box_area(list, false, &scroll), list);
+        // A bar: a press on it is not in the area, one left of it is.
+        let area = super::box_area(list, true, &scroll);
+        assert!(!area.contains(egui::pos2(list.right() - bar / 2.0, 100.0)));
+        assert!(!area.contains(egui::pos2(list.right() - 1.0, 100.0)));
+        assert!(area.contains(egui::pos2(list.right() - bar - 1.0, 100.0)));
+    }
+
     #[test]
     fn typing_finds_a_name_from_its_start() {
         let names: Vec<(String, bool)> = ["Backups", "tl1.txt", "tmp", "TLS.log"]
