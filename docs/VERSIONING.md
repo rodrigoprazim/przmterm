@@ -193,7 +193,8 @@ install it stop trusting the old one. What keeps the key from leaking:
 main`) builds the release files of a branch, named after the version, the run's
 number and the commit (`przmterm-1.0.0-rc.11+test.85.0f122fd-macos-universal.dmg`,
 which *Help › About* shows too), without a tag or a release: download them
-from the run's *Artifacts*. Its *Windows*, *macOS* and *Linux* boxes choose
+from the run's *Artifacts*, each named with the version and the system
+(`przmterm-1.0.1+test.230.0f122fd-windows-x86_64-msi.zip`). Its *Windows*, *macOS* and *Linux* boxes choose
 what is built (`gh workflow run release.yml --ref main -f macos=false`
 builds Windows and Linux): a change tested on one system needs only that
 one's files, and macOS runners are the scarcest. A release always builds

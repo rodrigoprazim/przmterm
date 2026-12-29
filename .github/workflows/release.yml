@@ -215,31 +215,31 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: przmterm-release-${{ matrix.name }}
+          name: przmterm-${{ needs.verify.outputs.version }}-${{ matrix.name }}
           path: ${{ env.ASSET }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'windows')
         with:
-          name: przmterm-release-${{ matrix.name }}-msi
+          name: przmterm-${{ needs.verify.outputs.version }}-${{ matrix.name }}-msi
           path: ${{ env.MSI }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'windows')
         with:
-          name: przmterm-release-${{ matrix.name }}-portable
+          name: przmterm-${{ needs.verify.outputs.version }}-${{ matrix.name }}-portable
           path: ${{ env.PORTABLE }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'linux')
         with:
-          name: przmterm-release-${{ matrix.name }}-deb
+          name: przmterm-${{ needs.verify.outputs.version }}-${{ matrix.name }}-deb
           path: ${{ env.DEB }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(matrix.name, 'linux')
         with:
-          name: przmterm-release-${{ matrix.name }}-rpm
+          name: przmterm-${{ needs.verify.outputs.version }}-${{ matrix.name }}-rpm
           path: ${{ env.RPM }}
 
   publish:
@@ -269,7 +269,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-          pattern: przmterm-release-*
+          # The files of each system, named with the version (the test
+          # builds' too): przmterm-1.0.1-windows-x86_64-msi.
+          pattern: przmterm-*
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt
       # The private key reaches this step only, never the other actions of
