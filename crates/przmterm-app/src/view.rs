@@ -621,6 +621,12 @@ impl TerminalView {
             });
             let origin = Pos2::new(inner.left(), inner.top() + row as f32 * cell_h);
             let mut line = std::borrow::Cow::Borrowed(screen.view_line(row));
+            // A line of history stops at its last character: blanks to the
+            // edge, so a selection or a whole-line highlight reaches it.
+            if line.len() < screen.cols() {
+                line.to_mut()
+                    .resize(screen.cols(), przmterm_term::Cell::default());
+            }
             if !self.keywords_off
                 && let Some(h) = &self.highlighter
             {

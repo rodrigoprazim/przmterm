@@ -369,7 +369,8 @@ impl Screen {
         self.scrollback.len()
     }
 
-    /// A scrollback line, 0 = oldest.
+    /// A scrollback line, 0 = oldest. History lines stop at their last
+    /// character: shorter than the screen is wide.
     pub fn scrollback_line(&self, index: usize) -> Option<&[Cell]> {
         self.scrollback.get(index).map(Vec::as_slice)
     }
@@ -419,7 +420,8 @@ impl Screen {
         true
     }
 
-    /// Cells of a viewport row, taking the display offset into account.
+    /// Cells of a viewport row, taking the display offset into account; a
+    /// row of history stops at its last character.
     pub fn view_line(&self, row: usize) -> &[Cell] {
         let off = self.display_offset;
         if row < off {
@@ -439,7 +441,8 @@ impl Screen {
         self.scrollback.len() - self.display_offset + row
     }
 
-    /// A line by combined index: scrollback first, then the screen.
+    /// A line by combined index: scrollback first, then the screen. One of
+    /// history stops at its last character.
     pub fn line_at(&self, index: usize) -> Option<&[Cell]> {
         let sb = self.scrollback.len();
         if index < sb {
@@ -536,8 +539,10 @@ impl Screen {
         for line in &mut self.lines {
             line.resize(cols, Cell::default());
         }
+        // History lines are kept short (see `push_scrollback`): only one
+        // longer than the new width is cut.
         for line in &mut self.scrollback {
-            line.resize(cols, Cell::default());
+            line.truncate(cols);
         }
         while self.lines.len() > rows {
             if self.cursor.row > 0 {
@@ -676,10 +681,20 @@ impl Screen {
         self.scrollback_limit = limit;
     }
 
-    fn push_scrollback(&mut self, line: Vec<Cell>) {
+    fn push_scrollback(&mut self, mut line: Vec<Cell>) {
         if self.scrollback_limit == 0 {
             return;
         }
+        // Kept only as far as its last character: a line of history is
+        // mostly blank, and the whole width of 20-byte cells made a long
+        // history take gigabytes (and searching it slow). A blank with a
+        // colour, or the mark of a line going on in the next, is kept.
+        let end = line
+            .iter()
+            .rposition(|c| *c != Cell::default())
+            .map_or(0, |p| p + 1);
+        line.truncate(end);
+        line.shrink_to_fit();
         if self.scrollback.len() == self.scrollback_limit {
             self.scrollback.pop_front();
             self.history_base += 1;
@@ -1457,6 +1472,37 @@ mod tests {
         // What is typed next lands after the prompt.
         t.feed(b"ls");
         assert_eq!(row_text(&t, 1), "$ ls");
+    }
+
+    #[test]
+    fn history_lines_stop_at_their_last_character() {
+        let mut t = Terminal::with_scrollback(200, 2, 100);
+        // Plain text; a blank coloured to the edge; a line that wraps.
+        t.feed(b"short\r\n\x1b[44m\x1b[K\x1b[0mblue\r\n");
+        t.feed(&[b'x'; 250]);
+        t.feed(b"\r\nlast\r\n\r\n");
+        let s = t.screen();
+        assert_eq!(s.scrollback_line(0).unwrap().len(), 5);
+        // The coloured blanks go to the edge, so the line keeps its width.
+        assert_eq!(s.scrollback_line(1).unwrap().len(), 200);
+        // The row that goes on in the next keeps its mark, at the edge.
+        let wrapped = s.scrollback_line(2).unwrap();
+        assert_eq!(wrapped.len(), 200);
+        assert!(wrapped.last().unwrap().is_wrapped());
+        assert_eq!(s.scrollback_line(3).unwrap().len(), 50);
+        // Copying the history reads as before.
+        let text = s.text_range((0, 0), (4, 199));
+        assert_eq!(text, format!("short\nblue\n{}\nlast", "x".repeat(250)));
+        // A narrower and a wider screen: the text comes back the same.
+        t.resize(80, 2);
+        t.resize(200, 2);
+        let s = t.screen();
+        let n = s.total_lines();
+        let text = s.text_range((0, 0), (n - 1, 199));
+        assert!(
+            text.starts_with(&format!("short\nblue\n{}\nlast", "x".repeat(250))),
+            "{text:?}"
+        );
     }
 
     #[test]
