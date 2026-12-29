@@ -249,6 +249,9 @@ pub struct Screen {
     display_offset: usize,
     /// Lines ever dropped from the front of the scrollback.
     history_base: u64,
+    /// Times the history was written anew (re-wrapped to a new size, or a
+    /// reset): what was worked out over it no longer holds.
+    rewrites: u64,
     /// Tab stops, by column: every 8 until set or cleared (HTS, TBC).
     tabs: Vec<bool>,
     /// Insert mode (IRM, `CSI 4 h`): printing shifts the rest of the line.
@@ -291,6 +294,7 @@ impl Screen {
             gl: 0,
             display_offset: 0,
             history_base: 0,
+            rewrites: 0,
             tabs: default_tabs(cols),
             insert_mode: false,
             last_char: None,
@@ -451,6 +455,12 @@ impl Screen {
         self.history_base
     }
 
+    /// Changes when the history is written anew (re-wrapped to a new size,
+    /// or a reset), so work kept over it is done again.
+    pub fn rewrites(&self) -> u64 {
+        self.rewrites
+    }
+
     /// Text between two combined `(line, col)` positions, inclusive and in
     /// either order. Soft-wrapped lines are joined without a line break.
     pub fn text_range(&self, a: (usize, usize), b: (usize, usize)) -> String {
@@ -509,6 +519,7 @@ impl Screen {
         if cols == self.cols && rows == self.rows {
             return;
         }
+        self.rewrites += 1;
         // Stops set stay; new columns get the default ones.
         let old = self.tabs.len();
         self.tabs.resize(cols, false);
@@ -1023,8 +1034,10 @@ impl Screen {
     fn reset(&mut self) {
         let fresh = Screen::new(self.cols, self.rows, self.scrollback_limit);
         let scrollback = std::mem::take(&mut self.scrollback);
+        let rewrites = self.rewrites + 1;
         *self = fresh;
         self.scrollback = scrollback;
+        self.rewrites = rewrites;
     }
 
     fn set_mode(&mut self, params: &[u16], private: bool, on: bool) {

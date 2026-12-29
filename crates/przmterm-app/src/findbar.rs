@@ -30,6 +30,8 @@ pub struct FindBar {
     focus: bool,
     /// The pane holding the match looked at.
     current_pane: Option<usize>,
+    /// The line under the bar with the count of every match is open.
+    count_open: bool,
 }
 
 /// What the bar asks of the app.
@@ -77,6 +79,8 @@ impl FindBar {
             }
             self.made_from = Some(key);
             self.jump = true;
+            // A count is of one search.
+            self.count_open = false;
             self.current_pane = None;
         }
         let n = panes.len();
@@ -165,6 +169,46 @@ impl FindBar {
             order.iter().position(|&x| x == (p, h))
         });
         let n = panes.len();
+        // Older history still being searched (the count grows), or more
+        // matches than are kept: shown "12+".
+        let searched = |(i, _): &(usize, &Pane)| self.searches(*i, n, active);
+        let more = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .any(|(_, p)| !p.view.marks.found.complete() || p.view.marks.found.left_out());
+        let searching = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .any(|(_, p)| !p.view.marks.found.complete());
+        // Past the most kept, a line below offers to count them all, and
+        // then shows the count.
+        let left_out = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .any(|(_, p)| p.view.marks.found.left_out());
+        let counts: Vec<Option<Option<usize>>> = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .map(|(_, p)| p.view.marks.found.counted())
+            .collect();
+        // `None` while counting.
+        let count = counts
+            .iter()
+            .map(|c| c.unwrap_or(None))
+            .sum::<Option<usize>>();
+        // How far, over the panes counted.
+        let progress: Vec<f32> = panes
+            .iter()
+            .enumerate()
+            .filter(searched)
+            .filter_map(|(_, p)| p.view.marks.found.count_progress())
+            .collect();
+        let progress = progress.iter().sum::<f32>() / progress.len().max(1) as f32;
+        let mut count_toggled = false;
         let mut action = BarAction::None;
         let mut step = None;
         let pos = egui::pos2(area.right() - 18.0, area.top() + top + 6.0);
@@ -254,12 +298,22 @@ impl FindBar {
                             _ if self.text.is_empty() => {
                                 (String::new(), ui.visuals().weak_text_color(), None)
                             }
+                            (None, 0, _) if searching => (
+                                "Searching".to_string(),
+                                ui.visuals().weak_text_color(),
+                                None,
+                            ),
                             (None, 0, _) => (
                                 "No matches".to_string(),
                                 ui.visuals().weak_text_color(),
                                 None,
                             ),
                             (None, total, at) => {
+                                let total = if more {
+                                    format!("{total}+")
+                                } else {
+                                    total.to_string()
+                                };
                                 let count = match at {
                                     Some(i) => format!("{} of {total}", i + 1),
                                     None => format!("{total} found"),
@@ -278,7 +332,8 @@ impl FindBar {
                                 (shown, ui.visuals().weak_text_color(), None)
                             }
                         };
-                        let width = if n > 1 { 130.0 } else { 90.0 };
+                        // Room for the longest, "19999 of 19999+".
+                        let width = if n > 1 { 170.0 } else { 124.0 };
                         let (slot, slot_response) =
                             ui.allocate_exact_size(egui::vec2(width, 20.0), egui::Sense::hover());
                         ui.painter().text(
@@ -309,6 +364,18 @@ impl FindBar {
                         {
                             step = Some(false);
                         }
+                        // Past the most kept: count them all, on a line below.
+                        let can_count = left_out || self.count_open;
+                        if ui
+                            .add_enabled_ui(can_count, |ui| {
+                                icons::button(ui, Icon::Count, self.count_open)
+                            })
+                            .inner
+                            .on_hover_text("Count all matches")
+                            .clicked()
+                        {
+                            count_toggled = true;
+                        }
                         let can_mark = self.pattern.is_some();
                         if ui
                             .add_enabled_ui(can_mark, |ui| {
@@ -330,8 +397,39 @@ impl FindBar {
                             action = BarAction::Closed;
                         }
                     });
+                    if self.count_open {
+                        ui.horizontal(|ui| {
+                            // Under the text field.
+                            ui.add_space(22.0 + ui.spacing().item_spacing.x);
+                            let weak = ui.visuals().weak_text_color();
+                            match count {
+                                None => {
+                                    spinner(ui, weak);
+                                    let percent = (progress * 100.0).floor() as u32;
+                                    ui.colored_label(weak, format!("Counting {percent}%"));
+                                }
+                                Some(total) => {
+                                    let s = if total == 1 { "" } else { "es" };
+                                    ui.colored_label(weak, format!("{total} match{s}"));
+                                }
+                            }
+                        });
+                    }
                 });
             });
+        if count_toggled {
+            self.count_open = !self.count_open;
+            let open = self.count_open;
+            for (i, pane) in panes.iter_mut().enumerate() {
+                if self.searches(i, n, active) {
+                    if open {
+                        pane.view.marks.found.count_all();
+                    } else {
+                        pane.view.marks.found.stop_count();
+                    }
+                }
+            }
+        }
         if let Some(older) = step {
             self.step(panes, active, older);
         }
@@ -342,4 +440,24 @@ impl FindBar {
         }
         action
     }
+}
+/// Something going on: a faint ring with an arc turning round it, a
+/// turn a second (egui's own shrinks to a dot half the time).
+fn spinner(ui: &mut egui::Ui, color: egui::Color32) {
+    use std::f32::consts::TAU;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+    let center = rect.center();
+    let radius = 5.0;
+    let stroke = |color| egui::Stroke::new(1.5, color);
+    ui.painter()
+        .circle_stroke(center, radius, stroke(color.gamma_multiply(0.35)));
+    let start = ui.input(|i| i.time) as f32 * TAU;
+    let points = (0..=12)
+        .map(|k| {
+            let a = start + k as f32 / 12.0 * (TAU / 3.0);
+            center + radius * egui::vec2(a.cos(), a.sin())
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, stroke(color)));
+    ui.ctx().request_repaint();
 }

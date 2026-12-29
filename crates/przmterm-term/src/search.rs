@@ -139,8 +139,8 @@ fn wraps(screen: &Screen, index: usize) -> bool {
         .is_some_and(|c| c.is_wrapped())
 }
 
-/// The first row of the line row `index` is part of.
-fn line_start(screen: &Screen, mut index: usize) -> usize {
+/// The first row of the (soft-wrapped) line row `index` is part of.
+pub fn line_start(screen: &Screen, mut index: usize) -> usize {
     while index > 0 && wraps(screen, index - 1) {
         index -= 1;
     }
