@@ -421,6 +421,13 @@ fn changelog_section(changelog: &str, version: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Whether a check asked for again takes the place of what `shown` came
+/// to: always, but when it failed where a newer release was known (no
+/// network: what was found stays shown).
+pub fn replaces(shown: Option<&Outcome>, next: &Outcome) -> bool {
+    !(matches!(shown, Some(Outcome::Newer(_))) && matches!(next, Outcome::Failed(_)))
+}
+
 /// A check running in the background, or done.
 #[derive(Clone, Default)]
 pub struct Check {
@@ -1237,6 +1244,25 @@ mod tests {
 
     /// A skipped release stays quiet, and so does an older one; a newer
     /// one is announced.
+    #[test]
+    fn a_failed_recheck_keeps_a_release_found() {
+        let found = Outcome::Newer(Found {
+            version: "1.0.2".into(),
+            url: String::new(),
+            notes: String::new(),
+            asset: None,
+            sums: None,
+        });
+        let failed = Outcome::Failed("offline".into());
+        assert!(!replaces(Some(&found), &failed), "what was found stays");
+        assert!(replaces(Some(&found), &Outcome::UpToDate));
+        assert!(
+            replaces(Some(&Outcome::UpToDate), &failed),
+            "nothing found to keep"
+        );
+        assert!(replaces(None, &found));
+    }
+
     #[test]
     fn a_newer_release_than_the_skipped_one_is_announced() {
         assert!(!skipped("1.0.1", None));

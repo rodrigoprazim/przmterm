@@ -1555,6 +1555,10 @@ struct PrzmApp {
     /// The last check for a newer release, and whether its window is open
     /// (a check at startup only shows in the status bar).
     update: Option<update::Check>,
+    /// A check asked for again (the status bar's link, the menu) while the
+    /// last one's answer stays shown: it takes its place once it answers,
+    /// unless it failed where a newer release was known.
+    update_next: Option<update::Check>,
     /// A newer release being downloaded and installed.
     download: Option<update::Download>,
     update_window: bool,
@@ -1860,6 +1864,7 @@ impl PrzmApp {
             download: None,
             update_window: false,
             update_announced: false,
+            update_next: None,
             settings_window: None,
             diagnostics_window: false,
             logged_ppp: 0.0,
@@ -5457,7 +5462,7 @@ impl PrzmApp {
                 self.about.get_or_insert(None);
             }
             AppCommand::CheckUpdates => {
-                self.update = Some(update::Check::start(ctx));
+                self.recheck_updates(ctx);
                 self.update_window = true;
                 self.update_announced = true;
             }
@@ -5685,8 +5690,41 @@ impl PrzmApp {
         }
     }
 
+    /// Asks GitHub again for the newest release, keeping what the last
+    /// check found shown meanwhile; not while an update is being
+    /// downloaded or installed, or is ready (its window shows that).
+    fn recheck_updates(&mut self, ctx: &egui::Context) {
+        let busy = self.download.as_ref().is_some_and(|d| {
+            matches!(
+                d.stage(),
+                update::Stage::Fetching { .. }
+                    | update::Stage::Installing
+                    | update::Stage::Installed(_)
+            )
+        });
+        if busy || self.update_next.is_some() {
+            return;
+        }
+        if self.update.is_none() {
+            self.update = Some(update::Check::start(ctx));
+        } else {
+            self.update_next = Some(update::Check::start(ctx));
+        }
+    }
+
     /// The "Check for Updates" window.
     fn update_ui(&mut self, ctx: &egui::Context) {
+        // A check asked for again answered: its answer is the one shown
+        // from now, unless it failed where a newer release was known (no
+        // network: what was found stays).
+        if let Some(next) = self.update_next.as_ref().and_then(update::Check::outcome) {
+            let check = self.update_next.take();
+            let shown = self.update.as_ref().and_then(update::Check::outcome);
+            if update::replaces(shown.as_ref(), &next) {
+                self.update = check;
+            }
+        }
+        let rechecking = self.update_next.is_some();
         let outcome = self.update.as_ref().and_then(update::Check::outcome);
         // A newer release found when PrzmTerm started opens this window,
         // once, unless it was skipped; not over the setup assistant or the
@@ -5733,6 +5771,14 @@ impl PrzmApp {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show_fit(ctx, |ui| {
                 ui.set_max_width(crate::theme::dialog_width(ui, 480.0));
+                // Looking again, what was found before shown meanwhile.
+                if rechecking {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak("Looking for a newer release…");
+                    });
+                    ui.add_space(4.0);
+                }
                 match &outcome {
                     None => {
                         ui.horizontal(|ui| {
@@ -9799,6 +9845,7 @@ impl eframe::App for PrzmApp {
             _ => None,
         };
         let mut open_update = false;
+        let mut recheck = false;
         let mut reset_zoom = false;
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -9871,13 +9918,16 @@ impl eframe::App for PrzmApp {
                     {
                         open_update = true;
                     }
-                } else if let Some(version) = &newer
+                } else if newer.is_some()
                     && ui
-                        .link(format!("{version} available"))
-                        .on_hover_text("A newer PrzmTerm: see what is new and install it")
+                        .link("New version available")
+                        .on_hover_text(
+                            "Look for the newest PrzmTerm, see what is new and install it",
+                        )
                         .clicked()
                 {
                     open_update = true;
+                    recheck = true;
                 }
                 let weak = pane.transport.weak_algorithms();
                 if !weak.is_empty() {
@@ -10027,6 +10077,9 @@ impl eframe::App for PrzmApp {
                 });
             });
         });
+        if recheck {
+            self.recheck_updates(ui.ctx());
+        }
         if open_update {
             self.update_window = true;
         }
