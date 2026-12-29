@@ -17,6 +17,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   or End) stretches the selection from the last row clicked; Home and End
   go to the first and last rows; Ctrl/⌘+Shift+click adds the range to
   the selection.
+- Dragging the file browser's selection box past the top or bottom of
+  the list scrolls it, faster the further out, the box growing with it.
 
 ### Changed
 
@@ -56,6 +58,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - In the file browser's list, the arrows, Tab and Esc stay in the list:
   they no longer move the keyboard to the window's buttons or path, or out
   to the terminal (where F5 then typed `~`). Tab stays in the path field.
+  After Rename, Delete or New folder the list has the keys again.
 
 ## [1.0.0] - 2026-12-28
 
