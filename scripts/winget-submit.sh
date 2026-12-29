@@ -35,9 +35,12 @@ else
   title="New package: $id version $version"
 fi
 
-# A branch for this version on the fork, from upstream's master.
-gh api -X POST "repos/$fork/merge-upstream" -f branch=master >/dev/null
-base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
+# A branch for this version on the fork, at upstream's master as it is:
+# the fork shares upstream's commits, so its own master is never synced.
+# Syncing it carried upstream's workflow changes, which a token needs the
+# `workflow` scope for, and that would let it change any of the owner's
+# workflows.
+base=$(gh api "repos/$upstream/git/ref/heads/master" --jq .object.sha)
 branch="$id-$version"
 gh api -X POST "repos/$fork/git/refs" -f ref="refs/heads/$branch" -f sha="$base" >/dev/null
 
