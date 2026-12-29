@@ -8207,36 +8207,39 @@ impl PrzmApp {
         }
 
         if let Some(deletion) = self.confirm_delete.clone() {
-            let mut keep_open = true;
-            let (title, question) = match &deletion {
-                Deletion::Session(s) => ("Delete session", format!("Delete “{}”?", s.name)),
-                // How many sessions go with it is beside its Keep box.
-                Deletion::Folder { name, .. } => {
-                    ("Delete folder", format!("Delete the folder “{name}”?"))
-                }
+            let names: Vec<String> = match &deletion {
                 Deletion::Many {
                     sessions, folders, ..
-                } => {
-                    let names: Vec<String> = folders
-                        .iter()
-                        .map(|(_, name, _)| format!("“{name}” (folder)"))
-                        .chain(sessions.iter().map(|s| format!("“{}”", s.name)))
-                        .collect();
-                    const SHOWN: usize = 10;
-                    let mut list = names
-                        .iter()
-                        .take(SHOWN)
-                        .map(|n| format!("  {n}"))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if names.len() > SHOWN {
-                        list.push_str(&format!("\n  and {} more", names.len() - SHOWN));
-                    }
-                    (
-                        "Delete items",
-                        format!("Delete these {} items?\n{list}", names.len()),
-                    )
-                }
+                } => folders
+                    .iter()
+                    .map(|(_, name, _)| format!("{name} (folder)"))
+                    .chain(sessions.iter().map(|s| s.name.clone()))
+                    .collect(),
+                Deletion::Session(_) | Deletion::Folder { .. } => Vec::new(),
+            };
+            let many_title = format!("Delete {} items", names.len());
+            let question = match &deletion {
+                Deletion::Session(s) => crate::widgets::ConfirmDelete::new(
+                    "Delete session",
+                    "This session will be deleted:",
+                    crate::widgets::Target::One {
+                        name: &s.name,
+                        mono: false,
+                    },
+                ),
+                Deletion::Folder { name, .. } => crate::widgets::ConfirmDelete::new(
+                    "Delete folder",
+                    "This folder will be deleted:",
+                    crate::widgets::Target::One { name, mono: false },
+                ),
+                Deletion::Many { .. } => crate::widgets::ConfirmDelete::new(
+                    &many_title,
+                    "These items will be deleted:",
+                    crate::widgets::Target::Many {
+                        names: &names,
+                        mono: false,
+                    },
+                ),
             };
             // Where kept sessions go: the folder above, or the top level.
             let above = match &deletion {
@@ -8253,129 +8256,92 @@ impl PrzmApp {
                     }),
                 Deletion::Session(_) | Deletion::Many { .. } => String::new(),
             };
-            let shown = egui::Window::new(title)
-                .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center())
-                .collapsible(false)
-                // As narrow as what it holds: a window that is only not
-                // resizable starts 320 points wide and never shrinks.
-                .auto_sized()
-                .show_fit(ctx, |ui| {
-                    // As wide as what it says, a long name wrapping at 420.
-                    // Ticking Keep changes no words in it (what it does is in
-                    // the (?) beside it), so the window keeps its size.
-                    ui.set_max_width(theme::dialog_width(ui, 420.0));
-                    ui.label(question);
-                    if let Some(Deletion::Folder { sessions, keep, .. }) = &mut self.confirm_delete
-                        && *sessions > 0
-                    {
-                        ui.add_space(4.0);
-                        let what = if *sessions == 1 {
-                            "Keep the session in it".to_string()
+            let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+            let confirm = &mut self.confirm_delete;
+            let answer = question.show(ctx, egui::Id::unique("delete-sessions"), escape, |ui| {
+                // How many sessions go with a folder is beside its Keep box;
+                // ticking it changes no words, so nothing moves.
+                if let Some(Deletion::Folder { sessions, keep, .. }) = confirm
+                    && *sessions > 0
+                {
+                    ui.add_space(8.0);
+                    let what = if *sessions == 1 {
+                        "Keep the session in it".to_string()
+                    } else {
+                        format!("Keep the {sessions} sessions in it")
+                    };
+                    ui.horizontal(|ui| {
+                        theme::checkbox(ui, keep, what);
+                        crate::widgets::help_icon(
+                            ui,
+                            &if *keep {
+                                format!(
+                                    "They move up to {above}, with the folder's settings, \
+                                     and its subfolders with them."
+                                )
+                            } else {
+                                "They are deleted with the folder.".to_string()
+                            },
+                        );
+                    });
+                }
+                if let Some(Deletion::Many { folders, keep, .. }) = confirm {
+                    let inside: usize = folders.iter().map(|(_, _, n)| n).sum();
+                    if inside > 0 {
+                        ui.add_space(8.0);
+                        let what = if inside == 1 {
+                            "Keep the session in the folders".to_string()
                         } else {
-                            format!("Keep the {sessions} sessions in it")
+                            format!("Keep the {inside} sessions in the folders")
                         };
                         ui.horizontal(|ui| {
                             theme::checkbox(ui, keep, what);
                             crate::widgets::help_icon(
                                 ui,
-                                &if *keep {
-                                    format!(
-                                        "They move up to {above}, with the folder's settings, \
-                                         and its subfolders with them."
-                                    )
+                                if *keep {
+                                    "They move up a level, with their folder's settings, \
+                                     and its subfolders with them."
                                 } else {
-                                    "They are deleted with the folder.".to_string()
+                                    "They are deleted with the folders."
                                 },
                             );
                         });
-                        ui.add_space(8.0);
                     }
-                    if let Some(Deletion::Many { folders, keep, .. }) = &mut self.confirm_delete {
-                        let inside: usize = folders.iter().map(|(_, _, n)| n).sum();
-                        if inside > 0 {
-                            ui.add_space(4.0);
-                            let what = if inside == 1 {
-                                "Keep the session in the folders".to_string()
-                            } else {
-                                format!("Keep the {inside} sessions in the folders")
-                            };
-                            ui.horizontal(|ui| {
-                                theme::checkbox(ui, keep, what);
-                                crate::widgets::help_icon(
-                                    ui,
-                                    if *keep {
-                                        "They move up a level, with their folder's settings, \
-                                         and its subfolders with them."
-                                    } else {
-                                        "They are deleted with the folders."
-                                    },
-                                );
-                            });
-                            ui.add_space(8.0);
-                        }
-                    }
-                    // The buttons keep to the right of what is above them:
-                    // right-aligned, they would take all the width there is.
-                    let used = ui.min_rect().width();
-                    ui.set_max_width(used);
-                    ui.horizontal(|ui| {
-                        // It deletes: the keyboard starts on Cancel.
-                        let answer = crate::widgets::question_buttons(
-                            ui,
-                            ("Delete", crate::widgets::Yes::Danger),
-                            "Cancel",
-                            true,
-                        );
-                        if answer == Some(false) || ui.input(|i| i.key_pressed(Key::Escape)) {
-                            keep_open = false;
-                        }
-                        if answer == Some(true) {
-                            let forget = self.passwords_to_forget(&deletion);
-                            let result = match &deletion {
-                                Deletion::Session(s) => std::fs::remove_file(&s.path)
-                                    .map(|_| s.name.clone())
-                                    .map_err(|e| e.to_string()),
-                                Deletion::Folder {
-                                    dir,
-                                    name,
-                                    keep,
-                                    sessions,
-                                } if *keep && *sessions > 0 => {
-                                    przmterm_session::dissolve_folder(dir)
-                                        .map(|done| {
-                                            format!(
-                                                "{name}; its sessions moved up{}",
-                                                done.renames()
-                                            )
-                                        })
-                                        .map_err(|e| e.to_string())
-                                }
-                                Deletion::Folder { dir, name, .. } => {
-                                    przmterm_session::delete_folder(dir)
-                                        .map(|_| name.clone())
-                                        .map_err(|e| e.to_string())
-                                }
-                                Deletion::Many {
-                                    sessions,
-                                    folders,
-                                    keep,
-                                } => delete_many(sessions, folders, *keep),
-                            };
-                            if result.is_ok() {
-                                forget_passwords(forget);
-                            }
-                            self.notice = Some(match result {
-                                Ok(name) => format!("Deleted {name}."),
-                                Err(e) => format!("Cannot delete: {e}"),
-                            });
-                            keep_open = false;
-                            self.reload_sessions();
-                        }
-                    });
+                }
+            });
+            if answer == Some(true) {
+                let forget = self.passwords_to_forget(&deletion);
+                let result = match &deletion {
+                    Deletion::Session(s) => std::fs::remove_file(&s.path)
+                        .map(|_| s.name.clone())
+                        .map_err(|e| e.to_string()),
+                    Deletion::Folder {
+                        dir,
+                        name,
+                        keep,
+                        sessions,
+                    } if *keep && *sessions > 0 => przmterm_session::dissolve_folder(dir)
+                        .map(|done| format!("{name}; its sessions moved up{}", done.renames()))
+                        .map_err(|e| e.to_string()),
+                    Deletion::Folder { dir, name, .. } => przmterm_session::delete_folder(dir)
+                        .map(|_| name.clone())
+                        .map_err(|e| e.to_string()),
+                    Deletion::Many {
+                        sessions,
+                        folders,
+                        keep,
+                    } => delete_many(sessions, folders, *keep),
+                };
+                if result.is_ok() {
+                    forget_passwords(forget);
+                }
+                self.notice = Some(match result {
+                    Ok(name) => format!("Deleted {name}."),
+                    Err(e) => format!("Cannot delete: {e}"),
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
-            if !keep_open {
+                self.reload_sessions();
+            }
+            if answer.is_some() {
                 self.confirm_delete = None;
             }
         }

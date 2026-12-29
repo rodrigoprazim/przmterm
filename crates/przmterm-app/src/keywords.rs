@@ -341,70 +341,78 @@ impl KeywordEditor {
         };
         let mut done = None;
         let field_id = rename_field();
-        let modal = egui::Modal::new(egui::Id::unique("keyword-rename")).show(ctx, |ui| {
-            ui.set_width(340.0);
-            ui.label(RichText::new("Rename the keyword set").strong());
-            ui.add_space(8.0);
-            let field = ui.add(
-                egui::TextEdit::singleline(name)
-                    .id(field_id)
-                    .hint_text("Set name")
-                    .desired_width(f32::INFINITY),
-            );
-            if ui
-                .data_mut(|d| d.remove_temp::<bool>(field_id.with("fresh")))
-                .unwrap_or(false)
-            {
-                field.request_focus();
-                let mut state =
-                    egui::text_edit::TextEditState::load(ui.ctx(), field_id).unwrap_or_default();
-                state
-                    .cursor
-                    .set_char_range(Some(egui::text::CCursorRange::two(
-                        egui::text::CCursor::new(0),
-                        egui::text::CCursor::new(name.chars().count()),
-                    )));
-                state.store(ui.ctx(), field_id);
-            }
-            let trimmed = name.trim();
-            let taken =
-                self.current.as_deref() != Some(trimmed) && self.sets.iter().any(|s| s == trimmed);
-            let problem = if taken {
-                Some(format!("A set called {trimmed} already exists."))
-            } else {
-                przmterm_session::validate_name(trimmed).err()
-            };
-            if let Some(p) = &problem {
-                ui.colored_label(crate::theme::p().danger_text, upper_first(p));
-            }
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add_space(10.0);
-            // Plain buttons: the keyboard stays in the field (Enter renames,
-            // Esc cancels).
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let rename = ui
-                    .add_enabled_ui(problem.is_none(), |ui| {
-                        crate::widgets::primary_button(ui, "Rename")
-                    })
-                    .inner;
-                if rename.clicked() {
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let (_, beside) = crate::widgets::question_window(
+            ctx,
+            egui::Id::unique("keyword-rename"),
+            "Rename keyword set",
+            |ui| {
+                ui.label("New name:");
+                ui.add_space(6.0);
+                let field = ui.add(
+                    egui::TextEdit::singleline(name)
+                        .id(field_id)
+                        .hint_text("Set name")
+                        .desired_width(f32::INFINITY),
+                );
+                if ui
+                    .data_mut(|d| d.remove_temp::<bool>(field_id.with("fresh")))
+                    .unwrap_or(false)
+                {
+                    field.request_focus();
+                    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), field_id)
+                        .unwrap_or_default();
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(name.chars().count()),
+                        )));
+                    state.store(ui.ctx(), field_id);
+                }
+                let trimmed = name.trim();
+                let taken = self.current.as_deref() != Some(trimmed)
+                    && self.sets.iter().any(|s| s == trimmed);
+                let problem = if taken {
+                    Some(format!("A set called {trimmed} already exists."))
+                } else {
+                    przmterm_session::validate_name(trimmed).err()
+                };
+                if let Some(p) = &problem {
+                    ui.colored_label(crate::theme::p().danger_text, upper_first(p));
+                }
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(20.0);
+                // Plain buttons: the keyboard stays in the field (Enter renames,
+                // Esc cancels).
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let rename = ui
+                            .add_enabled_ui(problem.is_none(), |ui| {
+                                crate::widgets::primary_button(ui, "Rename")
+                            })
+                            .inner;
+                        if rename.clicked() {
+                            done = Some(true);
+                        }
+                        if crate::widgets::secondary_button(ui, "Cancel").clicked() {
+                            done = Some(false);
+                        }
+                    });
+                });
+                if enter && problem.is_none() {
                     done = Some(true);
                 }
-                if crate::widgets::secondary_button(ui, "Cancel").clicked() {
-                    done = Some(false);
-                }
-            });
-            if enter && problem.is_none() {
-                done = Some(true);
-            }
-        });
+            },
+        );
         match done {
             Some(true) => {
                 self.name = name.trim().to_string();
                 self.renaming = None;
             }
             Some(false) => self.renaming = None,
-            None if modal.should_close() => self.renaming = None,
+            None if escape || beside => self.renaming = None,
             None => {}
         }
     }
@@ -418,39 +426,29 @@ impl KeywordEditor {
             self.confirm_delete = false;
             return;
         };
-        let mut delete = false;
-        let mut keep = false;
-        let modal = egui::Modal::new(egui::Id::unique("keyword-delete")).show(ctx, |ui| {
-            ui.set_width(340.0);
-            ui.label(RichText::new(format!("Delete the keyword set {name}?")).strong());
-            ui.add_space(4.0);
-            ui.label(if self.users.is_empty() {
-                "No session uses it.".to_string()
-            } else {
-                format!(
-                    "{} will have no keywords (or take the set of the folder above).",
-                    upper_first(&self.users_text())
-                )
-            });
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                // It deletes: the keyboard starts on Cancel.
-                match crate::widgets::question_buttons(
-                    ui,
-                    ("Delete", crate::widgets::Yes::Danger),
-                    "Cancel",
-                    true,
-                ) {
-                    Some(true) => delete = true,
-                    Some(false) => keep = true,
-                    None => {}
-                }
-            });
+        let warning = (!self.users.is_empty()).then(|| {
+            format!(
+                "{} will have no keywords (or take the set of the folder above).",
+                upper_first(&self.users_text())
+            )
         });
-        if delete {
-            self.delete();
-        } else if keep || modal.should_close() {
-            self.confirm_delete = false;
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let answer = crate::widgets::ConfirmDelete {
+            warning: warning.as_deref(),
+            ..crate::widgets::ConfirmDelete::new(
+                "Delete keyword set",
+                "This keyword set will be deleted:",
+                crate::widgets::Target::One {
+                    name: &name,
+                    mono: false,
+                },
+            )
+        }
+        .show(ctx, egui::Id::unique("keyword-delete"), escape, |_| {});
+        match answer {
+            Some(true) => self.delete(),
+            Some(false) => self.confirm_delete = false,
+            None => {}
         }
     }
 

@@ -1263,7 +1263,63 @@ impl SftpBrowser {
         ui.ctx().request_repaint();
     }
 
+    /// "Delete these files?", over everything, the keyboard on Cancel.
+    fn delete_question(&mut self, ctx: &egui::Context, items: Vec<(String, bool)>) {
+        let names: Vec<String> = items.iter().map(|(n, _)| n.clone()).collect();
+        let folders = items.iter().filter(|(_, d)| *d).count();
+        let many_title = format!("Delete {} items", items.len());
+        let question = match items.as_slice() {
+            [(name, is_dir)] => crate::widgets::ConfirmDelete {
+                warning: is_dir.then_some("Everything in it is deleted with it."),
+                ..crate::widgets::ConfirmDelete::new(
+                    if *is_dir {
+                        "Delete folder"
+                    } else {
+                        "Delete file"
+                    },
+                    if *is_dir {
+                        "This folder will be deleted from the server:"
+                    } else {
+                        "This file will be deleted from the server:"
+                    },
+                    crate::widgets::Target::One { name, mono: true },
+                )
+            },
+            _ => crate::widgets::ConfirmDelete {
+                warning: (folders > 0).then_some("Folders are deleted with everything in them."),
+                ..crate::widgets::ConfirmDelete::new(
+                    &many_title,
+                    "These items will be deleted from the server:",
+                    crate::widgets::Target::Many {
+                        names: &names,
+                        mono: true,
+                    },
+                )
+            },
+        };
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let answer = question.show(
+            ctx,
+            egui::Id::unique(("sftp-delete", self.id)),
+            escape,
+            |_| {},
+        );
+        if answer == Some(true) {
+            for (name, is_dir) in items {
+                self.client.remove(&join(&self.dir, &name), is_dir);
+            }
+            self.selected.clear();
+        }
+        if answer.is_some() {
+            self.ask = None;
+        }
+    }
+
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(Ask::Delete(items)) = &self.ask {
+            self.delete_question(ctx, items.clone());
+            return;
+        }
         let Some(ask) = &mut self.ask else { return };
         let (enter, escape) = ctx.input(|i| {
             (
@@ -1276,7 +1332,7 @@ impl SftpBrowser {
             Ask::Password { .. } => "Password",
             Ask::NewFolder(_) => "New folder",
             Ask::Rename { .. } => "Rename",
-            Ask::Delete(_) => "Delete",
+            Ask::Delete(_) => return,
         };
         egui::Window::new(title)
             .id(egui::Id::unique(("sftp-ask", self.id)))
@@ -1302,33 +1358,9 @@ impl SftpBrowser {
                         ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
                             .request_focus();
                     }
-                    Ask::Delete(items) => {
-                        let folders = items.iter().filter(|(_, d)| *d).count();
-                        ui.label(if items.len() == 1 {
-                            format!("Delete {}?", items[0].0)
-                        } else {
-                            format!("Delete {} items?", items.len())
-                        });
-                        if folders > 0 {
-                            ui.colored_label(
-                                ui.visuals().warn_fg_color,
-                                "Folders are deleted with everything in them.",
-                            );
-                        }
-                    }
+                    Ask::Delete(_) => {}
                 }
                 ui.horizontal(|ui| {
-                    // Deleting asks with the keyboard on Cancel.
-                    if matches!(ask, Ask::Delete(_)) {
-                        done = crate::widgets::question_buttons(
-                            ui,
-                            ("Delete", crate::widgets::Yes::Danger),
-                            "Cancel",
-                            true,
-                        )
-                        .or(escape.then_some(false));
-                        return;
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ok = match ask {
                             Ask::Password { .. } => "OK",
@@ -1361,12 +1393,6 @@ impl SftpBrowser {
                 Some(Ask::Rename { from, to }) if !to.trim().is_empty() && to != from => {
                     self.client
                         .rename(&join(&self.dir, &from), &join(&self.dir, to.trim()));
-                }
-                Some(Ask::Delete(items)) => {
-                    for (name, is_dir) in items {
-                        self.client.remove(&join(&self.dir, &name), is_dir);
-                    }
-                    self.selected.clear();
                 }
                 _ => {}
             },
