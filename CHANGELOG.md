@@ -7,6 +7,19 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Keys in the file browser's list: Ctrl/⌘+A selects all, F2 renames,
+  Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
+  Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
+  with none, closes the window, as Esc closes the others).
+- Selecting in the file browser as in Windows: Shift+↑/↓ (and Shift+Home
+  or End) stretches the selection from the last row clicked; Home and End
+  go to the first and last rows; Ctrl/⌘+Shift+click adds the range to
+  the selection.
+- Dragging the file browser's selection box past the top or bottom of
+  the list scrolls it, faster the further out, the box growing with it.
+
 ### Changed
 
 - The files of a build in GitHub Actions are named with the version
@@ -21,6 +34,40 @@ All notable changes to PrzmTerm are recorded here. The format follows
   The keyboard still starts on Cancel, its ring shown when the question
   was opened from the keyboard (Delete), or once Tab or an arrow is
   pressed. Renaming a keyword set asks in the same layout.
+- The file browser (SFTP/SCP): the whole row of a file clicks, opens and
+  has its menu, its hover and selection end to end; the list's scroll bar
+  is seen at rest, in a strip of its own, so the columns stay in line with
+  their headers; the status line says how many items there are (and how
+  many hidden), or what is selected and its size; an empty list says
+  whether only hidden files are there; the transfers have a heading with
+  how many are running and Clear finished beside it; Delete is red when it
+  would delete (a reddish ground and edge); its New folder, Rename and
+  Password questions look like the others; its title bar is like the
+  other windows' (no folding arrow).
+- The file browser looks lighter: the list on a panel of its own, rounded,
+  without lines down the columns (short marks between the headers, and a
+  line down the list only while a column is resized); rows a little
+  taller; folders amber, files and sizes, dates and permissions quieter
+  (in the fixed-width font, so digits line up); the selection a
+  see-through blue with round corners; a thin grey scroll bar; a folder
+  mark in the path field; the transfers on a panel like the list's, the
+  running ones first, up to four rows before it scrolls; their heading
+  and Clear finished on the status line, at the right.
+
+### Fixed
+
+- Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
+  and no longer selects the files under the pointer as well.
+- In the file browser's list, the arrows, Tab and Esc stay in the list:
+  they no longer move the keyboard to the window's buttons or path, or out
+  to the terminal (where F5 then typed `~`). Tab stays in the path field.
+  After Rename, Delete or New folder the list has the keys again.
+- The file browser has the keys as any window in front: from when it
+  opens, and when it is clicked anywhere, until the terminal (or another
+  window) is clicked; typing no longer goes to the terminal behind. It is
+  still not in the way: the terminal is a click away.
+- Closing the file browser (✕ or Esc) while transfers are running asks
+  first: Keep open (where the keyboard starts) or Stop and close.
 
 ## [1.0.0] - 2026-12-28
 
