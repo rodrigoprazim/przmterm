@@ -371,11 +371,7 @@ impl FindBar {
                                 icons::button(ui, Icon::Count, self.count_open)
                             })
                             .inner
-                            .on_hover_text(format!(
-                                "Count every match: past {}, only the newest are marked \
-                                 and stepped through",
-                                crate::marks::MOST_FOUND
-                            ))
+                            .on_hover_text("Count all matches")
                             .clicked()
                         {
                             count_toggled = true;
