@@ -85,9 +85,16 @@ pub struct SftpBrowser {
     last_download: Option<PathBuf>,
     /// Show names starting with a dot.
     hidden: bool,
-    /// Dragging a selection box: where it started, and what was selected
+    /// Dragging a selection box: where it started (in the list's content,
+    /// so it stays on its row as the list scrolls), and what was selected
     /// before (kept with Ctrl/⌘).
     drag_from: Option<(egui::Pos2, BTreeSet<String>)>,
+    /// How far to scroll the list this frame, the box being dragged past
+    /// its top or bottom.
+    autoscroll: f32,
+    /// The list takes the keys back on the next frame: a question it
+    /// asked (Rename, Delete…) has closed.
+    refocus: bool,
     /// Whether the list scrolled last frame: its bar then has a strip.
     list_overflows: bool,
     /// Where a Shift range starts: the last row clicked or moved to
@@ -270,6 +277,8 @@ impl SftpBrowser {
             last_download: dirs::download_dir(),
             hidden: false,
             drag_from: None,
+            autoscroll: 0.0,
+            refocus: false,
             list_overflows: false,
             anchor: None,
             cursor: None,
@@ -757,6 +766,9 @@ impl SftpBrowser {
             // A click on the list gives it the keys (not the terminal behind):
             // typing finds a name, the arrows move, Enter opens.
             let keys = behind.id;
+            if std::mem::take(&mut self.refocus) {
+                ui.memory_mut(|m| m.request_focus(keys));
+            }
             if behind.clicked() {
                 ui.memory_mut(|m| m.request_focus(keys));
             }
@@ -921,7 +933,12 @@ impl SftpBrowser {
                 .id_salt(("sftp-list", self.id))
                 .max_height(list_h)
                 .auto_shrink([false, false]);
+            let autoscroll = self.autoscroll;
             let list = quiet_scroll_area(ui, area, |ui| {
+                // The selection box dragged past the edge scrolls the list.
+                if autoscroll != 0.0 {
+                    ui.scroll_with_delta(egui::vec2(0.0, autoscroll));
+                }
                 let hidden_count = self
                     .entries
                     .iter()
@@ -1174,7 +1191,7 @@ impl SftpBrowser {
                 ui.ctx().request_repaint();
             }
             let area = box_area(list.inner_rect, overflows, &ui.spacing().scroll);
-            self.box_select(ui, area, &rows, multi);
+            self.box_select(ui, area, list.state.clamped_offset().y, &rows, multi);
             if let Some(d) = open_dir {
                 self.go(&d);
             }
@@ -1480,9 +1497,11 @@ impl SftpBrowser {
         &mut self,
         ui: &egui::Ui,
         area: egui::Rect,
+        offset: f32,
         rows: &[(String, egui::Rect)],
         keep: bool,
     ) {
+        self.autoscroll = 0.0;
         let (pressed, down, pos) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
@@ -1508,22 +1527,39 @@ impl SftpBrowser {
             } else {
                 BTreeSet::new()
             };
-            self.drag_from = Some((pos, base));
+            let at = egui::pos2(pos.x, pos.y - area.top() + offset);
+            self.drag_from = Some((at, base));
             return;
         }
         if !down {
             self.drag_from = None;
             return;
         }
-        let Some((from, base)) = &self.drag_from else {
+        let Some((at, base)) = &self.drag_from else {
             return;
         };
+        // Where it started, on screen now (the list may have scrolled).
+        let from = egui::pos2(at.x, at.y + area.top() - offset);
         // A small move is still a click.
         if from.distance(pos) < 6.0 {
             return;
         }
+        // Near or past the top or bottom, the list scrolls that way, the
+        // faster the further out the pointer is.
+        let edge = 16.0;
+        let past = if pos.y > area.bottom() - edge {
+            pos.y - (area.bottom() - edge)
+        } else if pos.y < area.top() + edge {
+            pos.y - (area.top() + edge)
+        } else {
+            0.0
+        };
+        if past != 0.0 {
+            self.autoscroll = -(past * 0.5).clamp(-24.0, 24.0);
+            ui.ctx().request_repaint();
+        }
         let pos = pos.clamp(area.min, area.max);
-        let band = egui::Rect::from_two_pos(*from, pos);
+        let band = egui::Rect::from_two_pos(from, pos);
         let mut selected = base.clone();
         selected.extend(
             rows.iter()
@@ -1592,6 +1628,7 @@ impl SftpBrowser {
         }
         if answer.is_some() {
             self.ask = None;
+            self.refocus = true;
         }
     }
 
@@ -1663,6 +1700,11 @@ impl SftpBrowser {
             });
         if done.is_none() && modal.backdrop_response.clicked() {
             done = Some(false);
+        }
+        // Its own questions closed, the list has the keys again (the
+        // shell's password is asked while typing in the terminal).
+        if done.is_some() && !matches!(self.ask, Some(Ask::Password { .. })) {
+            self.refocus = true;
         }
         match done {
             Some(true) => match self.ask.take() {
