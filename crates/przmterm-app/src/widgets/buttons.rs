@@ -42,8 +42,8 @@ fn secondary_plain(ui: &mut egui::Ui, text: &str, quiet: bool) -> egui::Response
 #[derive(Clone, Copy)]
 pub struct Look {
     /// The focus ring shows as the question opens; when not, only once
-    /// Tab or an arrow is pressed (the keyboard is on its button either
-    /// way).
+    /// Tab or an arrow is pressed, or when the question was opened from
+    /// the keyboard (the keyboard is on its button either way).
     pub ring_at_first: bool,
 }
 
@@ -98,9 +98,11 @@ pub fn question_buttons_with(
         // moves it is pressed. Kept under the question's own id, known
         // before its buttons are.
         let ring_key = ui.scope_id().with("question-ring");
-        let ring = ui
-            .data(|d| d.get_temp(ring_key))
-            .unwrap_or(look.ring_at_first);
+        // Opened by a key (Delete…), not a click: the keyboard is what is
+        // in use, so where it is shows from the start.
+        let by_keys = ui.input(|i| i.pointer.time_since_last_click() > 0.3);
+        let at_first = look.ring_at_first || by_keys;
+        let ring = ui.data(|d| d.get_temp(ring_key)).unwrap_or(at_first);
         let quiet = !ring;
         let mut yes_fills = fills;
         if quiet && !careful && !ui.input(|i| i.pointer.any_down()) {
@@ -111,7 +113,7 @@ pub fn question_buttons_with(
         let opened = focus_when_shown(ui, if careful { &no_button } else { &yes_button });
         let mut ring = ring;
         if opened {
-            ring = look.ring_at_first;
+            ring = at_first;
         }
         if ui.input(|i| {
             [

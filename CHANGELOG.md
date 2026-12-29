@@ -16,8 +16,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   title on a band, the name set apart (file names in a fixed-width font),
   what else it affects, "This can't be undone.", and Cancel / Delete at
   the bottom right, always as wide. Long lists show their first ten names.
-  The keyboard still starts on Cancel, its ring shown only once Tab or an
-  arrow is pressed. Renaming a keyword set asks in the same layout.
+  The keyboard still starts on Cancel, its ring shown when the question
+  was opened from the keyboard (Delete), or once Tab or an arrow is
+  pressed. Renaming a keyword set asks in the same layout.
 
 ## [1.0.0] - 2026-12-28
 
