@@ -12,6 +12,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - The files of a build in GitHub Actions are named with the version
   (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
 
+### Fixed
+
+- Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
+  and no longer selects the files under the pointer as well.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
