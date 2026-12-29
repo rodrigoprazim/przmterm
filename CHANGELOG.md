@@ -22,6 +22,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The status bar's link to a newer release says "New version available"
+  and, clicked, looks again for the newest one (a release out since
+  PrzmTerm started is the one shown), what was found staying in the
+  window meanwhile, and if the network fails. Check for Updates in the
+  menu does the same. Not while an update is downloading or ready.
 - The files of a build in GitHub Actions are named with the version
   (`przmterm-1.0.1-windows-x86_64-msi`), as the files in them already are.
 - Every question before deleting (sessions, folders, files on a server,
