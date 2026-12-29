@@ -92,9 +92,13 @@ pub struct SftpBrowser {
     /// How far to scroll the list this frame, the box being dragged past
     /// its top or bottom.
     autoscroll: f32,
-    /// The list takes the keys back on the next frame: a question it
-    /// asked (Rename, Delete…) has closed.
+    /// The list takes the keys on the next frame, unless something of the
+    /// window has them: the window has just opened, a question it asked
+    /// (Rename, Delete…) has closed, or the window was clicked.
     refocus: bool,
+    /// The ids of what takes the keys in the window: the list and the
+    /// path field.
+    keys_ids: [Option<egui::Id>; 2],
     /// Whether the list scrolled last frame: its bar then has a strip.
     list_overflows: bool,
     /// Where a Shift range starts: the last row clicked or moved to
@@ -278,7 +282,9 @@ impl SftpBrowser {
             hidden: false,
             drag_from: None,
             autoscroll: 0.0,
-            refocus: false,
+            // Opened, the window has the keys (not the terminal behind).
+            refocus: true,
+            keys_ids: [None, None],
             list_overflows: false,
             anchor: None,
             cursor: None,
@@ -441,6 +447,17 @@ impl SftpBrowser {
         .collapsible(false)
         .show(ctx, |ui| self.body(ui));
         crate::theme::hand_resize(ctx, window_id, response.as_ref(), size, min, max);
+        // A press on the window brings the keys to it: to the list, unless
+        // what was pressed takes them (the path field).
+        if let Some(r) = &response {
+            let rect = r.response.rect;
+            if ctx.input(|i| {
+                i.pointer.any_pressed()
+                    && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
+            }) {
+                self.refocus = true;
+            }
+        }
         // Files dropped on the window are uploaded to the current folder.
         if let Some(r) = response
             && self.ready
@@ -576,6 +593,7 @@ impl SftpBrowser {
                     crate::theme::checkbox(ui, &mut self.hidden, "Hidden files")
                         .on_hover_text("Show names that start with a dot");
                 });
+                self.keys_ids[1] = Some(path.id);
                 if path.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     let target = self.path_edit.trim().to_string();
                     let target = if target.starts_with('/') || target.starts_with('~') {
@@ -766,7 +784,12 @@ impl SftpBrowser {
             // A click on the list gives it the keys (not the terminal behind):
             // typing finds a name, the arrows move, Enter opens.
             let keys = behind.id;
-            if std::mem::take(&mut self.refocus) {
+            self.keys_ids[0] = Some(keys);
+            let ours = ui.memory(|m| {
+                m.focused()
+                    .is_some_and(|f| self.keys_ids.contains(&Some(f)))
+            });
+            if std::mem::take(&mut self.refocus) && !ours && self.ask.is_none() {
                 ui.memory_mut(|m| m.request_focus(keys));
             }
             if behind.clicked() {

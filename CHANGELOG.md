@@ -62,6 +62,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   they no longer move the keyboard to the window's buttons or path, or out
   to the terminal (where F5 then typed `~`). Tab stays in the path field.
   After Rename, Delete or New folder the list has the keys again.
+- The file browser has the keys as it opens, and again when it is
+  clicked anywhere (its list, or the path field when that is clicked):
+  typing no longer goes to the terminal behind until something in it is
+  clicked.
 
 ## [1.0.0] - 2026-12-28
 
