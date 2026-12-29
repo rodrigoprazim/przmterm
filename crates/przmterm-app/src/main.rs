@@ -1740,6 +1740,8 @@ type BundleDialog = (
 enum CloseRequest {
     Tabs(Vec<usize>),
     Pane,
+    /// Disconnecting a tab whose connection has transfers running.
+    Disconnect(usize),
 }
 
 /// What a confirmation dialog would delete.
@@ -4429,7 +4431,14 @@ impl PrzmApp {
                 tabs.sort_unstable();
                 tabs.dedup();
                 let connected: usize = tabs.iter().map(|&t| self.tabs[t].connected()).sum();
-                if connected > 0 && self.prefs.tabs.confirm_close {
+                let moving: usize = tabs
+                    .iter()
+                    .flat_map(|&t| &self.tabs[t].panes)
+                    .map(|p| self.transfers_on(p.id))
+                    .sum();
+                // Transfers running ask whatever the setting: closing stops
+                // them.
+                if (connected > 0 && self.prefs.tabs.confirm_close) || moving > 0 {
                     self.confirm_close = Some(CloseRequest::Tabs(tabs));
                 } else {
                     // Highest first, so the indices stay right.
@@ -4440,9 +4449,11 @@ impl PrzmApp {
             }
             Action::RequestClosePane => {
                 let pane = self.tab().pane();
-                if pane.origin.is_some()
+                let moving = self.transfers_on(pane.id);
+                if (pane.origin.is_some()
                     && !pane.transport.is_closed()
-                    && self.prefs.tabs.confirm_close
+                    && self.prefs.tabs.confirm_close)
+                    || moving > 0
                 {
                     self.confirm_close = Some(CloseRequest::Pane);
                 } else {
@@ -4463,9 +4474,16 @@ impl PrzmApp {
                 }
             }
             Action::DisconnectTab(t) => {
-                for pane in &mut self.tabs[t].panes {
-                    pane.cancel_retry();
-                    let _ = pane.transport.close();
+                // Transfers running on it: asked first, they would stop.
+                let moving: usize = self.tabs[t]
+                    .panes
+                    .iter()
+                    .map(|p| self.transfers_on(p.id))
+                    .sum();
+                if moving > 0 {
+                    self.confirm_close = Some(CloseRequest::Disconnect(t));
+                } else {
+                    self.disconnect_tab(t);
                 }
             }
             Action::CloneTab(t) => {
@@ -4546,6 +4564,7 @@ impl PrzmApp {
             Action::StopScript(t) => self.tabs[t].pane_mut().stop_script(),
             Action::OpenSftp(t) => {
                 let pane = self.tabs[t].pane();
+                let pane_id = pane.id;
                 let name = pane
                     .origin
                     .as_ref()
@@ -4553,12 +4572,10 @@ impl PrzmApp {
                 match pane.transport.sftp(waker) {
                     Some(client) => {
                         self.sftp_next += 1;
-                        self.sftp_windows.push(sftp::SftpBrowser::new(
-                            name,
-                            self.sftp_next,
-                            client,
-                            "SFTP",
-                        ));
+                        self.sftp_windows.push(
+                            sftp::SftpBrowser::new(name, self.sftp_next, client, "SFTP")
+                                .for_pane(pane_id),
+                        );
                     }
                     None => {
                         self.notice =
@@ -4568,6 +4585,7 @@ impl PrzmApp {
             }
             Action::OpenScp(t) => {
                 let pane = self.tabs[t].pane();
+                let pane_id = pane.id;
                 let name = pane
                     .origin
                     .as_ref()
@@ -4578,7 +4596,8 @@ impl PrzmApp {
                         self.sftp_next += 1;
                         self.sftp_windows.push(
                             sftp::SftpBrowser::new(name, self.sftp_next, client, "SCP")
-                                .with_shell(shell),
+                                .with_shell(shell)
+                                .for_pane(pane_id),
                         );
                     }
                     None => {
@@ -6913,6 +6932,20 @@ impl PrzmApp {
     }
 
     /// Panes with a live connection to a session.
+    /// How many file transfers run on `pane`'s connection (its SFTP and SCP
+    /// windows').
+    fn transfers_on(&self, pane: u64) -> usize {
+        self.sftp_windows.iter().map(|w| w.running_on(pane)).sum()
+    }
+
+    /// Disconnects every pane of tab `t`.
+    fn disconnect_tab(&mut self, t: usize) {
+        for pane in &mut self.tabs[t].panes {
+            pane.cancel_retry();
+            let _ = pane.transport.close();
+        }
+    }
+
     fn open_sessions(&self) -> usize {
         self.tabs
             .iter()
@@ -7335,10 +7368,29 @@ impl PrzmApp {
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         self.group_dialogs(ctx, center, enter, escape);
         if let Some(request) = self.confirm_close.clone() {
+            // The transfers that closing (or disconnecting) would stop.
+            let panes: Vec<u64> = match &request {
+                CloseRequest::Pane => vec![self.tab().pane().id],
+                CloseRequest::Tabs(tabs) => tabs
+                    .iter()
+                    .filter_map(|&t| self.tabs.get(t))
+                    .flat_map(|t| t.panes.iter().map(|p| p.id))
+                    .collect(),
+                CloseRequest::Disconnect(t) => self
+                    .tabs
+                    .get(*t)
+                    .map(|t| t.panes.iter().map(|p| p.id).collect())
+                    .unwrap_or_default(),
+            };
+            let moving: usize = panes.iter().map(|&p| self.transfers_on(p)).sum();
             let (title, text) = match &request {
                 CloseRequest::Pane => (
                     "Close pane?".to_string(),
                     "The session in this pane is connected. Closing disconnects it.".to_string(),
+                ),
+                CloseRequest::Disconnect(_) => (
+                    "Disconnect?".to_string(),
+                    "Disconnecting ends the session.".to_string(),
                 ),
                 CloseRequest::Tabs(tabs) => {
                     let connected: usize = tabs
@@ -7356,6 +7408,19 @@ impl PrzmApp {
                     )
                 }
             };
+            // On a line of its own, in the warning colour, as when quitting.
+            let warn = (moving > 0).then(|| {
+                if moving == 1 {
+                    "A file transfer is still running: it stops too.".to_string()
+                } else {
+                    format!("{moving} file transfers are still running: they stop too.")
+                }
+            });
+            let yes = if matches!(request, CloseRequest::Disconnect(_)) {
+                "Disconnect"
+            } else {
+                "Close"
+            };
             let mut answer = None;
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
@@ -7364,13 +7429,24 @@ impl PrzmApp {
                 .resizable(false)
                 .show_fit(ctx, |ui| {
                     ui.label(text);
+                    if let Some(warn) = &warn {
+                        ui.colored_label(crate::theme::p().warning, warn);
+                    }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
+                        // Transfers would stop: red, the keyboard on Cancel.
                         answer = crate::widgets::question_buttons(
                             ui,
-                            ("Close", crate::widgets::Yes::Primary),
+                            (
+                                yes,
+                                if moving > 0 {
+                                    crate::widgets::Yes::Danger
+                                } else {
+                                    crate::widgets::Yes::Primary
+                                },
+                            ),
                             "Cancel",
-                            false,
+                            moving > 0,
                         )
                         .or(escape.then_some(false));
                     });
@@ -7381,6 +7457,11 @@ impl PrzmApp {
                 if yes {
                     match request {
                         CloseRequest::Pane => self.apply(Action::ClosePane, ctx),
+                        CloseRequest::Disconnect(t) => {
+                            if t < self.tabs.len() {
+                                self.disconnect_tab(t);
+                            }
+                        }
                         CloseRequest::Tabs(tabs) => {
                             for t in tabs.into_iter().rev() {
                                 if t < self.tabs.len() {
@@ -7918,6 +7999,13 @@ impl PrzmApp {
         }
         if self.confirm_quit {
             let n = self.open_sessions();
+            // File transfers still running: they stop too, said, and the
+            // keyboard starts on Cancel.
+            let moving: usize = self
+                .sftp_windows
+                .iter()
+                .map(sftp::SftpBrowser::running_any)
+                .sum();
             let mut answer = None;
             // Held in the middle, as About: it cannot be moved.
             let shown = egui::Window::new("Quit PrzmTerm?")
@@ -7928,13 +8016,30 @@ impl PrzmApp {
                     ui.label(format!(
                         "{n} session(s) are still connected. Quitting disconnects them."
                     ));
+                    if moving > 0 {
+                        ui.colored_label(
+                            crate::theme::p().warning,
+                            if moving == 1 {
+                                "A file transfer is still running: it stops too.".to_string()
+                            } else {
+                                format!("{moving} file transfers are still running: they stop too.")
+                            },
+                        );
+                    }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         answer = crate::widgets::question_buttons(
                             ui,
-                            ("Quit", crate::widgets::Yes::Primary),
+                            (
+                                "Quit",
+                                if moving > 0 {
+                                    crate::widgets::Yes::Danger
+                                } else {
+                                    crate::widgets::Yes::Primary
+                                },
+                            ),
                             "Cancel",
-                            false,
+                            moving > 0,
                         )
                         .or(ctx
                             .input(|i| i.key_pressed(egui::Key::Escape))

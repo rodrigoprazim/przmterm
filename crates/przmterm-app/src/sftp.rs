@@ -106,6 +106,8 @@ pub struct SftpBrowser {
     active: bool,
     /// Esc with nothing selected: the window closes.
     close: bool,
+    /// The pane it was opened from (see [`Self::for_pane`]).
+    pane: Option<u64>,
     /// Closing was confirmed (transfers were running): the window goes.
     quit: bool,
     /// The list had the keyboard last frame.
@@ -298,6 +300,7 @@ impl SftpBrowser {
             keys_ids: [None, None],
             active: true,
             close: false,
+            pane: None,
             quit: false,
             list_had_keys: false,
             list_overflows: false,
@@ -318,6 +321,27 @@ impl SftpBrowser {
     pub fn with_shell(mut self, shell: Option<String>) -> Self {
         self.shell = shell.filter(|s| !s.trim().is_empty());
         self
+    }
+
+    /// The pane whose connection it uses: closing or disconnecting that
+    /// pane stops its transfers, so that asks first.
+    pub fn for_pane(mut self, pane: u64) -> Self {
+        self.pane = Some(pane);
+        self
+    }
+
+    /// How many transfers run on `pane`'s connection.
+    pub fn running_on(&self, pane: u64) -> usize {
+        if self.pane == Some(pane) {
+            self.running()
+        } else {
+            0
+        }
+    }
+
+    /// How many transfers are running, whatever the pane.
+    pub fn running_any(&self) -> usize {
+        self.running()
     }
 
     fn go(&mut self, dir: &str) {

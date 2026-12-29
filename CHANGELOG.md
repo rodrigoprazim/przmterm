@@ -9,6 +9,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- Closing a tab or a pane, disconnecting a tab, or quitting while a file
+  browser's transfers run on that connection asks first, whatever the
+  close-confirmation setting, and says how many transfers would stop
+  (Close or Quit in red, the keyboard on Cancel).
 - Keys in the file browser's list: Ctrl/⌘+A selects all, F2 renames,
   Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
   Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
