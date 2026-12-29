@@ -18,8 +18,9 @@ pub enum Target<'a> {
 /// saying what goes, the name (or names) set apart, any warning, and
 /// Cancel / Delete at the bottom right. Always [`WIDTH`] wide; a long name
 /// wraps, and a long list shows its first [`SHOWN`] names. The keyboard
-/// starts on Cancel, so Enter does not delete; its ring shows once Tab or
-/// an arrow is pressed.
+/// starts on Cancel, so Enter does not delete; its ring shows when the
+/// question was opened from the keyboard, or once Tab or an arrow is
+/// pressed.
 pub struct ConfirmDelete<'a> {
     pub title: &'a str,
     pub intro: &'a str,
