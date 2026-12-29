@@ -66,6 +66,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
   opens, and when it is clicked anywhere, until the terminal (or another
   window) is clicked; typing no longer goes to the terminal behind. It is
   still not in the way: the terminal is a click away.
+- Closing the file browser (✕ or Esc) while transfers are running asks
+  first: Keep open (where the keyboard starts) or Stop and close.
 
 ## [1.0.0] - 2026-12-28
 

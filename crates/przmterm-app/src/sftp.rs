@@ -62,6 +62,8 @@ enum Ask {
         to: String,
     },
     Delete(Vec<(String, bool)>),
+    /// Closing (Esc or ✕) with transfers still running: they would stop.
+    Close,
 }
 
 pub struct SftpBrowser {
@@ -104,6 +106,8 @@ pub struct SftpBrowser {
     active: bool,
     /// Esc with nothing selected: the window closes.
     close: bool,
+    /// Closing was confirmed (transfers were running): the window goes.
+    quit: bool,
     /// The list had the keyboard last frame.
     list_had_keys: bool,
     /// Whether the list scrolled last frame: its bar then has a strip.
@@ -294,6 +298,7 @@ impl SftpBrowser {
             keys_ids: [None, None],
             active: true,
             close: false,
+            quit: false,
             list_had_keys: false,
             list_overflows: false,
             anchor: None,
@@ -507,7 +512,76 @@ impl SftpBrowser {
             }
         }
         self.dialogs(ctx);
-        open && !std::mem::take(&mut self.close)
+        if self.quit {
+            return false;
+        }
+        // Closed (✕ or Esc): at once, unless transfers are running, which
+        // closing stops; then it asks first.
+        if !open || std::mem::take(&mut self.close) {
+            if self.running() == 0 {
+                return false;
+            }
+            self.ask.get_or_insert(Ask::Close);
+        }
+        true
+    }
+
+    /// How many transfers are still running.
+    fn running(&self) -> usize {
+        self.transfers
+            .iter()
+            .filter(|t| matches!(t.state, State::Running))
+            .count()
+    }
+
+    /// "Close the file browser?", while transfers are running: the
+    /// keyboard on Keep open.
+    fn close_question(&mut self, ctx: &egui::Context) {
+        let n = self.running();
+        let what = if n == 1 {
+            "A transfer is still running. Closing the window stops it.".to_string()
+        } else {
+            format!("{n} transfers are still running. Closing the window stops them.")
+        };
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let (answer, beside) = crate::widgets::question_window(
+            ctx,
+            egui::Id::unique(("sftp-close", self.id)),
+            "Close the file browser?",
+            |ui| {
+                ui.add(egui::Label::new(what).wrap());
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    crate::widgets::question_buttons_with(
+                        ui,
+                        ("Stop and close", crate::widgets::Yes::Danger),
+                        "Keep open",
+                        true,
+                        crate::widgets::Look {
+                            ring_at_first: false,
+                        },
+                    )
+                })
+                .inner
+            },
+        );
+        match answer.flatten().or((escape || beside).then_some(false)) {
+            Some(true) => {
+                for t in &self.transfers {
+                    if matches!(t.state, State::Running) {
+                        self.client.cancel(t.id);
+                    }
+                }
+                self.ask = None;
+                self.quit = true;
+            }
+            Some(false) => {
+                self.ask = None;
+                self.refocus = true;
+            }
+            None => {}
+        }
     }
 
     /// Whether the window has the keys (the terminal then has not).
@@ -1691,6 +1765,10 @@ impl SftpBrowser {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if matches!(self.ask, Some(Ask::Close)) {
+            self.close_question(ctx);
+            return;
+        }
         if let Some(Ask::Delete(items)) = &self.ask {
             self.delete_question(ctx, items.clone());
             return;
@@ -1707,7 +1785,7 @@ impl SftpBrowser {
             Ask::Password { .. } => "Password",
             Ask::NewFolder(_) => "New folder",
             Ask::Rename { .. } => "Rename",
-            Ask::Delete(_) => return,
+            Ask::Delete(_) | Ask::Close => return,
         };
         let (_, beside) = crate::widgets::question_window(
             ctx,
@@ -1737,7 +1815,7 @@ impl SftpBrowser {
                         ui.add(egui::TextEdit::singleline(to).desired_width(f32::INFINITY))
                             .request_focus();
                     }
-                    Ask::Delete(_) => {}
+                    Ask::Delete(_) | Ask::Close => {}
                 }
                 ui.add_space(20.0);
                 ui.horizontal(|ui| {
@@ -1745,7 +1823,7 @@ impl SftpBrowser {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let ok = match ask {
                             Ask::Password { .. } => "OK",
-                            Ask::Delete(_) => "Delete",
+                            Ask::Delete(_) | Ask::Close => "Delete",
                             Ask::Rename { .. } => "Rename",
                             Ask::NewFolder(_) => "Create",
                         };
