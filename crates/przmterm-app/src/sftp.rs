@@ -540,6 +540,8 @@ impl SftpBrowser {
                     egui::TextEdit::singleline(&mut self.path_edit)
                         .desired_width((ui.available_width() - 130.0).max(120.0))
                         .font(egui::TextStyle::Monospace)
+                        // Tab stays in the field, not off to the terminal.
+                        .lock_focus(true)
                         .margin(egui::Margin {
                             left: 28,
                             right: 6,
@@ -755,6 +757,21 @@ impl SftpBrowser {
             }
             let mut jump_to = None;
             if ui.memory(|m| m.has_focus(keys)) {
+                // The arrows, Tab and Esc are the list's: egui would
+                // otherwise move the keyboard to another control (of this
+                // window or not) or let go of it, and the terminal behind
+                // would take it.
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        keys,
+                        egui::EventFilter {
+                            tab: true,
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                        },
+                    );
+                });
                 let names: Vec<(String, bool)> = self
                     .entries
                     .iter()
@@ -797,6 +814,9 @@ impl SftpBrowser {
                             self.selected.clear();
                             self.anchor = None;
                         }
+                        // Esc with nothing selected: the keys back to the
+                        // terminal.
+                        ListKey::Leave => ui.memory_mut(|m| m.surrender_focus(keys)),
                         ListKey::Rename if live && selected.len() == 1 => {
                             let name = selected[0].0.clone();
                             self.ask = Some(Ask::Rename {
@@ -1161,10 +1181,31 @@ impl SftpBrowser {
             .filter(|e| self.selected.contains(&e.name))
             .map(|e| (e.is_dir, e.size))
             .collect();
+        // With transfers, their heading and Clear finished at the right of
+        // the same line (in place of the hint), the panel of them under it.
+        let active = self
+            .transfers
+            .iter()
+            .filter(|t| matches!(t.state, State::Running))
+            .count();
+        let finished = active < self.transfers.len();
+        let mut clear = false;
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.weak(status_text(visible, hidden_count, self.hidden, &picked));
-            if picked.is_empty() {
+            if !self.transfers.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if finished {
+                        clear = ui.button("Clear finished").clicked();
+                    }
+                    let title = if active > 0 {
+                        format!("Transfers ({active} active)")
+                    } else {
+                        "Transfers".to_string()
+                    };
+                    ui.label(egui::RichText::new(title).strong());
+                });
+            } else if picked.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add(
                         egui::Label::new(egui::RichText::new("Drop files here to upload").weak())
@@ -1180,6 +1221,9 @@ impl SftpBrowser {
             }
         });
 
+        if clear {
+            self.transfers.retain(|t| matches!(t.state, State::Running));
+        }
         self.transfers_ui(ui);
         // What is under the list, for the next frame's list height (not
         // from the squeezed pass egui makes when a resize starts).
@@ -1239,42 +1283,17 @@ impl SftpBrowser {
     }
 
     /// The transfers under the list, with their progress.
-    /// The transfers, under the status line: a heading with how many are
-    /// running and Clear finished, then a panel like the list's, the running
-    /// ones first (the newest of each first), four rows tall before it
-    /// scrolls.
+    /// The transfers, under the status line (which has their heading): a
+    /// panel like the list's, the running ones first (the newest of each
+    /// first), four rows tall before it scrolls.
     fn transfers_ui(&mut self, ui: &mut egui::Ui) {
         if self.transfers.is_empty() {
             return;
         }
         let pal = crate::theme::p();
-        let active = self
-            .transfers
-            .iter()
-            .filter(|t| matches!(t.state, State::Running))
-            .count();
-        let mut clear = false;
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let title = if active > 0 {
-                format!("Transfers ({active} active)")
-            } else {
-                "Transfers".to_string()
-            };
-            ui.label(egui::RichText::new(title).strong());
-            if active < self.transfers.len() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    clear = ui.button("Clear finished").clicked();
-                });
-            }
-        });
-        if clear {
-            self.transfers.retain(|t| matches!(t.state, State::Running));
-        }
         let mut order: Vec<usize> = (0..self.transfers.len()).rev().collect();
         order.sort_by_key(|&i| !matches!(self.transfers[i].state, State::Running));
         let mut cancel = None;
-        ui.add_space(4.0);
         list_panel().show(ui, |ui| {
             let area = egui::ScrollArea::vertical()
                 .id_salt(("sftp-transfers", self.id))
@@ -1714,13 +1733,14 @@ enum ListKey {
     Refresh,
     Up,
     Clear,
+    Leave,
 }
 
 /// The list's key for `key` with `m` held, if it is one. Ctrl on Windows
 /// and Linux is ⌘ on a Mac (`command`). On a Mac the key marked delete is
 /// Backspace: alone it goes up a folder, with ⌘ it deletes (as in Finder),
-/// and ⌘↑ goes up too. Esc clears the selection, so it is only taken when
-/// there is one.
+/// and ⌘↑ goes up too. Esc clears the selection; with none, it leaves the
+/// list (the keys go back to the terminal).
 fn list_key(key: egui::Key, m: egui::Modifiers, mac: bool, any_selected: bool) -> Option<ListKey> {
     use egui::Key;
     let plain = m.is_none();
@@ -1736,6 +1756,7 @@ fn list_key(key: egui::Key, m: egui::Modifiers, mac: bool, any_selected: bool) -
         Key::ArrowUp if m.alt && !m.command && !m.shift => ListKey::Up,
         Key::ArrowUp if mac && command => ListKey::Up,
         Key::Escape if plain && any_selected => ListKey::Clear,
+        Key::Escape if plain => ListKey::Leave,
         _ => return None,
     })
 }
@@ -1918,8 +1939,7 @@ mod tests {
             assert_eq!(list_key(Key::Escape, none, mac, true), Some(ListKey::Clear));
             assert_eq!(
                 list_key(Key::Escape, none, mac, false),
-                None,
-                "nothing to clear"
+                Some(ListKey::Leave)
             );
         }
         // ⌘⌫ deletes and ⌘↑ goes up on a Mac, as in Finder.

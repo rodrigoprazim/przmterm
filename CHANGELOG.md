@@ -11,7 +11,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - Keys in the file browser's list: Ctrl/⌘+A selects all, F2 renames,
   Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
-  Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection.
+  Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
+  with none, gives the keys back to the terminal).
 
 ### Changed
 
@@ -41,12 +42,16 @@ All notable changes to PrzmTerm are recorded here. The format follows
   (in the fixed-width font, so digits line up); the selection a
   see-through blue with round corners; a thin grey scroll bar; a folder
   mark in the path field; the transfers on a panel like the list's, the
-  running ones first, up to four rows before it scrolls.
+  running ones first, up to four rows before it scrolls; their heading
+  and Clear finished on the status line, at the right.
 
 ### Fixed
 
 - Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
   and no longer selects the files under the pointer as well.
+- In the file browser's list, the arrows, Tab and Esc stay in the list:
+  they no longer move the keyboard to the window's buttons or path, or out
+  to the terminal (where F5 then typed `~`). Tab stays in the path field.
 
 ## [1.0.0] - 2026-12-28
 
