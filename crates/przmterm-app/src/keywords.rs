@@ -347,6 +347,10 @@ impl KeywordEditor {
             egui::Id::unique("keyword-rename"),
             "Rename keyword set",
             |ui| {
+                ui.set_width(crate::theme::dialog_width(
+                    ui,
+                    crate::widgets::QUESTION_WIDTH,
+                ));
                 ui.label("New name:");
                 ui.add_space(6.0);
                 let field = ui.add(

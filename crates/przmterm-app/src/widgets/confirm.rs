@@ -18,9 +18,7 @@ pub enum Target<'a> {
 /// saying what goes, the name (or names) set apart, any warning, and
 /// Cancel / Delete at the bottom right. Always [`WIDTH`] wide; a long name
 /// wraps, and a long list shows its first [`SHOWN`] names. The keyboard
-/// starts on Cancel, so Enter does not delete; its ring shows when the
-/// question was opened from the keyboard, or once Tab or an arrow is
-/// pressed.
+/// starts on Cancel, ringed from the start, so Enter or Space cancels.
 pub struct ConfirmDelete<'a> {
     pub title: &'a str,
     pub intro: &'a str,
@@ -69,6 +67,7 @@ impl<'a> ConfirmDelete<'a> {
     /// The question's contents, in `ui`.
     pub fn contents(self, ui: &mut egui::Ui, extra: impl FnOnce(&mut egui::Ui)) -> Option<bool> {
         let pal = p();
+        ui.set_width(theme::dialog_width(ui, WIDTH));
         ui.label(self.intro);
         ui.add_space(6.0);
         name_box(ui, &self.target);
@@ -84,14 +83,11 @@ impl<'a> ConfirmDelete<'a> {
         ui.add_space(20.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            super::buttons::question_buttons_with(
+            super::buttons::question_buttons(
                 ui,
                 (self.confirm_label, super::Yes::Danger),
                 "Cancel",
                 true,
-                super::buttons::Look {
-                    ring_at_first: false,
-                },
             )
         })
         .inner
@@ -134,10 +130,8 @@ pub fn question_window<R>(
         .collapsible(false)
         .resizable(false)
         .movable(false)
-        .show(ctx, |ui| {
-            ui.set_width(theme::dialog_width(ui, WIDTH));
-            body(ui)
-        });
+        .title_frame(theme::question_title(ctx))
+        .show(ctx, body);
     let Some(shown) = shown else {
         return (None, false);
     };
@@ -154,15 +148,36 @@ pub fn question_window<R>(
     (shown.inner, beside)
 }
 
-/// How wide every alert's contents are: the same for all, whatever the
-/// length of their words.
+/// The widest an alert gets: longer text wraps.
 pub const ALERT_WIDTH: f32 = 400.0;
+/// The narrowest an alert gets.
+const ALERT_MIN: f32 = 280.0;
+/// How wide the file browser's question is (its block centred).
+pub const BROWSER_ALERT_WIDTH: f32 = 360.0;
+/// Added above an alert's text, to the window's own margin under the title
+/// bar (9), so that the text is as far from the title bar as from the line
+/// above the buttons (16); and under the buttons, so that they are as far
+/// from the window's bottom (8 + 4) as from that line (12).
+const ABOVE_TEXT: f32 = 7.0;
+const BELOW_BUTTONS: f32 = 4.0;
+/// The warning mark's size, and the gap between it and the text.
+const MARK: f32 = 18.0;
+const MARK_GAP: f32 = 10.0;
+/// The note's margins inside its strip (the bar included at the left).
+const NOTE_MARGIN: egui::Margin = egui::Margin {
+    left: 13,
+    right: 10,
+    top: 6,
+    bottom: 6,
+};
 
-/// An alert (Close tab?, Quit PrzmTerm?…), all of it but the window: on
-/// one left edge, a warning mark centred on the first line with the text
-/// beside it; under them, across the whole width, a note of what else it
-/// stops (a tinted strip with a bar at its left); then a thin line and the
-/// buttons at the right. `careful`: the keyboard starts on Cancel (an
+/// An alert (Close tab?, Quit PrzmTerm?…), all of it but the window: a
+/// warning mark centred on the first line with the text beside it, and
+/// under them a note of what else it stops (a tinted strip with a bar at
+/// its left), as one block on one left edge; then a thin line and the
+/// buttons at the right, the one the keyboard is on ringed from the start
+/// (Enter or Space presses it). As wide as its words need (up to
+/// [`ALERT_WIDTH`]), or `width`, the block centred in it. `careful`: the keyboard starts on Cancel (an
 /// action that cannot be undone), so Enter does not do it. The answer
 /// given this frame, if any (Esc is the caller's, as with every question).
 pub fn alert(
@@ -172,50 +187,81 @@ pub fn alert(
     yes: (&str, super::Yes),
     no: &str,
     careful: bool,
+    width: Option<f32>,
 ) -> Option<bool> {
     let pal = p();
-    ui.set_width(theme::dialog_width(ui, ALERT_WIDTH));
+    // The mark, the text and the note are one block, on one left edge. Each
+    // is measured as it will be laid out, wrapped where it has to be: the
+    // width of its longest line, so that a text in two lines does not leave
+    // the room its first line could not use at the right.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let laid_out = |t: &str, room: f32| {
+        ui.painter()
+            .layout(t.to_string(), font.clone(), pal.text_primary, room)
+            .size()
+            .x
+    };
+    let one_line = |t: &str| laid_out(t, f32::INFINITY);
+    let widest = theme::dialog_width(ui, width.unwrap_or(ALERT_WIDTH));
+    let text_width = MARK + MARK_GAP + laid_out(text, widest - MARK - MARK_GAP - 1.0);
+    let note_width = note.map_or(0.0, |n| {
+        let margins = NOTE_MARGIN.sum().x;
+        margins + laid_out(n, widest - margins - 1.0)
+    });
+    let buttons_width = one_line(yes.0) + one_line(no) + 4.0 * ui.spacing().button_padding.x + 8.0;
+    // Without a width given, the window is as wide as the block and the
+    // buttons need (up to [`ALERT_WIDTH`], then the words wrap); with one,
+    // the block is centred in it, so that short words leave no gap at one
+    // side only. A point over, so rounding does not wrap the last word.
+    let needed = text_width.max(note_width).ceil() + 1.0;
+    let width = theme::dialog_width(
+        ui,
+        width.unwrap_or_else(|| needed.max(buttons_width).clamp(ALERT_MIN, ALERT_WIDTH)),
+    );
+    ui.set_width(width);
+    let block = needed.min(width);
+    let inset = ((width - block) / 2.0).floor();
     // The gaps are the ones below, not egui's.
     ui.spacing_mut().item_spacing.y = 0.0;
+    // As far from the title bar as from the line above the buttons.
+    ui.add_space(ABOVE_TEXT);
     let line = ui.text_style_height(&egui::TextStyle::Body);
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        let size = 18.0;
+        ui.add_space(inset);
+        ui.spacing_mut().item_spacing.x = MARK_GAP;
         let (slot, _) =
-            ui.allocate_exact_size(egui::vec2(size, line.max(size)), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(MARK, line.max(MARK)), egui::Sense::hover());
         let mark = egui::Rect::from_center_size(
             egui::pos2(slot.center().x, slot.top() + line / 2.0),
-            egui::vec2(size, size),
+            egui::vec2(MARK, MARK),
         );
         crate::icons::draw(ui.painter(), crate::icons::Icon::Warning, mark, pal.warning);
         ui.add(egui::Label::new(text).wrap());
     });
     if let Some(note) = note {
         ui.add_space(12.0);
-        let shown = egui::Frame::new()
-            .fill(pal.warning.gamma_multiply(0.07))
-            .corner_radius(4)
-            .inner_margin(egui::Margin {
-                left: 13,
-                right: 10,
-                top: 6,
-                bottom: 6,
-            })
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.add(egui::Label::new(RichText::new(note).color(pal.text_primary)).wrap());
-            });
-        let r = shown.response.rect;
-        ui.painter().rect_filled(
-            egui::Rect::from_min_max(r.min, egui::pos2(r.left() + 3.0, r.bottom())),
-            egui::CornerRadius {
-                nw: 4,
-                sw: 4,
-                ne: 0,
-                se: 0,
-            },
-            pal.warning,
-        );
+        ui.horizontal(|ui| {
+            ui.add_space(inset);
+            let shown = egui::Frame::new()
+                .fill(pal.warning.gamma_multiply(0.07))
+                .corner_radius(4)
+                .inner_margin(NOTE_MARGIN)
+                .show(ui, |ui| {
+                    ui.set_width(block - NOTE_MARGIN.sum().x);
+                    ui.add(egui::Label::new(RichText::new(note).color(pal.text_primary)).wrap());
+                });
+            let r = shown.response.rect;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(r.min, egui::pos2(r.left() + 3.0, r.bottom())),
+                egui::CornerRadius {
+                    nw: 4,
+                    sw: 4,
+                    ne: 0,
+                    se: 0,
+                },
+                pal.warning,
+            );
+        });
     }
     ui.add_space(16.0);
     let y = ui.cursor().top();
@@ -225,19 +271,14 @@ pub fn alert(
         egui::Stroke::new(1.0, pal.border_subtle),
     );
     ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        super::buttons::question_buttons_with(
-            ui,
-            yes,
-            no,
-            careful,
-            super::buttons::Look {
-                ring_at_first: false,
-            },
-        )
-    })
-    .inner
+    let answer = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            super::buttons::question_buttons(ui, yes, no, careful)
+        })
+        .inner;
+    ui.add_space(BELOW_BUTTONS);
+    answer
 }
 
 /// "1 connected session" or "3 connected sessions".

@@ -13,7 +13,8 @@ pub use buttons::{
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
 pub use confirm::{
-    ConfirmDelete, Target, alert, connected_sessions, question_window, transfers_stop,
+    BROWSER_ALERT_WIDTH, ConfirmDelete, Target, WIDTH as QUESTION_WIDTH, alert, connected_sessions,
+    question_window, transfers_stop,
 };
 pub use fields::{
     Field, Pick, mono_field, path_field, path_field_labelled, path_or_folder_field, text_field,
@@ -40,6 +41,20 @@ pub fn focus_ring_with(ui: &egui::Ui, response: &egui::Response, radius: u8) {
             radius.saturating_add(FOCUS_GAP as u8),
             // A soft halo, not a hard blue line.
             egui::Stroke::new(FOCUS_WIDTH, p().primary_text.gamma_multiply(0.6)),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
+/// [`focus_ring`] for the button a question's Enter or Space presses:
+/// sharper (2 points, the accent at full strength) and always shown, as
+/// what pressing confirms must never be a guess.
+pub fn strong_focus_ring(ui: &egui::Ui, response: &egui::Response) {
+    if response.has_focus() {
+        ring_painter(ui).rect_stroke(
+            response.rect.expand(FOCUS_GAP),
+            RADIUS_CONTROL.saturating_add(FOCUS_GAP as u8),
+            egui::Stroke::new(2.0, p().primary_text),
             egui::StrokeKind::Outside,
         );
     }
