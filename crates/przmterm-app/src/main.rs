@@ -1491,6 +1491,11 @@ struct PrzmApp {
     vault: vault::VaultUi,
     /// What to do once the vault is unlocked (opening a session that uses it).
     after_unlock: Option<Action>,
+    /// A vault entry's new password from a login (its old one refused, the
+    /// one typed kept), saved once the vault is open; and whether the
+    /// unlock prompt was opened for it.
+    vault_update: Option<(String, zeroize::Zeroizing<String>)>,
+    vault_update_asked: bool,
     /// Which window the master password prompt answers.
     master_for: Option<MasterFor>,
     /// The settings files with problems, and what to do about them.
@@ -1827,6 +1832,8 @@ impl PrzmApp {
             others_row: None,
             vault: vault::VaultUi::new(),
             after_unlock: None,
+            vault_update: None,
+            vault_update_asked: false,
             master_for: None,
             problems: problems::Problems::default(),
             tree_expand: None,
@@ -2177,6 +2184,38 @@ impl PrzmApp {
         if self.prefs.keychain_logins.len() != before {
             self.save_prefs();
         }
+    }
+
+    /// Saves a vault entry's new password a login handed over, unlocking
+    /// the vault first if it was locked meanwhile.
+    fn save_vault_update(&mut self) {
+        if let Some(update) = self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .find_map(|p| p.transport.take_vault_update())
+        {
+            self.vault_update = Some(update);
+            self.vault_update_asked = false;
+        }
+        let (Some((name, password)), Some(dir)) = (&self.vault_update, &self.config_dir) else {
+            return;
+        };
+        if !self.vault.is_unlocked() {
+            if !self.vault_update_asked {
+                self.vault_update_asked = true;
+                self.vault.ask_unlock(format!(
+                    "Unlock the vault to update the entry {name} with the new password."
+                ));
+            }
+            return;
+        }
+        self.notice = Some(match self.vault.set_password(name, password, dir) {
+            Ok(0 | 1) => format!("Vault entry {name} updated."),
+            Ok(n) => format!("Vault entry {name} updated: {n} sessions and folders use it."),
+            Err(e) => format!("The vault entry {name} was not updated: {e}."),
+        });
+        self.vault_update = None;
     }
 
     /// Notes the keychain accounts that connections without a user name in
@@ -9556,6 +9595,7 @@ impl eframe::App for PrzmApp {
         self.run_transfers(ctx);
         self.tab_bookkeeping(ctx);
         self.note_logins();
+        self.save_vault_update();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -10126,7 +10166,15 @@ impl eframe::App for PrzmApp {
             let given = event == vault::VaultEvent::Unlocked;
             match event {
                 vault::VaultEvent::Unlocked => actions.extend(self.after_unlock.take()),
-                vault::VaultEvent::Cancelled => self.after_unlock = None,
+                vault::VaultEvent::Cancelled => {
+                    self.after_unlock = None;
+                    // The vault stayed locked: the new password is dropped.
+                    if self.vault_update_asked
+                        && let Some((name, _)) = self.vault_update.take()
+                    {
+                        self.notice = Some(format!("The vault entry {name} was not updated."));
+                    }
+                }
                 vault::VaultEvent::None => {}
             }
             match (master_for, given) {

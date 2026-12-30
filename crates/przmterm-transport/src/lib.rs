@@ -126,6 +126,13 @@ pub trait Transport: Send {
     /// The keychain account's password was removed: no longer report it.
     fn forget_keychain_account(&self) {}
 
+    /// A vault entry's new password, to save in the vault (SSH): its old
+    /// one was refused, the one typed logged in, and the user chose to keep
+    /// it. Taken once.
+    fn take_vault_update(&self) -> Option<(String, zeroize::Zeroizing<String>)> {
+        None
+    }
+
     /// Another session over the same connection, without logging in again,
     /// if the protocol supports it (SSH channels). `None` otherwise.
     fn duplicate(&self, _size: Size, _waker: Waker) -> Option<Box<dyn Transport>> {

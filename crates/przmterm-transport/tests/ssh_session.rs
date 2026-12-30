@@ -1246,7 +1246,7 @@ fn refused_second_channel_falls_back_to_a_new_login() {
 fn vault_credentials_log_in_without_asking() {
     let dir = tempfile::tempdir().unwrap();
     let known_hosts = dir.path().join("known_hosts");
-    let port = start_server(host_key(), 2);
+    let port = start_server(host_key(), 3);
     let mut c = config(port, &known_hosts);
     c.credential = Some(Credential {
         name: "NOC".into(),
@@ -1265,16 +1265,29 @@ fn vault_credentials_log_in_without_asking() {
     s.transport.close().unwrap();
     s.wait_closed();
 
-    // A stale vault password: asked in the terminal, then told to update it.
+    // A stale vault password: asked in the terminal; the one typed goes to
+    // the app for the entry when the user says so, once.
     c.credential.as_mut().unwrap().password = Some("old".into());
-    let mut s = Screen::connect(c);
-    s.wait_for("The password from the vault entry NOC was rejected.");
-    s.wait_for("password: ");
-    s.send("secret\r");
-    s.wait_for("update the vault entry NOC");
-    s.wait_for("welcome");
-    s.transport.close().unwrap();
-    s.wait_closed();
+    for (answer, kept) in [("yes", true), ("", false)] {
+        let mut s = Screen::connect(c.clone());
+        s.wait_for("The password from the vault entry NOC was rejected.");
+        s.wait_for("password: ");
+        s.send("secret\r");
+        s.wait_for("Update the vault entry NOC with the password typed? (yes/no) ");
+        s.send(&format!("{answer}\r"));
+        s.wait_for("welcome");
+        let update = s.transport.take_vault_update();
+        assert_eq!(
+            update
+                .as_ref()
+                .map(|(name, password)| (name.as_str(), password.as_str())),
+            kept.then_some(("NOC", "secret")),
+            "answered {answer:?}"
+        );
+        assert!(s.transport.take_vault_update().is_none(), "taken once");
+        s.transport.close().unwrap();
+        s.wait_closed();
+    }
 }
 
 #[test]

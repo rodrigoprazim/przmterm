@@ -20,6 +20,7 @@ use russh::keys::{self, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey};
 use russh::{ChannelMsg, Disconnect, MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Mutex, mpsc};
+use zeroize::Zeroizing;
 
 use crate::pipe::{Closed, Cmd, Output, Pipe, runtime};
 use crate::x11::{X11Display, X11Forward};
@@ -124,6 +125,9 @@ pub struct SshConfig {
     /// The keychain account holding the password, once it does
     /// ([`Transport::keychain_account`]).
     pub(crate) keychain: KeychainAccount,
+    /// A vault entry's new password ([`Transport::take_vault_update`]):
+    /// the session's own, shared with its jump hosts.
+    pub(crate) vault_update: VaultUpdate,
 }
 
 /// Names of the old algorithms a connection negotiated.
@@ -131,6 +135,9 @@ pub(crate) type WeakAlgorithms = Arc<std::sync::Mutex<Vec<String>>>;
 
 /// The keychain account (`user@host:port`) a login's password is kept in.
 pub(crate) type KeychainAccount = Arc<std::sync::Mutex<Option<String>>>;
+
+/// A vault entry's name and the new password to save in it.
+pub(crate) type VaultUpdate = Arc<std::sync::Mutex<Option<(String, Zeroizing<String>)>>>;
 
 /// Algorithms offered only with [`SshConfig::legacy_algorithms`], or used by
 /// default but weak (`ssh-rsa` signs with SHA-1): shown in the badge.
@@ -261,6 +268,7 @@ impl SshConfig {
             x11: None,
             weak: WeakAlgorithms::default(),
             keychain: KeychainAccount::default(),
+            vault_update: VaultUpdate::default(),
         }
     }
 }
@@ -296,7 +304,14 @@ impl SshTransport {
 
     /// Starts connecting in the background and returns immediately.
     /// `waker` is called whenever new output is available.
-    pub fn connect(config: SshConfig, size: Size, waker: Waker) -> Self {
+    pub fn connect(mut config: SshConfig, size: Size, waker: Waker) -> Self {
+        // A jump host's vault entry is updated through this connection too.
+        let update = config.vault_update.clone();
+        let mut jump = config.jump.as_deref_mut();
+        while let Some(j) = jump {
+            j.vault_update = update.clone();
+            jump = j.jump.as_deref_mut();
+        }
         let shared: Shared = Arc::default();
         let (shared2, config2) = (shared.clone(), config.clone());
         Self::spawn(size, waker, shared, config, move |input, out, closed| {
@@ -384,6 +399,10 @@ impl Transport for SshTransport {
         if let Ok(mut held) = self.config.keychain.lock() {
             *held = None;
         }
+    }
+
+    fn take_vault_update(&self) -> Option<(String, Zeroizing<String>)> {
+        self.config.vault_update.lock().ok()?.take()
     }
 
     fn duplicate(&self, size: Size, waker: Waker) -> Option<Box<dyn Transport>> {
@@ -1832,6 +1851,8 @@ struct SavedPassword {
     /// Where to say which keychain account holds the password (the login's
     /// own connection, not a jump host's: that is the jump's own config).
     held: KeychainAccount,
+    /// Where a vault entry's new password goes for the app to save.
+    vault_update: VaultUpdate,
 }
 
 impl SavedPassword {
@@ -1846,6 +1867,7 @@ impl SavedPassword {
                 mode: SavePassword::Never,
                 vault: Some(c.name.clone()),
                 held: config.keychain.clone(),
+                vault_update: config.vault_update.clone(),
             };
         }
         let store = config.password_store.clone();
@@ -1866,6 +1888,7 @@ impl SavedPassword {
             mode: config.save_password,
             vault: None,
             held: config.keychain.clone(),
+            vault_update: config.vault_update.clone(),
         }
     }
 
@@ -1911,12 +1934,16 @@ impl SavedPassword {
         }
     }
 
-    /// After a typed password worked: save it, asking first if configured so.
+    /// After a typed password worked: save it, asking first if configured
+    /// so. Where the vault entry's was refused, offers to update the entry.
     async fn offer_save(&self, password: &str, input: &Arc<Mutex<Input>>, out: &Output) {
         if let Some(name) = &self.vault {
-            out.notice(&format!(
-                "The password typed worked: update the vault entry {name} with it."
-            ));
+            let question = format!("Update the vault entry {name} with the password typed?");
+            if ask_yes_no(input, out, &question).await
+                && let Ok(mut update) = self.vault_update.lock()
+            {
+                *update = Some((name.clone(), Zeroizing::new(password.to_string())));
+            }
             return;
         }
         let Some(store) = self.store.clone() else {
@@ -1926,18 +1953,7 @@ impl SavedPassword {
             SavePassword::Never => false,
             SavePassword::Always => true,
             SavePassword::Ask => {
-                let mut input = input.lock().await;
-                out.text("Save this password in the system keychain? (yes/no) ");
-                loop {
-                    match input.read_line(out, true).await {
-                        Ok(a) => match a.trim().to_ascii_lowercase().as_str() {
-                            "yes" | "y" => break true,
-                            "no" | "n" | "" => break false,
-                            _ => out.text("Please type 'yes' or 'no': "),
-                        },
-                        Err(Cancelled) => break false,
-                    }
-                }
+                ask_yes_no(input, out, "Save this password in the system keychain?").await
             }
         };
         if !save {
@@ -1951,6 +1967,23 @@ impl SavedPassword {
             }
             Ok(Err(e)) => out.error(&format!("Could not save the password: {e}")),
             Err(e) => out.error(&format!("Could not save the password: {e}")),
+        }
+    }
+}
+
+/// Asks `question` in the terminal: whether the answer is yes (Enter alone
+/// is no).
+async fn ask_yes_no(input: &Arc<Mutex<Input>>, out: &Output, question: &str) -> bool {
+    let mut input = input.lock().await;
+    out.text(&format!("{question} (yes/no) "));
+    loop {
+        match input.read_line(out, true).await {
+            Ok(a) => match a.trim().to_ascii_lowercase().as_str() {
+                "yes" | "y" => break true,
+                "no" | "n" | "" => break false,
+                _ => out.text("Please type 'yes' or 'no': "),
+            },
+            Err(Cancelled) => break false,
         }
     }
 }

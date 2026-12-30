@@ -121,6 +121,26 @@ impl VaultUi {
         self.vault.is_some()
     }
 
+    /// Puts `password` in the entry `name` and saves the vault: how many
+    /// session and folder files use the entry, or why not.
+    pub fn set_password(
+        &mut self,
+        name: &str,
+        password: &str,
+        config_dir: &Path,
+    ) -> Result<usize, String> {
+        let vault = self.vault.as_mut().ok_or("the vault is locked")?;
+        let mut entry = vault
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("the vault has no entry named {name}"))?;
+        entry.password.zeroize();
+        entry.password = password.to_string();
+        vault.put(Some(name), entry).map_err(|e| e.to_string())?;
+        self.refresh();
+        Ok(przmterm_session::vault::files_using(config_dir, name).len())
+    }
+
     /// Entry names, while unlocked.
     pub fn names(&self) -> Option<Vec<String>> {
         self.vault.as_ref().map(Vault::names)
