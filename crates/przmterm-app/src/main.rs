@@ -7345,6 +7345,7 @@ impl PrzmApp {
             let mut answer = None;
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
+                .title_frame(crate::theme::question_title(ctx))
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
@@ -7358,6 +7359,7 @@ impl PrzmApp {
                         (yes, crate::widgets::Yes::Danger),
                         "Cancel",
                         true,
+                        None,
                     )
                     .or(escape.then_some(false));
                 });
@@ -7922,6 +7924,7 @@ impl PrzmApp {
             let mut answer = None;
             // Held in the middle, as About: it cannot be moved.
             let shown = egui::Window::new("Quit PrzmTerm?")
+                .title_frame(crate::theme::question_title(ctx))
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
@@ -7938,6 +7941,7 @@ impl PrzmApp {
                         ("Quit", crate::widgets::Yes::Danger),
                         "Cancel",
                         true,
+                        None,
                     )
                     .or(ctx
                         .input(|i| i.key_pressed(egui::Key::Escape))
@@ -7958,6 +7962,7 @@ impl PrzmApp {
             let n = self.tab().panes.len();
             let mut answer = None;
             let shown = egui::Window::new("Send to all sessions in this tab?")
+                .title_frame(crate::theme::question_title(ctx))
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -7975,6 +7980,7 @@ impl PrzmApp {
                         ("Turn on", crate::widgets::Yes::Primary),
                         "Cancel",
                         false,
+                        None,
                     )
                     .or(ctx
                         .input(|i| i.key_pressed(egui::Key::Escape))

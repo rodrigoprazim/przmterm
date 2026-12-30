@@ -42,6 +42,17 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- In every question (closing a tab or a pane, quitting, sending to all
+  sessions, closing the file browser, deleting), the button that Enter or
+  Space presses has a clear ring from the moment it opens, however it was
+  opened: Cancel (Keep open) where the answer cannot be undone, Turn on
+  for sending to all. Tab moves it to the other button.
+- The alerts (Close tab?, Close pane?, Disconnect, Quit PrzmTerm?, Send
+  to all sessions, Close the file browser?) are as wide as their words
+  (up to a limit, then they wrap at their longest line), the mark, text
+  and note as one block on one left edge, as far from the title bar as
+  from the line above the buttons; the file browser's is a fixed, narrower
+  width with its words centred. Every question's title bar has one shade.
 - The tab's menu is shorter, so it fits under a terminal: Run Script
   (Tools) and the Script Guide (Help) are in the menu bar, Stop Script
   stays while one runs, and Reset Name is gone: a tab renamed to nothing

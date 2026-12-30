@@ -370,6 +370,14 @@ pub fn sunken_combos(ui: &mut egui::Ui) {
     w.open.weak_bg_fill = p().bg_input;
 }
 
+/// A question window's title bar: always in the shade egui gives the
+/// window in front, so that every question looks the same, whichever
+/// window was in front before it opened.
+pub fn question_title(ctx: &egui::Context) -> egui::Frame {
+    let style = ctx.global_style();
+    egui::Frame::window(&style).fill(style.visuals.widgets.open.weak_bg_fill)
+}
+
 /// A window title that sits in the middle of the title bar: egui centres
 /// it between the left edge and the close button, so a blank as wide as
 /// the button goes first. For windows with a close button.

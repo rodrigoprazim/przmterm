@@ -580,6 +580,7 @@ impl SftpBrowser {
                     ("Stop and close", crate::widgets::Yes::Danger),
                     "Keep open",
                     true,
+                    Some(crate::widgets::BROWSER_ALERT_WIDTH),
                 )
             },
         );
@@ -1809,6 +1810,10 @@ impl SftpBrowser {
             egui::Id::unique(("sftp-ask", self.id)),
             title,
             |ui| {
+                ui.set_width(crate::theme::dialog_width(
+                    ui,
+                    crate::widgets::QUESTION_WIDTH,
+                ));
                 match ask {
                     Ask::Password { why, text } => {
                         ui.add(egui::Label::new(why.as_str()).wrap());
