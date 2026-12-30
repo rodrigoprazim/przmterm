@@ -16,7 +16,8 @@ pub enum Target<'a> {
 
 /// A question asked before deleting, in a [`question_window`]: a line
 /// saying what goes, the name (or names) set apart, any warning, and
-/// Cancel / Delete at the bottom right. Always [`WIDTH`] wide; a long name
+/// Cancel / Delete at the bottom right, the warning mark before the title
+/// ([`warning_title`]). Always [`WIDTH`] wide; a long name
 /// wraps, and a long list shows its first [`SHOWN`] names. The keyboard
 /// starts on Cancel, ringed from the start, so Enter or Space cancels.
 pub struct ConfirmDelete<'a> {
@@ -59,7 +60,7 @@ impl<'a> ConfirmDelete<'a> {
         escape: bool,
         extra: impl FnOnce(&mut egui::Ui),
     ) -> Option<bool> {
-        let title = self.title;
+        let title = warning_title(self.title);
         let (answer, beside) = question_window(ctx, id, title, |ui| self.contents(ui, extra));
         answer.flatten().or((escape || beside).then_some(false))
     }
@@ -94,16 +95,34 @@ impl<'a> ConfirmDelete<'a> {
     }
 }
 
+/// A deletion's title: the warning mark the alerts have, then `title`, in
+/// the title bar's font. The question's body stays as it is.
+pub fn warning_title(title: &str) -> egui::text::LayoutJob {
+    let pal = p();
+    let mut job = egui::text::LayoutJob::default();
+    let (glyph, mark) = crate::icons::text(crate::icons::Icon::Warning, theme::TEXT_HEADING + 1.0);
+    job.append(&glyph, 0.0, egui::TextFormat::simple(mark, pal.warning));
+    job.append(
+        title,
+        6.0,
+        egui::TextFormat::simple(
+            egui::FontId::new(theme::TEXT_HEADING, theme::semibold()),
+            pal.text_primary,
+        ),
+    );
+    job
+}
+
 /// A question in a window of its own, with the title bar of the other
 /// windows: fixed in the middle (not moved, resized or folded, no ✕), the
 /// rest dimmed and out of reach while it is open. `body` fills it, [`WIDTH`]
 /// wide. What `body` gave (None the frame it is not shown), and whether the
 /// pointer clicked beside the window (Cancel, for the caller) — not counting
 /// the click that opened it.
-pub fn question_window<R>(
+pub fn question_window<'a, R>(
     ctx: &egui::Context,
     id: egui::Id,
-    title: &str,
+    title: impl egui::IntoAtoms<'a>,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (Option<R>, bool) {
     let screen = ctx.content_rect();
