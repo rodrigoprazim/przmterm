@@ -851,7 +851,7 @@ Scripts are [Rhai](https://rhai.rs) files (`.rhai`) that drive a session:
 they type commands, wait for the answers, read them and react. They are kept
 in `<config>/scripts/`, in folders if you like. Run one from the **Scripts**
 tab of the side panel (below *Sessions* on the panel's edge: double-click a
-script, or its run button), with *Run Script* in the tab menu, put it on a button or a
+script, or its run button), with *Tools* › *Run Script*, put it on a button or a
 shortcut, or give a session a **Logon script** that runs each time it
 connects. **Stop** in the status bar stops it.
 

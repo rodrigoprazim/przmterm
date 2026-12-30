@@ -1342,13 +1342,10 @@ enum Action {
     /// Close the active pane, asking first if it is connected.
     RequestClosePane,
     RenameTab(usize),
-    ResetTabName(usize),
     ReconnectTab(usize),
     DisconnectTab(usize),
     CloneTab(usize),
     SessionOptions(usize),
-    /// Removes the passwords the tab's sessions have in the keychain.
-    ForgetTabPasswords(usize),
     FontTab(usize),
     /// Pins the side panel on the sessions, or hides it when it shows them.
     ToggleSessions,
@@ -2504,7 +2501,6 @@ impl PrzmApp {
             | Action::CloneTab(t)
             | Action::SeparateAll(t)
             | Action::SessionOptions(t)
-            | Action::ForgetTabPasswords(t)
             | Action::RunScript(t)
             | Action::StopScript(t)
             | Action::OpenSftp(t)
@@ -4527,7 +4523,6 @@ impl PrzmApp {
                 let name = self.tabs[t].title();
                 self.tab_rename = Some((t, self.tabs[t].name.clone().unwrap_or(name)));
             }
-            Action::ResetTabName(t) => self.tabs[t].name = None,
             Action::ReconnectTab(t) => {
                 for pane in &mut self.tabs[t].panes {
                     if pane.transport.is_closed() {
@@ -4553,10 +4548,6 @@ impl PrzmApp {
                 let pane = self.tabs[t].pane().clone_session(&env, waker);
                 self.tabs.insert(t + 1, Tab::new(pane));
                 self.active_tab = t + 1;
-            }
-            Action::ForgetTabPasswords(t) => {
-                let accounts = tab_accounts(&self.tabs[t], &self.prefs.keychain_logins);
-                self.forget_accounts(accounts);
             }
             Action::SessionOptions(t) => {
                 if let Some(session) = self.tabs[t].pane().origin.clone() {
@@ -6469,11 +6460,7 @@ impl PrzmApp {
                     &self.tabs,
                     &self.groups,
                     i,
-                    (
-                        self.active_tab,
-                        self.broadcast,
-                        !tab_accounts(&self.tabs[i], &self.prefs.keychain_logins).is_empty(),
-                    ),
+                    (self.active_tab, self.broadcast),
                     &|id| self.shortcuts.label_for(id).unwrap_or_default(),
                     actions,
                 );
@@ -7368,7 +7355,10 @@ impl PrzmApp {
                     ui.set_width(theme::DIALOG_WIDTH);
                     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
                         .request_focus();
-                    ui.weak("Only the tab changes; the session keeps its name.");
+                    ui.weak(
+                        "Only the tab changes; the session keeps its name. Left empty, the \
+                         tab takes the session's name again.",
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -8447,9 +8437,7 @@ fn tab_menu(
     tabs: &[Tab],
     groups: &[Group],
     i: usize,
-    // The active tab, whether typing goes to all, and whether this tab's
-    // sessions have passwords in the keychain.
-    (active, broadcast, saved): (usize, bool, bool),
+    (active, broadcast): (usize, bool),
     keys: &dyn Fn(&str) -> String,
     actions: &mut Vec<Action>,
 ) {
@@ -8510,26 +8498,11 @@ fn tab_menu(
         "",
         Action::SessionOptions(i),
     );
-    if saved {
-        item(
-            ui,
-            true,
-            "Forget Saved Password",
-            "",
-            Action::ForgetTabPasswords(i),
-        );
-    }
     ui.separator();
 
     // The tab itself.
+    // Renamed to nothing, a tab takes its session's name again.
     item(ui, true, "Rename", "", Action::RenameTab(i));
-    item(
-        ui,
-        tab.name.is_some(),
-        "Reset Name",
-        "",
-        Action::ResetTabName(i),
-    );
     item(
         ui,
         tab.lock.is_none(),
@@ -8548,24 +8521,18 @@ fn tab_menu(
     );
     ui.separator();
 
-    // Scripts and files.
-    match tab.pane().script_name() {
-        Some(name) => item(
+    // A script running, and the files. Run Script (Tools) and the Script
+    // Guide (Help) are in the menu bar: this menu stays shorter than a
+    // terminal.
+    if let Some(name) = tab.pane().script_name() {
+        item(
             ui,
             true,
             &format!("Stop Script {name}"),
             "stop_script",
             Action::StopScript(i),
-        ),
-        None => item(ui, true, "Run Script", "run_script", Action::RunScript(i)),
+        );
     }
-    item(
-        ui,
-        true,
-        "Script Guide",
-        "script_guide",
-        Action::ScriptGuide,
-    );
     let ssh_live = tab
         .pane()
         .origin
@@ -9085,27 +9052,6 @@ fn unused_accounts(
         .iter()
         .flat_map(|s| s.password_accounts(logins))
         .filter(|a| !in_use.contains(a))
-        .collect();
-    accounts.sort();
-    accounts.dedup();
-    accounts
-}
-
-/// The keychain accounts holding passwords of `tab`'s sessions: what their
-/// connections logged in with, and what their sessions name (with their
-/// own user name, or noted in `logins`), each once.
-fn tab_accounts(tab: &Tab, logins: &std::collections::BTreeSet<String>) -> Vec<String> {
-    let mut accounts: Vec<String> = tab
-        .panes
-        .iter()
-        .flat_map(|p| {
-            let session = p
-                .origin
-                .as_ref()
-                .map(|s| s.password_accounts(logins))
-                .unwrap_or_default();
-            p.transport.keychain_account().into_iter().chain(session)
-        })
         .collect();
     accounts.sort();
     accounts.dedup();
