@@ -34,6 +34,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   the selection.
 - Dragging the file browser's selection box past the top or bottom of
   the list scrolls it, faster the further out, the box growing with it.
+- A vault entry's password refused at login, and the one typed accepted,
+  is offered to the entry: "Update the vault entry … with the password
+  typed? (yes/no)" (Enter alone is no). Yes saves it in the vault, which
+  every session using the entry then logs in with; a vault locked since
+  asks for its master password first. Jump hosts' entries too.
 
 ### Changed
 
