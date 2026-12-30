@@ -13,16 +13,18 @@ ignore = [
     # the SFTP Modified column), and russh-sftp depends on it as well. Move
     # to jiff once russh-sftp has moved off chrono.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained only; leave with russh-sftp, for jiff" },
-    # zbus before 6.9 stops reading its D-Bus connection at a message with
-    # a header field it does not know (a denial of service). On Linux only,
-    # PrzmTerm is a D-Bus client through zbus 4 (keyring's Secret Service,
-    # where saved passwords live) and zbus 5 (eframe's accessibility and the
-    # file dialogs' portal), all on the user's own session bus: a process of
-    # the same user could make those calls fail, nothing more. No zbus 4 or
-    # 5 release has the fix. 1.1.0 moves the file dialogs (rfd 0.18) and
-    # keyring (4, through libdbus) off zbus; accessibility stays on it until
-    # AccessKit moves to zbus 6.9 (ROADMAP.md, 1.1.0).
-    { id = "RUSTSEC-2026-0724", reason = "D-Bus client on the session bus; fixed only in zbus 6.9; 1.1.0 moves rfd and keyring off zbus" },
+    # zbus 4 (keyring 3's Secret Service, where saved passwords live, on
+    # Linux only) has no release with these fixes; zbus 5 and zvariant 5
+    # (eframe's accessibility, the file dialogs' portal) are on fixed
+    # releases. They are denials of service: one message can stop zbus
+    # reading its connection (0724, 0740), panic it or make it use up
+    # memory (0740, 0741). PrzmTerm is only a client, on the user's own
+    # session bus: a process of the same user could make the keychain's
+    # calls fail or take memory, nothing more. 1.1.0 moves keyring to 4,
+    # through libdbus, off zbus 4 (ROADMAP.md, 1.1.0).
+    { id = "RUSTSEC-2026-0724", reason = "zbus 4 only (keyring 3), session-bus client; 1.1.0 moves keyring off zbus" },
+    { id = "RUSTSEC-2026-0740", reason = "zbus 4 only (keyring 3), session-bus client; 1.1.0 moves keyring off zbus" },
+    { id = "RUSTSEC-2026-0741", reason = "zvariant 4 only (keyring 3's zbus 4), session-bus client; 1.1.0 moves keyring off zbus" },
 ]
 # A version withdrawn from crates.io fails the check: `cargo update` it.
 yanked = "deny"
