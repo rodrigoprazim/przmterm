@@ -116,6 +116,10 @@ jobs:
       - name: Build
         shell: bash
         run: |
+          # The Secret Service (saved passwords) goes through libdbus.
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y -qq libdbus-1-dev > /dev/null
+          fi
           cargo build --release --locked --target ${{ matrix.target }} -p przmterm-app -p przmterm-cli
           if [ -n "${{ matrix.extra_target }}" ]; then
             cargo build --release --locked --target ${{ matrix.extra_target }} -p przmterm-app -p przmterm-cli

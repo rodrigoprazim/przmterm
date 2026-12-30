@@ -50,7 +50,7 @@ Version: $deb_version
 Architecture: amd64
 Maintainer: Rodrigo Prazim <rodrigoprazim@users.noreply.github.com>
 Installed-Size: $size
-Depends: libc6 (>= $glibc), libgcc-s1
+Depends: libc6 (>= $glibc), libgcc-s1, libdbus-1-3
 Recommends: libgl1 | libvulkan1, libxkbcommon-x11-0, libwayland-client0
 Section: net
 Priority: optional
