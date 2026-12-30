@@ -42,6 +42,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The questions before deleting (sessions, folders, files on a server,
+  scripts, vault entries, keyword sets, button groups) have the alerts'
+  warning mark before their title; their words stay as they were.
 - In every question (closing a tab or a pane, quitting, sending to all
   sessions, closing the file browser, deleting), the button that Enter or
   Space presses has a clear ring from the moment it opens, however it was
