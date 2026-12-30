@@ -114,7 +114,9 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 
 ## Build
 
-Requires Rust 1.95 or newer.
+Requires Rust 1.95 or newer, and on Linux the D-Bus headers for saved
+passwords (`libdbus-1-dev` on Debian and Ubuntu, `dbus-devel` on Fedora
+and RHEL).
 
 ```sh
 git clone https://github.com/rodrigoprazim/przmterm

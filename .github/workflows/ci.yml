@@ -65,9 +65,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      # lrzsz lets the Xmodem/Ymodem/Zmodem tests run against sz and rz.
+      # lrzsz lets the Xmodem/Ymodem/Zmodem tests run against sz and rz;
+      # libdbus-1-dev is for the Secret Service (saved passwords).
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y lrzsz
+        run: sudo apt-get install -y lrzsz libdbus-1-dev
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
       # The release packs PrzmTerm.app in a disk image: check that it builds.
@@ -113,4 +114,5 @@ jobs:
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: sudo apt-get install -y libdbus-1-dev
       - run: cargo check --workspace --all-targets

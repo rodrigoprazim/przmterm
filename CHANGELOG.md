@@ -12,9 +12,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - On Linux, the D-Bus library for accessibility and the file dialogs is on
   fixed releases (zbus 5.19.2, zvariant 5.15.2): one message from another
   program of the same user can no longer cut those connections off, make
-  them use up memory or panic (RUSTSEC-2026-0724, -0740, -0741). The
-  keychain's (keyring 3, on zbus 4) has no fixed release; 1.1.0 moves it
-  off zbus.
+  them use up memory or panic (RUSTSEC-2026-0724, -0740, -0741).
+- On Linux, saved passwords reach the Secret Service (GNOME Keyring,
+  KWallet) through the system's libdbus instead of zbus 4, which has no
+  release fixing those advisories; the passwords saved before are the
+  same. The .deb now depends on libdbus-1-3, there on any desktop.
 
 ### Added
 

@@ -45,7 +45,8 @@ Summary:        Terminal for network and systems engineers
 License:        MIT OR Apache-2.0
 URL:            https://github.com/rodrigoprazim/przmterm
 BuildArch:      x86_64
-# The libraries the programs link to (the C library) are found by rpmbuild;
+# The libraries the programs link to (the C library, libdbus) are found by
+# rpmbuild;
 # drawing needs OpenGL or Vulkan and X11 or Wayland, loaded at run time.
 Recommends:     (mesa-libGL or libglvnd-glx or vulkan-loader)
 Recommends:     (libxkbcommon-x11 or libxkbcommon-x11-0)

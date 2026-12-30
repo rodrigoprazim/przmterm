@@ -13,18 +13,6 @@ ignore = [
     # the SFTP Modified column), and russh-sftp depends on it as well. Move
     # to jiff once russh-sftp has moved off chrono.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained only; leave with russh-sftp, for jiff" },
-    # zbus 4 (keyring 3's Secret Service, where saved passwords live, on
-    # Linux only) has no release with these fixes; zbus 5 and zvariant 5
-    # (eframe's accessibility, the file dialogs' portal) are on fixed
-    # releases. They are denials of service: one message can stop zbus
-    # reading its connection (0724, 0740), panic it or make it use up
-    # memory (0740, 0741). PrzmTerm is only a client, on the user's own
-    # session bus: a process of the same user could make the keychain's
-    # calls fail or take memory, nothing more. 1.1.0 moves keyring to 4,
-    # through libdbus, off zbus 4 (ROADMAP.md, 1.1.0).
-    { id = "RUSTSEC-2026-0724", reason = "zbus 4 only (keyring 3), session-bus client; 1.1.0 moves keyring off zbus" },
-    { id = "RUSTSEC-2026-0740", reason = "zbus 4 only (keyring 3), session-bus client; 1.1.0 moves keyring off zbus" },
-    { id = "RUSTSEC-2026-0741", reason = "zvariant 4 only (keyring 3's zbus 4), session-bus client; 1.1.0 moves keyring off zbus" },
 ]
 # A version withdrawn from crates.io fails the check: `cargo update` it.
 yanked = "deny"
