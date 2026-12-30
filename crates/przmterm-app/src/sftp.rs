@@ -563,9 +563,9 @@ impl SftpBrowser {
     fn close_question(&mut self, ctx: &egui::Context) {
         let n = self.running();
         let what = if n == 1 {
-            "A transfer is still running. Closing the window stops it.".to_string()
+            "1 transfer is running. Closing the window stops it.".to_string()
         } else {
-            format!("{n} transfers are still running. Closing the window stops them.")
+            format!("{n} transfers are running. Closing the window stops them.")
         };
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let (answer, beside) = crate::widgets::question_window(
@@ -573,21 +573,14 @@ impl SftpBrowser {
             egui::Id::unique(("sftp-close", self.id)),
             "Close the file browser?",
             |ui| {
-                ui.add(egui::Label::new(what).wrap());
-                ui.add_space(20.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    crate::widgets::question_buttons_with(
-                        ui,
-                        ("Stop and close", crate::widgets::Yes::Danger),
-                        "Keep open",
-                        true,
-                        crate::widgets::Look {
-                            ring_at_first: false,
-                        },
-                    )
-                })
-                .inner
+                crate::widgets::alert(
+                    ui,
+                    &what,
+                    None,
+                    ("Stop and close", crate::widgets::Yes::Danger),
+                    "Keep open",
+                    true,
+                )
             },
         );
         match answer.flatten().or((escape || beside).then_some(false)) {

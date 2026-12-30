@@ -9,11 +9,12 @@ mod fields;
 mod layout;
 
 pub use buttons::{
-    Look, Yes, colored_button, primary_button, question_buttons, question_buttons_with,
-    readable_on, secondary_button,
+    Yes, colored_button, primary_button, question_buttons, readable_on, secondary_button,
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
-pub use confirm::{ConfirmDelete, Target, question_window};
+pub use confirm::{
+    ConfirmDelete, Target, alert, connected_sessions, question_window, transfers_stop,
+};
 pub use fields::{
     Field, Pick, mono_field, path_field, path_field_labelled, path_or_folder_field, text_field,
 };
@@ -37,7 +38,8 @@ pub fn focus_ring_with(ui: &egui::Ui, response: &egui::Response, radius: u8) {
         ring_painter(ui).rect_stroke(
             response.rect.expand(FOCUS_GAP),
             radius.saturating_add(FOCUS_GAP as u8),
-            egui::Stroke::new(FOCUS_WIDTH, p().primary_text),
+            // A soft halo, not a hard blue line.
+            egui::Stroke::new(FOCUS_WIDTH, p().primary_text.gamma_multiply(0.6)),
             egui::StrokeKind::Outside,
         );
     }

@@ -73,6 +73,26 @@ All notable changes to PrzmTerm are recorded here. The format follows
   mark in the path field; the transfers on a panel like the list's, the
   running ones first, up to four rows before it scrolls; their heading
   and Clear finished on the status line, at the right.
+- The questions before closing a tab or a pane, disconnecting a tab,
+  quitting, closing the file browser while transfers run, and turning on
+  sending to all sessions look alike: as wide, the warning mark on the
+  first line, the text and its note (on an amber strip) on one left edge,
+  a thin line above the buttons; counts in words ("1 connected session",
+  "3 connected sessions"). Closing, disconnecting, quitting and stopping
+  transfers are red, the keyboard on Cancel (Keep open); Turn on is blue,
+  the keyboard on it.
+- The keyboard's ring on a dialog's buttons is one soft halo, no longer a
+  blue edge with a ring around it.
+- Back up: what goes in the backup is on a card, in two columns (Sessions
+  and App), with All and None at the top, and a note that passwords in the
+  system keychain are never in it.
+- Software Update: the versions on a pill beside the title; What's new on
+  a card with a link to the release page, more compact (headings in small
+  capitals, sections with nothing in them left out), with a thin scroll
+  bar, fading out while more is below; the same line of buttons in every
+  state, the main one at the right: Install and Restart (Download where
+  this copy is not replaced in place), Cancel while downloading, Restart
+  Now, Try Again after a failed download or check, OK.
 
 ### Fixed
 
@@ -88,6 +108,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   still not in the way: the terminal is a click away.
 - Closing the file browser (✕ or Esc) while transfers are running asks
   first: Keep open (where the keyboard starts) or Stop and close.
+- Selecting text with the mouse past the top or bottom of a page that
+  scrolls (release notes, Settings, the script guide, Problems, Import,
+  the setup assistant, dialogs) scrolls it, faster the further out, and
+  the selection runs on and stays for copying, instead of stopping at the
+  edge or being dropped once its start scrolled out.
 
 ## [1.0.0] - 2026-12-28
 

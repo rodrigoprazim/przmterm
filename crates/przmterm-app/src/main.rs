@@ -5770,243 +5770,30 @@ impl PrzmApp {
                 |d| matches!(&outcome, Some(update::Outcome::Newer(f)) if f.version == d.version),
             )
             .map(update::Download::stage);
+        let view = match &outcome {
+            None => UpdateView::Checking,
+            Some(update::Outcome::UpToDate) => UpdateView::UpToDate,
+            Some(update::Outcome::Failed(e)) => UpdateView::CheckFailed(e),
+            Some(update::Outcome::Newer(found)) => UpdateView::Newer {
+                found,
+                stage: stage.as_ref(),
+                installs: update::place().is_some(),
+                skipped: update::skipped(&found.version, self.prefs.skipped_version.as_deref()),
+            },
+        };
         let mut open = true;
         let mut check_at_start = self.prefs.check_for_updates;
-        // What the buttons asked for, done after drawing.
-        enum Do {
-            Install(update::Found),
-            Cancel,
-            Skip(String),
-            Restart(update::Ready),
-            Later,
-        }
-        let mut wanted = None;
-        let place = update::place();
-        egui::Window::new(crate::theme::window_title(ctx, "Software Update"))
+        let wanted = egui::Window::new(crate::theme::window_title(ctx, "Software Update"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .auto_sized()
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show_fit(ctx, |ui| {
-                ui.set_max_width(crate::theme::dialog_width(ui, 480.0));
-                // Looking again, what was found before shown meanwhile.
-                if rechecking {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.weak("Looking for a newer release…");
-                    });
-                    ui.add_space(4.0);
-                }
-                match &outcome {
-                    None => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Looking for a newer release…");
-                        });
-                    }
-                    Some(update::Outcome::UpToDate) => {
-                        ui.label(format!(
-                            "PrzmTerm {} is the newest version.",
-                            przmterm_core::VERSION
-                        ));
-                    }
-                    Some(update::Outcome::Failed(e)) => {
-                        ui.label("Could not reach GitHub to check:");
-                        ui.weak(e);
-                    }
-                    Some(update::Outcome::Newer(found)) => {
-                        ui.set_width(crate::theme::dialog_width(ui, 480.0));
-                        ui.label(
-                            egui::RichText::new(format!("PrzmTerm {} is available", found.version))
-                                .size(16.0)
-                                .family(theme::semibold()),
-                        );
-                        let mut you = format!("You have {}.", przmterm_core::VERSION);
-                        if update::skipped(&found.version, self.prefs.skipped_version.as_deref()) {
-                            you.push_str(" You chose to skip this version.");
-                        }
-                        ui.weak(you);
-                        crate::widgets::section_header(ui, "What's new", |_| {});
-                        egui::Frame::new()
-                            .fill(theme::p().bg_input)
-                            .stroke(egui::Stroke::new(1.0, theme::p().border_subtle))
-                            .corner_radius(4)
-                            .inner_margin(egui::Margin::same(10))
-                            .show(ui, |ui| {
-                                egui::ScrollArea::vertical()
-                                    .max_height(260.0)
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| update_notes(ui, &found.notes));
-                            });
-                        if ui.link("Release page on GitHub").clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(&found.url));
-                        }
-                        ui.add_space(10.0);
-                        match &stage {
-                            Some(update::Stage::Fetching { done, total }) => {
-                                let mb = |b: u64| b as f64 / 1_048_576.0;
-                                theme::progress(
-                                    ui,
-                                    (*total > 0).then_some(*done as f32 / *total as f32),
-                                    &format!(
-                                        "Downloading… {:.1} of {:.1} MB",
-                                        mb(*done),
-                                        mb(*total)
-                                    ),
-                                    ui.available_width(),
-                                );
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if crate::widgets::secondary_button(ui, "Cancel")
-                                                .clicked()
-                                            {
-                                                wanted = Some(Do::Cancel);
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                            Some(update::Stage::Installing) => {
-                                ui.horizontal(|ui| {
-                                    ui.spinner();
-                                    ui.label("Checking the signature and installing…");
-                                });
-                            }
-                            Some(update::Stage::Installed(start)) => {
-                                if update::is_setup(&start.program) {
-                                    ui.strong(format!(
-                                        "PrzmTerm {} is ready to install.",
-                                        found.version
-                                    ));
-                                    ui.weak(
-                                        "Restarting closes the open sessions and installs it \
-                                         (for everyone, Windows asks for an administrator). \
-                                         Until then this version keeps running.",
-                                    );
-                                } else {
-                                    ui.strong(format!("PrzmTerm {} is installed.", found.version));
-                                    ui.weak(
-                                        "Restarting closes the open sessions. Until then this \
-                                         version keeps running.",
-                                    );
-                                }
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if crate::widgets::primary_button(ui, "Restart Now")
-                                                .clicked()
-                                            {
-                                                wanted = Some(Do::Restart(start.clone()));
-                                            }
-                                            if ui.button("Later").clicked() {
-                                                wanted = Some(Do::Later);
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                            Some(update::Stage::Saved { file, why }) => {
-                                let name = file
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_default();
-                                ui.strong(format!("Downloaded and checked: {name}"));
-                                ui.label(if cfg!(target_os = "macos") {
-                                    "Drag PrzmTerm to Applications in the window that opened, \
-                                     then start it again."
-                                } else {
-                                    "Replace this copy with the files in it, then start \
-                                     PrzmTerm again."
-                                });
-                                if let Some(why) = why {
-                                    ui.weak(format!("Not installed for you: {why}."));
-                                }
-                            }
-                            Some(update::Stage::Failed(e)) => {
-                                ui.colored_label(
-                                    ui.visuals().error_fg_color,
-                                    format!("The update failed: {e}"),
-                                );
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if crate::widgets::primary_button(ui, "Try Again")
-                                                .clicked()
-                                            {
-                                                wanted = Some(Do::Install(found.clone()));
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                            None | Some(update::Stage::Cancelled) => {
-                                if found.asset.is_none() {
-                                    ui.weak(
-                                        "There is no file for this system in the release: \
-                                         see the release page.",
-                                    );
-                                }
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .button("Skip This Version")
-                                        .on_hover_text(
-                                            "This window no longer opens for it when \
-                                             PrzmTerm starts; it opens again for a newer one",
-                                        )
-                                        .clicked()
-                                    {
-                                        wanted = Some(Do::Skip(found.version.clone()));
-                                    }
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            let label = if place.is_some() {
-                                                "Install and Restart"
-                                            } else {
-                                                "Download"
-                                            };
-                                            let install = ui
-                                                .add_enabled_ui(found.asset.is_some(), |ui| {
-                                                    crate::widgets::primary_button(ui, label)
-                                                })
-                                                .inner;
-                                            let install = if place.is_some() {
-                                                install.on_hover_text(
-                                                    "Downloads it, checks it against the \
-                                                     release's signed checksums and \
-                                                     installs it in place of this copy",
-                                                )
-                                            } else {
-                                                install.on_hover_text(
-                                                    "Downloads it to Downloads, checked \
-                                                     against the release's signed checksums, \
-                                                     and opens it",
-                                                )
-                                            };
-                                            if install.clicked() {
-                                                wanted = Some(Do::Install(found.clone()));
-                                            }
-                                            if ui.button("Later").clicked() {
-                                                wanted = Some(Do::Later);
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                        }
-                    }
-                }
-                ui.add_space(8.0);
-                crate::theme::checkbox(ui, &mut check_at_start, "Check when PrzmTerm starts");
-            });
+                update_body(ui, &view, rechecking, &mut check_at_start)
+            })
+            .and_then(|shown| shown.inner)
+            .flatten();
         let save = |prefs: &przmterm_session::preferences::Preferences,
                     dir: &Option<std::path::PathBuf>| {
             dir.as_ref()
@@ -6020,30 +5807,31 @@ impl PrzmApp {
             }
         }
         match wanted {
-            Some(Do::Install(found)) => {
+            Some(UpdateDo::Install(found)) => {
                 self.download = Some(update::Download::start(ctx, &found));
             }
-            Some(Do::Cancel) => {
+            Some(UpdateDo::Cancel) => {
                 if let Some(d) = &self.download {
                     d.cancel();
                 }
                 self.download = None;
             }
-            Some(Do::Skip(version)) => {
+            Some(UpdateDo::Skip(version)) => {
                 self.prefs.skipped_version = Some(version);
                 if let Some(e) = save(&self.prefs, &self.config_dir) {
                     self.notice = Some(e);
                 }
                 open = false;
             }
-            Some(Do::Restart(program)) => match update::start_after_exit(&program) {
+            Some(UpdateDo::Restart(program)) => match update::start_after_exit(&program) {
                 Ok(()) => {
                     self.quitting = true;
                     ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
                 }
                 Err(e) => self.notice = Some(format!("Could not start the new version: {e}")),
             },
-            Some(Do::Later) => open = false,
+            Some(UpdateDo::Recheck) => self.recheck_updates(ctx),
+            Some(UpdateDo::Close) => open = false,
             None => {}
         }
         // A download in progress keeps going with the window closed.
@@ -7022,33 +6810,71 @@ impl PrzmApp {
             .collapsible(false)
             .resizable(false)
             .show_fit(ctx, |ui| {
-                ui.label("Choose what goes in the backup:");
-                ui.add_space(4.0);
-                // Two columns, the window as wide as they are.
-                let grid = egui::Grid::new("backup-parts")
-                    .num_columns(2)
-                    .spacing([28.0, 6.0])
+                use przmterm_session::bundle::Part;
+                let pal = theme::p();
+                // The choice on a card: its heading, with All and None at
+                // the right, then the parts in two columns by what they
+                // are about.
+                egui::Frame::new()
+                    .fill(pal.bg_sidebar)
+                    .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
-                        for (i, (part, on)) in choice.iter_mut().enumerate() {
-                            theme::checkbox(ui, on, part.label()).on_hover_text(part.about());
-                            if i % 2 == 1 {
-                                ui.end_row();
-                            }
-                        }
+                        ui.horizontal(|ui| {
+                            ui.label("Choose what goes in the backup:");
+                            ui.add_space(24.0);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("None").clicked() {
+                                        choice.iter_mut().for_each(|c| c.1 = false);
+                                    }
+                                    if ui.small_button("All").clicked() {
+                                        choice.iter_mut().for_each(|c| c.1 = true);
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(8.0);
+                        let sessions = [
+                            Part::Sessions,
+                            Part::Defaults,
+                            Part::KnownHosts,
+                            Part::Vault,
+                        ];
+                        let column =
+                            |ui: &mut egui::Ui,
+                             title: &str,
+                             choice: &mut Vec<(Part, bool)>,
+                             mine: &dyn Fn(Part) -> bool| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(title)
+                                            .font(theme::caption_font())
+                                            .color(pal.text_secondary),
+                                    );
+                                    ui.add_space(4.0);
+                                    for (part, on) in choice.iter_mut().filter(|(p, _)| mine(*p)) {
+                                        theme::checkbox(ui, on, part.label())
+                                            .on_hover_text(part.about());
+                                    }
+                                });
+                            };
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            column(ui, "SESSIONS", choice, &|p| sessions.contains(&p));
+                            ui.add_space(28.0);
+                            column(ui, "APP", choice, &|p| !sessions.contains(&p));
+                        });
                     });
-                ui.set_max_width(grid.response.rect.width().max(300.0));
-                ui.add_space(2.0);
+                ui.add_space(12.0);
+                // What never goes in it, as a quiet note with a lock.
                 ui.horizontal(|ui| {
-                    if ui.small_button("All").clicked() {
-                        choice.iter_mut().for_each(|c| c.1 = true);
-                    }
-                    if ui.small_button("None").clicked() {
-                        choice.iter_mut().for_each(|c| c.1 = false);
-                    }
+                    crate::icons::label(ui, crate::icons::Icon::Lock, pal.text_secondary);
+                    ui.weak("Passwords saved in the system keychain are never in it.");
                 });
-                ui.add_space(4.0);
-                ui.weak("Passwords saved in the system keychain are never in it.");
-                ui.add_space(8.0);
+                ui.add_space(16.0);
                 let any = choice.iter().any(|c| c.1);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -7386,11 +7212,12 @@ impl PrzmApp {
             let (title, text) = match &request {
                 CloseRequest::Pane => (
                     "Close pane?".to_string(),
-                    "The session in this pane is connected. Closing disconnects it.".to_string(),
+                    "This pane's session is connected. Closing the pane disconnects it."
+                        .to_string(),
                 ),
                 CloseRequest::Disconnect(_) => (
                     "Disconnect?".to_string(),
-                    "Disconnecting ends the session.".to_string(),
+                    "Disconnecting ends the tab's sessions.".to_string(),
                 ),
                 CloseRequest::Tabs(tabs) => {
                     let connected: usize = tabs
@@ -7404,18 +7231,15 @@ impl PrzmApp {
                         } else {
                             format!("Close {} tabs?", tabs.len())
                         },
-                        format!("{connected} session(s) are connected. Closing disconnects them."),
+                        format!(
+                            "{}. Closing disconnects {}.",
+                            crate::widgets::connected_sessions(connected),
+                            if connected == 1 { "it" } else { "them" }
+                        ),
                     )
                 }
             };
-            // On a line of its own, in the warning colour, as when quitting.
-            let warn = (moving > 0).then(|| {
-                if moving == 1 {
-                    "A file transfer is still running: it stops too.".to_string()
-                } else {
-                    format!("{moving} file transfers are still running: they stop too.")
-                }
-            });
+            let warn = (moving > 0).then(|| crate::widgets::transfers_stop(moving));
             let yes = if matches!(request, CloseRequest::Disconnect(_)) {
                 "Disconnect"
             } else {
@@ -7428,28 +7252,17 @@ impl PrzmApp {
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
-                    ui.label(text);
-                    if let Some(warn) = &warn {
-                        ui.colored_label(crate::theme::p().warning, warn);
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        // Transfers would stop: red, the keyboard on Cancel.
-                        answer = crate::widgets::question_buttons(
-                            ui,
-                            (
-                                yes,
-                                if moving > 0 {
-                                    crate::widgets::Yes::Danger
-                                } else {
-                                    crate::widgets::Yes::Primary
-                                },
-                            ),
-                            "Cancel",
-                            moving > 0,
-                        )
-                        .or(escape.then_some(false));
-                    });
+                    // Sessions (and transfers) would end, not to be undone:
+                    // red, the keyboard on Cancel.
+                    answer = crate::widgets::alert(
+                        ui,
+                        &text,
+                        warn.as_deref(),
+                        (yes, crate::widgets::Yes::Danger),
+                        "Cancel",
+                        true,
+                    )
+                    .or(escape.then_some(false));
                 });
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
             if let Some(yes) = answer {
@@ -8013,38 +7826,22 @@ impl PrzmApp {
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
-                    ui.label(format!(
-                        "{n} session(s) are still connected. Quitting disconnects them."
-                    ));
-                    if moving > 0 {
-                        ui.colored_label(
-                            crate::theme::p().warning,
-                            if moving == 1 {
-                                "A file transfer is still running: it stops too.".to_string()
-                            } else {
-                                format!("{moving} file transfers are still running: they stop too.")
-                            },
-                        );
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        answer = crate::widgets::question_buttons(
-                            ui,
-                            (
-                                "Quit",
-                                if moving > 0 {
-                                    crate::widgets::Yes::Danger
-                                } else {
-                                    crate::widgets::Yes::Primary
-                                },
-                            ),
-                            "Cancel",
-                            moving > 0,
-                        )
-                        .or(ctx
-                            .input(|i| i.key_pressed(egui::Key::Escape))
-                            .then_some(false));
-                    });
+                    let note = (moving > 0).then(|| crate::widgets::transfers_stop(moving));
+                    answer = crate::widgets::alert(
+                        ui,
+                        &format!(
+                            "{}. Quitting disconnects {}.",
+                            crate::widgets::connected_sessions(n),
+                            if n == 1 { "it" } else { "them" }
+                        ),
+                        note.as_deref(),
+                        ("Quit", crate::widgets::Yes::Danger),
+                        "Cancel",
+                        true,
+                    )
+                    .or(ctx
+                        .input(|i| i.key_pressed(egui::Key::Escape))
+                        .then_some(false));
                 });
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
             match answer {
@@ -8066,26 +7863,22 @@ impl PrzmApp {
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
-                    ui.label(format!(
-                        "Everything you type will go to all {n} sessions in this tab, \
-                         until you turn it off."
-                    ));
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        "Check that every pane is where the commands should run.",
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        answer = crate::widgets::question_buttons(
-                            ui,
-                            ("Turn on", crate::widgets::Yes::Primary),
-                            "Cancel",
-                            false,
-                        )
-                        .or(ctx
-                            .input(|i| i.key_pressed(egui::Key::Escape))
-                            .then_some(false));
-                    });
+                    // Reversible (it is turned off as it was turned on): the
+                    // accent, and the keyboard on it.
+                    answer = crate::widgets::alert(
+                        ui,
+                        &format!(
+                            "Everything you type goes to all {n} sessions in this tab until \
+                             you turn it off."
+                        ),
+                        Some("Check that each pane is where the commands should run."),
+                        ("Turn on", crate::widgets::Yes::Primary),
+                        "Cancel",
+                        false,
+                    )
+                    .or(ctx
+                        .input(|i| i.key_pressed(egui::Key::Escape))
+                        .then_some(false));
                 });
             crate::widgets::keep_focus_in(ctx, shown.as_ref());
             if let Some(on) = answer {
@@ -10327,37 +10120,464 @@ impl eframe::App for PrzmApp {
     }
 }
 
-/// A release's notes (the changelog's Markdown): headings, bullets with
-/// their continuation lines, `code` in the terminal font; other marks are
-/// dropped.
-fn update_notes(ui: &mut egui::Ui, notes: &str) {
-    if notes.trim().is_empty() {
-        ui.weak("No notes for this release.");
-        return;
+/// The Software Update window's width.
+const UPDATE_WIDTH: f32 = 480.0;
+
+/// The tallest the release notes get before they scroll.
+const NOTES_HEIGHT: f32 = 240.0;
+
+/// What the Software Update window is at. A check goes `Checking` to
+/// `UpToDate`, `CheckFailed` (Try Again checks again) or `Newer`. A newer
+/// release's `stage` is its download: none yet (or cancelled), then
+/// `Fetching`, `Installing`, and `Installed` (restart to run it, or on
+/// Windows to install the package), `Saved` for copies only downloaded to,
+/// or `Failed` (Try Again downloads again).
+enum UpdateView<'a> {
+    Checking,
+    UpToDate,
+    CheckFailed(&'a str),
+    Newer {
+        found: &'a update::Found,
+        stage: Option<&'a update::Stage>,
+        /// Whether this copy is replaced in place (a release build), or
+        /// the release only downloaded.
+        installs: bool,
+        skipped: bool,
+    },
+}
+
+/// What a button of the Software Update window asked for.
+enum UpdateDo {
+    Install(update::Found),
+    Cancel,
+    Skip(String),
+    Restart(update::Ready),
+    Recheck,
+    Close,
+}
+
+/// The Software Update window's contents: what `view` says (a line, or a
+/// release's notes and how far its download got), the setting, a thin line
+/// and the buttons, the same in every state.
+fn update_body(
+    ui: &mut egui::Ui,
+    view: &UpdateView,
+    rechecking: bool,
+    check_at_start: &mut bool,
+) -> Option<UpdateDo> {
+    let pal = theme::p();
+    ui.set_width(crate::theme::dialog_width(ui, UPDATE_WIDTH));
+    ui.spacing_mut().item_spacing.y = 0.0;
+    // Looking again, what was found before shown meanwhile.
+    if rechecking {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.weak("Looking for a newer release…");
+        });
+        ui.add_space(10.0);
     }
-    // Lines joined into headings, bullets and paragraphs.
-    let mut blocks: Vec<(u8, String)> = Vec::new();
+    match view {
+        UpdateView::Checking => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Looking for a newer release…");
+            });
+        }
+        UpdateView::UpToDate => {
+            ui.label(format!(
+                "PrzmTerm {} is the newest version.",
+                przmterm_core::VERSION
+            ));
+        }
+        UpdateView::CheckFailed(e) => {
+            ui.label("Could not reach GitHub to check.");
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(egui::RichText::new(*e).color(pal.text_secondary)).wrap());
+        }
+        UpdateView::Newer {
+            found,
+            stage,
+            skipped,
+            ..
+        } => {
+            update_release(ui, found, *skipped);
+            update_status(ui, found, *stage);
+        }
+    }
+    ui.add_space(14.0);
+    crate::theme::checkbox(ui, check_at_start, "Check when PrzmTerm starts");
+    ui.add_space(12.0);
+    let line = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        line.left()..=line.right(),
+        line.top(),
+        egui::Stroke::new(1.0, pal.border_subtle),
+    );
+    ui.add_space(12.0);
+    let mut wanted = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if let UpdateView::Newer {
+            found,
+            stage: None | Some(update::Stage::Cancelled),
+            ..
+        } = view
+            && crate::widgets::secondary_button(ui, "Skip This Version")
+                .on_hover_text(
+                    "This window no longer opens for it when PrzmTerm starts; it opens \
+                     again for a newer one",
+                )
+                .clicked()
+        {
+            wanted = Some(UpdateDo::Skip(found.version.clone()));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(asked) = update_actions(ui, view) {
+                wanted = Some(asked);
+            }
+        });
+    });
+    wanted
+}
+
+/// The release found: its version (and from which, on a pill), and what
+/// is new in it on a card that scrolls.
+fn update_release(ui: &mut egui::Ui, found: &update::Found, skipped: bool) {
+    let pal = theme::p();
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(format!("PrzmTerm {} is available", found.version))
+                .size(16.0)
+                .family(theme::semibold()),
+        );
+        ui.add_space(4.0);
+        egui::Frame::new()
+            .fill(pal.bg_input)
+            .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+            .corner_radius(10)
+            .inner_margin(egui::Margin::symmetric(8, 2))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(format!("{} → {}", przmterm_core::VERSION, found.version))
+                        .font(theme::caption_font())
+                        .color(pal.text_secondary),
+                );
+            });
+    });
+    if skipped {
+        ui.add_space(4.0);
+        ui.weak("You chose to skip this version.");
+    }
+    ui.add_space(16.0);
+    // What is new, the release page at the right of its heading.
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("What's new").font(theme::section_font()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let link = ui
+                .link(crate::icons::text_line(
+                    ui,
+                    crate::icons::Icon::External,
+                    "Release page on GitHub",
+                    pal.primary_text,
+                ))
+                .on_hover_text(&found.url);
+            if link.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&found.url));
+            }
+        });
+    });
+    ui.add_space(8.0);
+    // The bar keeps 4 points from the card's edges; the text, 12 at the
+    // left and 8 from the bar.
+    egui::Frame::new()
+        .fill(pal.bg_input)
+        .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(6)
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 4,
+            top: 4,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            let area = egui::ScrollArea::vertical()
+                .max_height(NOTES_HEIGHT)
+                .auto_shrink([false, true]);
+            let notes =
+                crate::theme::quiet_scroll_area_with(ui, area, crate::theme::thin_scroll(), |ui| {
+                    ui.add_space(8.0);
+                    update_notes(ui, &found.notes);
+                    ui.add_space(10.0);
+                });
+            // More below: the notes fade out at the bottom, so a cut line
+            // does not end dry.
+            let view = notes.inner_rect;
+            let below = notes.content_size.y - notes.state.clamped_offset().y - view.height();
+            if below > 1.0 {
+                fade_bottom(ui.painter(), view, 28.0, pal.bg_input);
+            }
+        });
+}
+
+/// How far the release's download got, under its notes: nothing before it
+/// starts.
+fn update_status(ui: &mut egui::Ui, found: &update::Found, stage: Option<&update::Stage>) {
+    let pal = theme::p();
+    let gap = |ui: &mut egui::Ui| ui.add_space(14.0);
+    match stage {
+        None | Some(update::Stage::Cancelled) => {
+            if found.asset.is_none() {
+                gap(ui);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "There is no file for this system in the release: see the release \
+                             page.",
+                        )
+                        .color(pal.text_secondary),
+                    )
+                    .wrap(),
+                );
+            }
+        }
+        Some(update::Stage::Fetching { done, total }) => {
+            gap(ui);
+            let mb = |b: u64| b as f64 / 1_048_576.0;
+            theme::progress(
+                ui,
+                (*total > 0).then_some(*done as f32 / *total as f32),
+                &format!("Downloading… {:.1} of {:.1} MB", mb(*done), mb(*total)),
+                ui.available_width(),
+            );
+        }
+        Some(update::Stage::Installing) => {
+            gap(ui);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Checking the signature and installing…");
+            });
+        }
+        Some(update::Stage::Installed(start)) => {
+            gap(ui);
+            let (done, then) = if update::is_setup(&start.program) {
+                (
+                    format!("PrzmTerm {} is ready to install.", found.version),
+                    "Restarting closes the open sessions and installs it (for everyone, \
+                     Windows asks for an administrator). Until then this version keeps \
+                     running.",
+                )
+            } else {
+                (
+                    format!("PrzmTerm {} is installed.", found.version),
+                    "Restarting closes the open sessions. Until then this version keeps \
+                     running.",
+                )
+            };
+            ui.label(egui::RichText::new(done).family(theme::semibold()));
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(egui::RichText::new(then).color(pal.text_secondary)).wrap());
+        }
+        Some(update::Stage::Saved { file, why }) => {
+            gap(ui);
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            ui.label(
+                egui::RichText::new(format!("Downloaded and checked: {name}"))
+                    .family(theme::semibold()),
+            );
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(if cfg!(target_os = "macos") {
+                    "Drag PrzmTerm to Applications in the window that opened, then start it \
+                     again."
+                } else {
+                    "Replace this copy with the files in it, then start PrzmTerm again."
+                })
+                .wrap(),
+            );
+            if let Some(why) = why {
+                ui.add_space(4.0);
+                ui.weak(format!("Not installed for you: {why}."));
+            }
+        }
+        Some(update::Stage::Failed(e)) => {
+            gap(ui);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("The update failed: {e}"))
+                        .color(ui.visuals().error_fg_color),
+                )
+                .wrap(),
+            );
+        }
+    }
+}
+
+/// The buttons at the right of the Software Update window, the main one
+/// rightmost, for what `view` is at.
+fn update_actions(ui: &mut egui::Ui, view: &UpdateView) -> Option<UpdateDo> {
+    use crate::widgets::{primary_button, secondary_button};
+    let mut wanted = None;
+    let mut ask = |clicked: bool, what: UpdateDo| {
+        if clicked {
+            wanted = Some(what);
+        }
+    };
+    match view {
+        UpdateView::Checking => ask(secondary_button(ui, "Close").clicked(), UpdateDo::Close),
+        UpdateView::UpToDate => ask(primary_button(ui, "OK").clicked(), UpdateDo::Close),
+        UpdateView::CheckFailed(_) => {
+            ask(primary_button(ui, "Try Again").clicked(), UpdateDo::Recheck);
+            ask(secondary_button(ui, "Close").clicked(), UpdateDo::Close);
+        }
+        UpdateView::Newer {
+            found,
+            stage,
+            installs,
+            ..
+        } => match stage {
+            None | Some(update::Stage::Cancelled) => {
+                let (label, tip) = if *installs {
+                    (
+                        "Install and Restart",
+                        "Downloads it, checks it against the release's signed checksums and \
+                         installs it in place of this copy; then asks to restart",
+                    )
+                } else {
+                    (
+                        "Download",
+                        "Downloads it to Downloads, checked against the release's signed \
+                         checksums, and opens it",
+                    )
+                };
+                let install = ui
+                    .add_enabled_ui(found.asset.is_some(), |ui| primary_button(ui, label))
+                    .inner
+                    .on_hover_text(tip);
+                ask(install.clicked(), UpdateDo::Install((*found).clone()));
+                ask(secondary_button(ui, "Later").clicked(), UpdateDo::Close);
+            }
+            Some(update::Stage::Fetching { .. }) => {
+                ask(
+                    secondary_button(ui, "Cancel")
+                        .on_hover_text("Closing the window keeps the download going")
+                        .clicked(),
+                    UpdateDo::Cancel,
+                );
+            }
+            Some(update::Stage::Installing) => {
+                ui.add_enabled_ui(false, |ui| secondary_button(ui, "Cancel"));
+            }
+            Some(update::Stage::Installed(start)) => {
+                ask(
+                    primary_button(ui, "Restart Now").clicked(),
+                    UpdateDo::Restart(start.clone()),
+                );
+                ask(secondary_button(ui, "Later").clicked(), UpdateDo::Close);
+            }
+            Some(update::Stage::Saved { .. }) => {
+                ask(primary_button(ui, "OK").clicked(), UpdateDo::Close);
+            }
+            Some(update::Stage::Failed(_)) => {
+                ask(
+                    primary_button(ui, "Try Again").clicked(),
+                    UpdateDo::Install((*found).clone()),
+                );
+                ask(secondary_button(ui, "Later").clicked(), UpdateDo::Close);
+            }
+        },
+    }
+    wanted
+}
+
+/// Fades the bottom `height` points of `rect` into `bg`: what is cut there
+/// goes out softly, saying there is more below.
+fn fade_bottom(painter: &egui::Painter, rect: egui::Rect, height: f32, bg: egui::Color32) {
+    let top = (rect.bottom() - height).max(rect.top());
+    let mut mesh = egui::Mesh::default();
+    let clear = egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 0);
+    mesh.colored_vertex(egui::pos2(rect.left(), top), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), top), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), bg);
+    mesh.colored_vertex(egui::pos2(rect.left(), rect.bottom()), bg);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
+/// A part of a release's notes.
+#[derive(Debug, PartialEq, Eq)]
+enum NoteBlock {
+    Heading(String),
+    Bullet(String),
+    Paragraph(String),
+}
+
+/// A release's notes (the changelog's Markdown) as headings, bullets (with
+/// their continuation lines) and paragraphs; a heading with nothing under
+/// it before the next one is left out.
+fn note_blocks(notes: &str) -> Vec<NoteBlock> {
+    let mut blocks: Vec<NoteBlock> = Vec::new();
+    // A blank line ends a bullet or a paragraph.
+    let mut open = false;
     for line in notes.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
-            blocks.push((0, String::new()));
+            open = false;
         } else if let Some(h) = trimmed.strip_prefix('#') {
-            blocks.push((1, h.trim_start_matches('#').trim().to_string()));
+            blocks.push(NoteBlock::Heading(
+                h.trim_start_matches('#').trim().to_string(),
+            ));
+            open = false;
         } else if let Some(item) = trimmed.strip_prefix("- ") {
-            blocks.push((2, item.to_string()));
-        } else if let Some((kind, text)) = blocks.last_mut()
-            && *kind != 1
-            && !text.is_empty()
+            blocks.push(NoteBlock::Bullet(item.to_string()));
+            open = true;
+        } else if let Some(NoteBlock::Bullet(text) | NoteBlock::Paragraph(text)) =
+            blocks.last_mut().filter(|_| open)
         {
             text.push(' ');
             text.push_str(trimmed);
         } else {
-            blocks.push((3, trimmed.to_string()));
+            blocks.push(NoteBlock::Paragraph(trimmed.to_string()));
+            open = true;
         }
     }
-    let body = egui::TextStyle::Body.resolve(ui.style());
-    let mono = egui::TextStyle::Monospace.resolve(ui.style());
-    let color = ui.visuals().text_color();
+    let mut kept: Vec<NoteBlock> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if matches!(block, NoteBlock::Heading(_))
+            && matches!(kept.last(), Some(NoteBlock::Heading(_)))
+        {
+            kept.pop();
+        }
+        kept.push(block);
+    }
+    if matches!(kept.last(), Some(NoteBlock::Heading(_))) {
+        kept.pop();
+    }
+    kept
+}
+
+/// A release's notes, compact: headings in small capitals, bullets 3 points
+/// apart with their wrapped lines under the text, `code` in the terminal
+/// font; other marks are dropped.
+fn update_notes(ui: &mut egui::Ui, notes: &str) {
+    let blocks = note_blocks(notes);
+    if blocks.is_empty() {
+        ui.weak("No notes for this release.");
+        return;
+    }
+    let pal = theme::p();
+    let body = egui::FontId::proportional(theme::TEXT_BODY);
+    let mono = egui::FontId::monospace(theme::TEXT_BODY - 1.0);
+    let line_height = Some(theme::TEXT_BODY + 4.0);
+    let format = |font: egui::FontId, color: egui::Color32| egui::TextFormat {
+        font_id: font,
+        color,
+        line_height,
+        ..Default::default()
+    };
     let rich = |text: &str| {
         let mut job = egui::text::LayoutJob::default();
         // [label](url) shows the label.
@@ -10378,32 +10598,57 @@ fn update_notes(ui: &mut egui::Ui, notes: &str) {
         }
         plain.push_str(rest);
         for (i, part) in plain.split('`').enumerate() {
-            let (text, font) = if i % 2 == 1 {
-                (part.to_string(), mono.clone())
+            if i % 2 == 1 {
+                job.append(part, 0.0, format(mono.clone(), pal.text_primary));
             } else {
-                (part.replace('*', ""), body.clone())
-            };
-            job.append(&text, 0.0, egui::TextFormat::simple(font, color));
+                job.append(
+                    &part.replace('*', ""),
+                    0.0,
+                    format(body.clone(), pal.text_primary),
+                );
+            }
         }
         job
     };
-    for (kind, text) in blocks {
-        match kind {
-            0 => {}
-            1 => {
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new(text).family(theme::semibold()));
+    ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
+    let mut first = true;
+    for block in blocks {
+        match block {
+            NoteBlock::Heading(text) => {
+                if !first {
+                    ui.add_space(10.0);
+                }
+                let mut heading = format(
+                    egui::FontId::new(theme::caption_font().size, theme::semibold()),
+                    pal.text_secondary,
+                );
+                heading.extra_letter_spacing = 0.6;
+                ui.label(egui::text::LayoutJob::single_section(
+                    text.to_uppercase(),
+                    heading,
+                ));
+                ui.add_space(3.0);
             }
-            2 => {
+            NoteBlock::Bullet(text) => {
+                if !first {
+                    ui.add_space(3.0);
+                }
                 ui.horizontal_top(|ui| {
-                    ui.label("•");
+                    ui.label(egui::text::LayoutJob::single_section(
+                        "•".into(),
+                        format(body.clone(), pal.text_secondary),
+                    ));
                     ui.add(egui::Label::new(rich(&text)).wrap());
                 });
             }
-            _ => {
+            NoteBlock::Paragraph(text) => {
+                if !first {
+                    ui.add_space(6.0);
+                }
                 ui.add(egui::Label::new(rich(&text)).wrap());
             }
         }
+        first = false;
     }
 }
 
@@ -10435,7 +10680,25 @@ fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font:
 
 #[cfg(test)]
 mod tests {
-    use super::{InFront, Session, unused_accounts};
+    use super::{InFront, NoteBlock, Session, note_blocks, unused_accounts};
+
+    #[test]
+    fn release_notes_leave_out_headings_with_nothing_under_them() {
+        let blocks = note_blocks(
+            "### Added\n\n- One\n  more.\n- Two\n\n### Changed\n\n### Fixed\n\n- Three\n\n### Removed\n",
+        );
+        assert_eq!(
+            blocks,
+            [
+                NoteBlock::Heading("Added".into()),
+                NoteBlock::Bullet("One more.".into()),
+                NoteBlock::Bullet("Two".into()),
+                NoteBlock::Heading("Fixed".into()),
+                NoteBlock::Bullet("Three".into()),
+            ]
+        );
+        assert!(note_blocks("### Changed\n").is_empty());
+    }
     use std::path::PathBuf;
 
     #[test]

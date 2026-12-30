@@ -139,6 +139,8 @@ pub enum Icon {
     File,
     /// A count: a hash sign.
     Count,
+    /// A link that opens outside PrzmTerm (a web page).
+    External,
 }
 
 impl Icon {
@@ -207,6 +209,7 @@ impl Icon {
             Icon::Broadcast => 0xE404,
             Icon::File => 0xE0C0,
             Icon::Count => 0xE0EF,
+            Icon::External => 0xE0B9,
         };
         char::from_u32(code).unwrap_or('?')
     }
@@ -222,7 +225,7 @@ impl Icon {
     }
 
     #[cfg(test)]
-    const ALL: [Icon; 62] = [
+    const ALL: [Icon; 63] = [
         Icon::Reload,
         Icon::Lock,
         Icon::Unlock,
@@ -285,6 +288,7 @@ impl Icon {
         Icon::Broadcast,
         Icon::File,
         Icon::Count,
+        Icon::External,
     ];
 }
 
