@@ -110,6 +110,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   still not in the way: the terminal is a click away.
 - Closing the file browser (✕ or Esc) while transfers are running asks
   first: Keep open (where the keyboard starts) or Stop and close.
+- Forget saved password is there for a session without a user name (the
+  user typed at `login as:`), whose password the keychain keeps under that
+  user: once it has logged in with the saved password or saved one.
+  Deleting such a session forgets its password too (unless another session
+  to the same host and port has none either), where before it stayed in
+  the keychain. The tab's menu has Forget Saved Password as well.
 - Selecting text with the mouse past the top or bottom of a page that
   scrolls (release notes, Settings, the script guide, Problems, Import,
   the setup assistant, dialogs) scrolls it, faster the further out, and
