@@ -115,6 +115,17 @@ pub trait Transport: Send {
         Vec::new()
     }
 
+    /// The keychain account (`user@host:port`) holding this connection's
+    /// password (SSH), once a saved one logged in or a typed one was saved:
+    /// for a session whose user name is typed at `login as:`, the only place
+    /// that knows it.
+    fn keychain_account(&self) -> Option<String> {
+        None
+    }
+
+    /// The keychain account's password was removed: no longer report it.
+    fn forget_keychain_account(&self) {}
+
     /// Another session over the same connection, without logging in again,
     /// if the protocol supports it (SSH channels). `None` otherwise.
     fn duplicate(&self, _size: Size, _waker: Waker) -> Option<Box<dyn Transport>> {

@@ -121,10 +121,16 @@ pub struct SshConfig {
     pub x11: Option<X11Display>,
     /// Old algorithms the connection ended up using, for the "legacy" badge.
     pub(crate) weak: WeakAlgorithms,
+    /// The keychain account holding the password, once it does
+    /// ([`Transport::keychain_account`]).
+    pub(crate) keychain: KeychainAccount,
 }
 
 /// Names of the old algorithms a connection negotiated.
 pub(crate) type WeakAlgorithms = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// The keychain account (`user@host:port`) a login's password is kept in.
+pub(crate) type KeychainAccount = Arc<std::sync::Mutex<Option<String>>>;
 
 /// Algorithms offered only with [`SshConfig::legacy_algorithms`], or used by
 /// default but weak (`ssh-rsa` signs with SHA-1): shown in the badge.
@@ -254,6 +260,7 @@ impl SshConfig {
             legacy_algorithms: false,
             x11: None,
             weak: WeakAlgorithms::default(),
+            keychain: KeychainAccount::default(),
         }
     }
 }
@@ -367,6 +374,16 @@ impl Transport for SshTransport {
             .lock()
             .map(|w| w.clone())
             .unwrap_or_default()
+    }
+
+    fn keychain_account(&self) -> Option<String> {
+        self.config.keychain.lock().ok()?.clone()
+    }
+
+    fn forget_keychain_account(&self) {
+        if let Ok(mut held) = self.config.keychain.lock() {
+            *held = None;
+        }
     }
 
     fn duplicate(&self, size: Size, waker: Waker) -> Option<Box<dyn Transport>> {
@@ -1518,7 +1535,9 @@ async fn authenticate(
                     .map_err(failed("Authentication failed"))?,
             ) {
                 Step::Done => {
-                    if !from_store {
+                    if from_store {
+                        saved.kept();
+                    } else {
                         saved.offer_save(&password, input, out).await;
                     }
                     return Ok(());
@@ -1810,6 +1829,9 @@ struct SavedPassword {
     mode: SavePassword,
     /// The password came from this vault entry, not the keychain.
     vault: Option<String>,
+    /// Where to say which keychain account holds the password (the login's
+    /// own connection, not a jump host's: that is the jump's own config).
+    held: KeychainAccount,
 }
 
 impl SavedPassword {
@@ -1823,6 +1845,7 @@ impl SavedPassword {
                 password: Some(password),
                 mode: SavePassword::Never,
                 vault: Some(c.name.clone()),
+                held: config.keychain.clone(),
             };
         }
         let store = config.password_store.clone();
@@ -1842,6 +1865,18 @@ impl SavedPassword {
             password,
             mode: config.save_password,
             vault: None,
+            held: config.keychain.clone(),
+        }
+    }
+
+    /// The keychain has this login's password (it logged in, or was just
+    /// saved): the app may offer to forget it.
+    fn kept(&self) {
+        if self.vault.is_none()
+            && self.store.is_some()
+            && let Ok(mut held) = self.held.lock()
+        {
+            *held = Some(self.account.clone());
         }
     }
 
@@ -1867,6 +1902,9 @@ impl SavedPassword {
             return;
         }
         out.text("The saved password was rejected.\r\n");
+        if let Ok(mut held) = self.held.lock() {
+            *held = None;
+        }
         if let Some(store) = self.store.clone() {
             let account = self.account.clone();
             let _ = tokio::task::spawn_blocking(move || store.0.delete(&account)).await;
@@ -1907,7 +1945,10 @@ impl SavedPassword {
         }
         let (account, password) = (self.account.clone(), password.to_string());
         match tokio::task::spawn_blocking(move || store.0.set(&account, &password)).await {
-            Ok(Ok(())) => out.notice("Password saved in the system keychain."),
+            Ok(Ok(())) => {
+                out.notice("Password saved in the system keychain.");
+                self.kept();
+            }
             Ok(Err(e)) => out.error(&format!("Could not save the password: {e}")),
             Err(e) => out.error(&format!("Could not save the password: {e}")),
         }
@@ -1947,6 +1988,8 @@ async fn keyboard_interactive_auth(
                 out.debug("keyboard-interactive: accepted");
                 if let Some(password) = &typed {
                     saved.offer_save(password, input, out).await;
+                } else if sent_saved {
+                    saved.kept();
                 }
                 return Ok(Step::Done);
             }

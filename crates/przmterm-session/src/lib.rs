@@ -1186,6 +1186,28 @@ impl Session {
         }
     }
 
+    /// The keychain accounts (`user@host:port`) that may hold this
+    /// session's saved password: its own, or with no user name set, those of
+    /// `logins` (passwords saved for a user name typed at `login as:`) to its
+    /// host and port.
+    pub fn password_accounts(&self, logins: &std::collections::BTreeSet<String>) -> Vec<String> {
+        match &self.target {
+            Target::Network {
+                host,
+                port,
+                username,
+            } if username.as_deref().is_none_or(str::is_empty) => {
+                let at = format!("@{host}:{port}");
+                logins
+                    .iter()
+                    .filter(|a| a.ends_with(&at))
+                    .cloned()
+                    .collect()
+            }
+            _ => self.password_account().into_iter().collect(),
+        }
+    }
+
     /// Host name, serial port or `local`, as used in log file names.
     pub fn host_label(&self) -> &str {
         match &self.target {

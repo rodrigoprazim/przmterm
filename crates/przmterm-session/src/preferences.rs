@@ -43,6 +43,11 @@ pub struct Preferences {
     pub others_checked: bool,
     /// Folders of the session list left closed, as their path from the
     /// sessions folder (`"Data Center/Network"`); the others open.
+    /// Keychain accounts (`user@host:port`, never a password) of passwords
+    /// saved for sessions whose user name is typed at `login as:`: what
+    /// Forget saved password, and deleting such a session, remove.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub keychain_logins: std::collections::BTreeSet<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub closed_folders: std::collections::BTreeSet<String>,
     /// Folders of the script list left closed, as their path from the
@@ -413,6 +418,7 @@ impl Default for Preferences {
             debug_log: false,
             zmodem_receive: ZmodemReceive::default(),
             others_checked: false,
+            keychain_logins: Default::default(),
             closed_folders: Default::default(),
             closed_script_folders: Default::default(),
             quick_connect_history: Vec::new(),
@@ -606,6 +612,7 @@ mod tests {
             debug_log: true,
             zmodem_receive: ZmodemReceive::Refuse,
             others_checked: true,
+            keychain_logins: ["ops@10.0.0.1:22".to_string()].into(),
             closed_folders: ["Data Center/Network".to_string()].into(),
             closed_script_folders: ["Nokia".to_string()].into(),
             quick_connect_history: vec!["admin@10.0.0.1".into()],

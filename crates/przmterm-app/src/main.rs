@@ -1342,7 +1342,6 @@ enum Action {
     /// Close the active pane, asking first if it is connected.
     RequestClosePane,
     RenameTab(usize),
-    ResetTabName(usize),
     ReconnectTab(usize),
     DisconnectTab(usize),
     CloneTab(usize),
@@ -2137,7 +2136,69 @@ impl PrzmApp {
             Deletion::Many { sessions, .. } => sessions.iter().collect(),
             Deletion::Folder { .. } => Vec::new(),
         };
-        unused_accounts(&leaving, &self.sessions.root.all_sessions())
+        unused_accounts(
+            &leaving,
+            &self.sessions.root.all_sessions(),
+            &self.prefs.keychain_logins,
+        )
+    }
+
+    /// Removes `accounts`' passwords from the keychain, and from the
+    /// accounts noted for sessions with no user name, saying so.
+    fn forget_accounts(&mut self, accounts: Vec<String>) {
+        if accounts.is_empty() {
+            return;
+        }
+        self.notice = Some(match accounts.as_slice() {
+            [one] => format!("Forgot the password for {one}."),
+            many => format!("Forgot {} saved passwords.", many.len()),
+        });
+        self.unnote_logins(&accounts);
+        forget_passwords(accounts);
+    }
+
+    /// Drops `accounts`, whose passwords are being removed, from those
+    /// noted for sessions with no user name; their connections no longer
+    /// report them either (or they would be noted again).
+    fn unnote_logins(&mut self, accounts: &[String]) {
+        for pane in self.tabs.iter().flat_map(|t| &t.panes) {
+            if pane
+                .transport
+                .keychain_account()
+                .is_some_and(|a| accounts.contains(&a))
+            {
+                pane.transport.forget_keychain_account();
+            }
+        }
+        let before = self.prefs.keychain_logins.len();
+        for account in accounts {
+            self.prefs.keychain_logins.remove(account);
+        }
+        if self.prefs.keychain_logins.len() != before {
+            self.save_prefs();
+        }
+    }
+
+    /// Notes the keychain accounts that connections without a user name in
+    /// their session logged in with (typed at `login as:`), so that Forget
+    /// saved password, and deleting the session, can find them.
+    fn note_logins(&mut self) {
+        let new: Vec<String> = self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| {
+                p.origin
+                    .as_ref()
+                    .is_none_or(|s| s.password_account().is_none())
+            })
+            .filter_map(|p| p.transport.keychain_account())
+            .filter(|a| !self.prefs.keychain_logins.contains(a))
+            .collect();
+        if !new.is_empty() {
+            self.prefs.keychain_logins.extend(new);
+            self.save_prefs();
+        }
     }
 
     /// The deletion of what is picked in the session list (what is inside
@@ -3398,6 +3459,7 @@ impl PrzmApp {
                         &open,
                         self.tree_expand.take(),
                         &self.prefs.closed_folders,
+                        &self.prefs.keychain_logins,
                         &mut self.session_nav,
                         &self.session_picks,
                     );
@@ -3541,11 +3603,8 @@ impl PrzmApp {
                             }
                             TreeAction::Export(path, name) => self.export(&path, &name),
                             TreeAction::ForgetPassword(s) => {
-                                if let Some(account) = s.password_account() {
-                                    Keychain.delete(&account);
-                                    self.notice =
-                                        Some(format!("Forgot the password for {account}."));
-                                }
+                                let accounts = s.password_accounts(&self.prefs.keychain_logins);
+                                self.forget_accounts(accounts);
                             }
                             TreeAction::FolderColor(dir, color) => {
                                 if let Err(e) =
@@ -4464,7 +4523,6 @@ impl PrzmApp {
                 let name = self.tabs[t].title();
                 self.tab_rename = Some((t, self.tabs[t].name.clone().unwrap_or(name)));
             }
-            Action::ResetTabName(t) => self.tabs[t].name = None,
             Action::ReconnectTab(t) => {
                 for pane in &mut self.tabs[t].panes {
                     if pane.transport.is_closed() {
@@ -7297,7 +7355,10 @@ impl PrzmApp {
                     ui.set_width(theme::DIALOG_WIDTH);
                     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY))
                         .request_focus();
-                    ui.weak("Only the tab changes; the session keeps its name.");
+                    ui.weak(
+                        "Only the tab changes; the session keeps its name. Left empty, the \
+                         tab takes the session's name again.",
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -8278,6 +8339,7 @@ impl PrzmApp {
                     } => delete_many(sessions, folders, *keep),
                 };
                 if result.is_ok() {
+                    self.unnote_logins(&forget);
                     forget_passwords(forget);
                 }
                 self.notice = Some(match result {
@@ -8439,14 +8501,8 @@ fn tab_menu(
     ui.separator();
 
     // The tab itself.
+    // Renamed to nothing, a tab takes its session's name again.
     item(ui, true, "Rename", "", Action::RenameTab(i));
-    item(
-        ui,
-        tab.name.is_some(),
-        "Reset Name",
-        "",
-        Action::ResetTabName(i),
-    );
     item(
         ui,
         tab.lock.is_none(),
@@ -8465,24 +8521,18 @@ fn tab_menu(
     );
     ui.separator();
 
-    // Scripts and files.
-    match tab.pane().script_name() {
-        Some(name) => item(
+    // A script running, and the files. Run Script (Tools) and the Script
+    // Guide (Help) are in the menu bar: this menu stays shorter than a
+    // terminal.
+    if let Some(name) = tab.pane().script_name() {
+        item(
             ui,
             true,
             &format!("Stop Script {name}"),
             "stop_script",
             Action::StopScript(i),
-        ),
-        None => item(ui, true, "Run Script", "run_script", Action::RunScript(i)),
+        );
     }
-    item(
-        ui,
-        true,
-        "Script Guide",
-        "script_guide",
-        Action::ScriptGuide,
-    );
     let ssh_live = tab
         .pane()
         .origin
@@ -8986,17 +9036,21 @@ fn drag_item(ui: &egui::Ui, response: &egui::Response, path: &std::path::Path, n
 
 /// The password accounts of `leaving` that no other session of `all` uses,
 /// each once.
-fn unused_accounts(leaving: &[&Session], all: &[&Session]) -> Vec<String> {
+fn unused_accounts(
+    leaving: &[&Session],
+    all: &[&Session],
+    logins: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
     let gone: std::collections::HashSet<&std::path::Path> =
         leaving.iter().map(|s| s.path.as_path()).collect();
     let in_use: std::collections::HashSet<String> = all
         .iter()
         .filter(|s| !gone.contains(s.path.as_path()))
-        .filter_map(|s| s.password_account())
+        .flat_map(|s| s.password_accounts(logins))
         .collect();
     let mut accounts: Vec<String> = leaving
         .iter()
-        .filter_map(|s| s.password_account())
+        .flat_map(|s| s.password_accounts(logins))
         .filter(|a| !in_use.contains(a))
         .collect();
     accounts.sort();
@@ -9135,6 +9189,7 @@ fn folder_ui(
     open: &std::collections::HashSet<PathBuf>,
     expand: Option<bool>,
     closed: &std::collections::BTreeSet<String>,
+    logins: &std::collections::BTreeSet<String>,
     nav: &mut treenav::TreeNav,
     picks: &picks::Picks,
 ) {
@@ -9176,7 +9231,7 @@ fn folder_ui(
             },
             |ui| {
                 folder_ui(
-                    ui, f, picked, drag, filter, open, expand, closed, nav, picks,
+                    ui, f, picked, drag, filter, open, expand, closed, logins, nav, picks,
                 );
             },
         );
@@ -9333,55 +9388,65 @@ fn folder_ui(
         if response.double_clicked() {
             picked.push(TreeAction::Connect(s.clone()));
         }
-        response.context_menu(|ui| {
-            crate::theme::compact_menu(ui);
-            if many(&s.path) {
-                picks_menu(ui, picks.top().len(), picked);
-                return;
-            }
-            if ui.button("Connect").clicked() {
-                picked.push(TreeAction::Connect(s.clone()));
-                ui.close();
-            }
-            if s.protocol == przmterm_core::Protocol::Ssh
-                && let Some(scp) = browser_menu(ui, true, s.scp_shell.as_deref())
-            {
-                picked.push(TreeAction::Browse(s.clone(), scp));
-            }
-            if ui.button("Edit").clicked() {
-                picked.push(TreeAction::Edit(s.clone()));
-                ui.close();
-            }
-            if ui.button("Duplicate").clicked() {
-                picked.push(TreeAction::Duplicate(s.clone()));
-                ui.close();
-            }
-            crate::theme::menu_button(ui, "Color", |ui| {
-                if let Some(color) =
-                    theme::color_swatches(ui, &theme::LIST_COLORS, s.color.as_deref())
-                {
-                    picked.push(TreeAction::SessionColor(s.path.clone(), color));
-                    ui.close();
-                }
-            });
-            if s.password_account().is_some() && ui.button("Forget saved password").clicked() {
-                picked.push(TreeAction::ForgetPassword(s.clone()));
-                ui.close();
-            }
-            if ui
-                .button("Export session")
-                .on_hover_text("Save this session to a file to share")
-                .clicked()
-            {
-                picked.push(TreeAction::Export(s.path.clone(), s.name.clone()));
-                ui.close();
-            }
-            ui.separator();
-            if ui.button("Delete").clicked() {
-                picked.push(TreeAction::Delete(s.clone()));
-                ui.close();
-            }
-        });
+        let many = many(&s.path);
+        response.context_menu(|ui| session_menu(ui, s, many, logins, picks, picked));
+    }
+}
+
+/// A session's menu in the session list (`many`: it is among several
+/// picked, and the menu is for all of them).
+fn session_menu(
+    ui: &mut egui::Ui,
+    s: &Session,
+    many: bool,
+    logins: &std::collections::BTreeSet<String>,
+    picks: &picks::Picks,
+    picked: &mut Vec<TreeAction>,
+) {
+    crate::theme::compact_menu(ui);
+    if many {
+        picks_menu(ui, picks.top().len(), picked);
+        return;
+    }
+    if ui.button("Connect").clicked() {
+        picked.push(TreeAction::Connect(s.clone()));
+        ui.close();
+    }
+    if s.protocol == przmterm_core::Protocol::Ssh
+        && let Some(scp) = browser_menu(ui, true, s.scp_shell.as_deref())
+    {
+        picked.push(TreeAction::Browse(s.clone(), scp));
+    }
+    if ui.button("Edit").clicked() {
+        picked.push(TreeAction::Edit(s.clone()));
+        ui.close();
+    }
+    if ui.button("Duplicate").clicked() {
+        picked.push(TreeAction::Duplicate(s.clone()));
+        ui.close();
+    }
+    crate::theme::menu_button(ui, "Color", |ui| {
+        if let Some(color) = theme::color_swatches(ui, &theme::LIST_COLORS, s.color.as_deref()) {
+            picked.push(TreeAction::SessionColor(s.path.clone(), color));
+            ui.close();
+        }
+    });
+    if !s.password_accounts(logins).is_empty() && ui.button("Forget saved password").clicked() {
+        picked.push(TreeAction::ForgetPassword(s.clone()));
+        ui.close();
+    }
+    if ui
+        .button("Export session")
+        .on_hover_text("Save this session to a file to share")
+        .clicked()
+    {
+        picked.push(TreeAction::Export(s.path.clone(), s.name.clone()));
+        ui.close();
+    }
+    ui.separator();
+    if ui.button("Delete").clicked() {
+        picked.push(TreeAction::Delete(s.clone()));
+        ui.close();
     }
 }
 
@@ -9490,6 +9555,7 @@ impl eframe::App for PrzmApp {
         self.run_sftp_pending(ctx);
         self.run_transfers(ctx);
         self.tab_bookkeeping(ctx);
+        self.note_logins();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -10681,6 +10747,7 @@ fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font:
 #[cfg(test)]
 mod tests {
     use super::{InFront, NoteBlock, Session, note_blocks, unused_accounts};
+    use std::path::PathBuf;
 
     #[test]
     fn release_notes_leave_out_headings_with_nothing_under_them() {
@@ -10699,7 +10766,6 @@ mod tests {
         );
         assert!(note_blocks("### Changed\n").is_empty());
     }
-    use std::path::PathBuf;
 
     #[test]
     fn a_password_shared_with_a_session_that_stays_is_kept() {
@@ -10713,17 +10779,45 @@ mod tests {
         let alone = at("Old/r2.toml", "ops@10.0.0.2");
         let twice = at("Old/r2 (2).toml", "ops@10.0.0.2");
         let all = [&root, &copy, &alone, &twice];
+        let none_noted = std::collections::BTreeSet::new();
         assert_eq!(
-            unused_accounts(&[&copy, &alone, &twice], &all),
+            unused_accounts(&[&copy, &alone, &twice], &all, &none_noted),
             ["ops@10.0.0.2:22"],
             "10.0.0.1's is still used at the top; 10.0.0.2's once"
         );
-        assert_eq!(unused_accounts(&[&root, &copy], &all), ["ops@10.0.0.1:22"]);
+        assert_eq!(
+            unused_accounts(&[&root, &copy], &all, &none_noted),
+            ["ops@10.0.0.1:22"]
+        );
         let none = Session::quick_connect("10.0.0.3").unwrap();
         assert!(
-            unused_accounts(&[&none], &[&none]).is_empty(),
-            "no user, no password"
+            unused_accounts(&[&none], &[&none], &none_noted).is_empty(),
+            "no user, no password noted"
         );
+    }
+
+    #[test]
+    fn a_password_saved_for_a_user_typed_at_login_goes_with_its_session() {
+        let at = |path: &str, address: &str| {
+            let mut s = Session::quick_connect(address).unwrap();
+            s.path = PathBuf::from(path);
+            s
+        };
+        let noted: std::collections::BTreeSet<String> =
+            ["ops@10.0.0.3:22".to_string(), "ops@10.0.0.4:22".to_string()].into();
+        let typed = at("r3.toml", "10.0.0.3");
+        let other = at("r4.toml", "10.0.0.4");
+        assert_eq!(typed.password_accounts(&noted), ["ops@10.0.0.3:22"]);
+        assert_eq!(
+            unused_accounts(&[&typed], &[&typed, &other], &noted),
+            ["ops@10.0.0.3:22"]
+        );
+        // Another session without a user to the same place keeps it.
+        let twin = at("Old/r3.toml", "10.0.0.3");
+        assert!(unused_accounts(&[&typed], &[&typed, &twin], &noted).is_empty());
+        // A session with its own user name has only its own account.
+        let named = at("r3 admin.toml", "admin@10.0.0.3");
+        assert_eq!(named.password_accounts(&noted), ["admin@10.0.0.3:22"]);
     }
 
     #[test]

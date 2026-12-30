@@ -37,6 +37,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The tab's menu is shorter, so it fits under a terminal: Run Script
+  (Tools) and the Script Guide (Help) are in the menu bar, Stop Script
+  stays while one runs, and Reset Name is gone: a tab renamed to nothing
+  takes its session's name again, as the Rename window now says.
 - The status bar's link to a newer release says "New version available"
   and, clicked, looks again for the newest one (a release out since
   PrzmTerm started is the one shown), what was found staying in the
@@ -110,6 +114,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   still not in the way: the terminal is a click away.
 - Closing the file browser (✕ or Esc) while transfers are running asks
   first: Keep open (where the keyboard starts) or Stop and close.
+- Forget saved password is there for a session without a user name (the
+  user typed at `login as:`), whose password the keychain keeps under that
+  user: once it has logged in with the saved password or saved one.
+  Deleting such a session forgets its password too (unless another session
+  to the same host and port has none either), where before it stayed in
+  the keychain.
 - Selecting text with the mouse past the top or bottom of a page that
   scrolls (release notes, Settings, the script guide, Problems, Import,
   the setup assistant, dialogs) scrolls it, faster the further out, and
