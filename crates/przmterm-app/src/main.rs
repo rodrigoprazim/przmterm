@@ -448,7 +448,12 @@ fn tab_face(tab: &Tab) -> (String, (bool, bool, bool), Option<Status>) {
         .panes
         .iter()
         .any(|p| p.log.is_some() && p.log_path.is_some());
-    (tab.title(), (tab.lock.is_some(), logged, weak), status)
+    // A paste going out in it, shown in any pane: how far it got.
+    let title = match tab.panes.iter().filter_map(|p| p.view.pasting).min() {
+        Some(percent) => format!("{} · {percent}%", tab.title()),
+        None => tab.title(),
+    };
+    (title, (tab.lock.is_some(), logged, weak), status)
 }
 
 /// A title cut to fit a tab as wide as its title.
@@ -5047,7 +5052,12 @@ impl PrzmApp {
             .tabs
             .iter_mut()
             .flat_map(|t| &mut t.panes)
-            .flat_map(|p| [p.anti_idle(now), p.login_command(now), p.run_queue(now)])
+            .flat_map(|p| {
+                let next = [p.anti_idle(now), p.login_command(now), p.run_queue(now)];
+                // Every pane's, shown or not: its tab shows it too.
+                p.view.pasting = p.paste_progress(now);
+                next
+            })
             .flatten()
             .min();
         if let Some(at) = next {
