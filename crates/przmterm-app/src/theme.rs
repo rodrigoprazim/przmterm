@@ -931,20 +931,31 @@ pub fn quiet_scroll_area_with<R>(
     style: egui::style::ScrollStyle,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
-    let pal = p();
     ui.scope(|ui| {
-        let widgets = ui.visuals().widgets.clone();
-        ui.spacing_mut().scroll = style;
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.bg_fill = pal.border_strong;
-        w.hovered.bg_fill = pal.text_disabled;
-        w.active.bg_fill = pal.text_secondary;
+        let visuals = quiet_bars(ui, style);
         area.show(ui, |ui| {
-            ui.visuals_mut().widgets = widgets;
+            *ui.visuals_mut() = visuals;
             follow_text_selection(ui, contents)
         })
     })
     .inner
+}
+
+/// Sets `ui`'s scroll bars as [`quiet_scroll_area`] has them, `style` wide:
+/// the handle in greys and no track under it (the field behind the bar
+/// stays the colour of what it lies on). Gives the visuals before, for
+/// the contents.
+fn quiet_bars(ui: &mut egui::Ui, style: egui::style::ScrollStyle) -> egui::Visuals {
+    let pal = p();
+    let visuals = ui.visuals().clone();
+    ui.spacing_mut().scroll = style;
+    let v = ui.visuals_mut();
+    // egui fills a solid bar's whole length with this colour.
+    v.extreme_bg_color = egui::Color32::TRANSPARENT;
+    v.widgets.inactive.bg_fill = pal.border_strong;
+    v.widgets.hovered.bg_fill = pal.text_disabled;
+    v.widgets.active.bg_fill = pal.text_secondary;
+    visuals
 }
 
 /// [`quiet_scroll_area_with`] drawing only the rows in view: `rows` is
@@ -956,16 +967,10 @@ pub fn quiet_scroll_rows_with<R>(
     (row_height, total): (f32, usize),
     contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
-    let pal = p();
     ui.scope(|ui| {
-        let widgets = ui.visuals().widgets.clone();
-        ui.spacing_mut().scroll = style;
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.bg_fill = pal.border_strong;
-        w.hovered.bg_fill = pal.text_disabled;
-        w.active.bg_fill = pal.text_secondary;
+        let visuals = quiet_bars(ui, style);
         area.show_rows(ui, row_height, total, |ui, range| {
-            ui.visuals_mut().widgets = widgets;
+            *ui.visuals_mut() = visuals;
             contents(ui, range)
         })
     })

@@ -143,6 +143,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   scrolls it too, and the line numbers stay put when it scrolls sideways.
 - The thin scroll bars' handle is never shorter than 40 points, so over a
   very long text it still reads as a handle.
+- The scroll bars of the paste window, the release notes and the other
+  quiet lists have no grey track behind the handle any more.
+- Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all are
+  drawn above every other window: Quit asked with the paste window open
+  showed behind it.
 - The log button's menu no longer spreads "Logging to" across its width
   when a long file name wraps.
 - Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list

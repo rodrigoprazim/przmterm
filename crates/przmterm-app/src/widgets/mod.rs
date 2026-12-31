@@ -69,6 +69,17 @@ pub fn keep_focus_in<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<
     }
 }
 
+/// [`keep_focus_in`] for a question (Close tab?, Quit PrzmTerm?), whose
+/// window is in [`egui::Order::Foreground`]: it is also drawn above every
+/// other window, the paste window and the file browsers included, while
+/// it is open. A question holds no menus, which would open under it.
+pub fn keep_on_top<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+    if let Some(shown) = shown {
+        ctx.move_to_top(shown.response.layer_id);
+    }
+    keep_focus_in(ctx, shown);
+}
+
 /// How far the focus ring stands off its widget, and how thick it is.
 const FOCUS_GAP: f32 = 2.0;
 const FOCUS_WIDTH: f32 = 1.5;

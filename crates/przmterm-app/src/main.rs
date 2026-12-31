@@ -7345,6 +7345,7 @@ impl PrzmApp {
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
@@ -7362,7 +7363,7 @@ impl PrzmApp {
                     )
                     .or(escape.then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             if let Some(yes) = answer {
                 self.confirm_close = None;
                 if yes {
@@ -7924,6 +7925,7 @@ impl PrzmApp {
             // Held in the middle, as About: it cannot be moved.
             let shown = egui::Window::new("Quit PrzmTerm?")
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
@@ -7946,7 +7948,7 @@ impl PrzmApp {
                         .input(|i| i.key_pressed(egui::Key::Escape))
                         .then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             match answer {
                 Some(true) => {
                     self.confirm_quit = false;
@@ -7962,6 +7964,7 @@ impl PrzmApp {
             let mut answer = None;
             let shown = egui::Window::new("Send to all sessions in this tab?")
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -7985,7 +7988,7 @@ impl PrzmApp {
                         .input(|i| i.key_pressed(egui::Key::Escape))
                         .then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             if let Some(on) = answer {
                 self.broadcast = on;
                 self.confirm_broadcast = false;
