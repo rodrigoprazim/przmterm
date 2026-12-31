@@ -996,17 +996,39 @@ impl Pane {
                 let pasting = self.pasting.get_or_insert(Pasting {
                     total: 0,
                     since: std::time::Instant::now(),
+                    gone: None,
                 });
                 pasting.total += bytes.len();
+                // More of it: going out again, not waiting yet.
+                pasting.gone = None;
             }
             self.queue.extend(chunks);
         }
     }
 
-    /// How much of a paste going out has gone (percent), once it has taken
-    /// longer than [`PASTING_SHOWN`]; `None` before, and when it is done.
-    pub fn paste_progress(&mut self, now: std::time::Instant) -> Option<u8> {
-        let pasting = self.pasting.as_ref()?;
+    /// How far a paste going out got, once it has taken longer than
+    /// [`PASTING_SHOWN`]; `None` before, and when it is done.
+    ///
+    /// All gone from here is not all taken in on the other side: up to the
+    /// SSH window (2 MB) can still be on its way, and a shell reading a
+    /// bracketed paste shows nothing until it has it all. So it waits for
+    /// the session's reply (the paste shown, or its last line's echo), for
+    /// no longer than [`PASTE_REPLY`].
+    pub fn paste_progress(&mut self, now: std::time::Instant) -> Option<PasteShown> {
+        let pasting = self.pasting.as_mut()?;
+        if self.transport.is_closed() {
+            self.pasting = None;
+            return None;
+        }
+        if let Some(gone) = pasting.gone {
+            let replied = self.last_output.is_some_and(|at| at > gone);
+            if replied || now.duration_since(gone) >= PASTE_REPLY {
+                self.pasting = None;
+                return None;
+            }
+            let shown = now.duration_since(pasting.since) >= PASTING_SHOWN;
+            return shown.then_some(PasteShown::Waiting);
+        }
         let queued: usize = self
             .queue
             .iter()
@@ -1016,15 +1038,20 @@ impl Pane {
             })
             .sum();
         let left = queued + self.transport.unsent();
-        if left == 0 || self.transport.is_closed() {
-            self.pasting = None;
-            return None;
+        if left == 0 {
+            if let Some(pasting) = self.pasting.as_mut() {
+                pasting.gone = Some(now);
+            }
+            return self.paste_progress(now);
         }
+        let pasting = self.pasting.as_ref()?;
         if now.duration_since(pasting.since) < PASTING_SHOWN {
             return None;
         }
         let gone = pasting.total.saturating_sub(left);
-        Some((gone * 100 / pasting.total.max(1)).min(99) as u8)
+        Some(PasteShown::Going(
+            (gone * 100 / pasting.total.max(1)).min(99) as u8,
+        ))
     }
 
     /// Sends what is due from the macro queue. Returns when to come back for
@@ -1082,9 +1109,9 @@ impl Pane {
                 }
             }
         }
-        // All handed over, some still on its way: come back to see the
-        // paste's progress to its end.
-        if self.pasting.is_some() && self.transport.unsent() > 0 {
+        // All handed over, some still on its way or the reply awaited:
+        // come back to see the paste's progress to its end.
+        if self.pasting.is_some() {
             return Some(now + PASTING_LOOK);
         }
         None
@@ -1576,11 +1603,26 @@ const PASTING_SHOWN: std::time::Duration = std::time::Duration::from_millis(500)
 /// looked at.
 const PASTING_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// How long a paste all gone from here waits for the session's reply
+/// before it is taken as done.
+const PASTE_REPLY: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A paste going out in pieces or line by line, for its progress.
 struct Pasting {
     /// Bytes to go, all told.
     total: usize,
     since: std::time::Instant,
+    /// When the last of it went from here: the session's reply awaited.
+    gone: Option<std::time::Instant>,
+}
+
+/// How far a paste going out got, as its pane and tab show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteShown {
+    /// Going out: how much of it has gone (percent).
+    Going(u8),
+    /// All gone from here; the session has not replied yet.
+    Waiting,
 }
 
 /// What was typed or pasted, split into lines with `pause` after each. Not
@@ -2006,7 +2048,8 @@ mod tests {
     }
 
     /// A paste that takes a while shows how far it got, from what is
-    /// still queued and still on its way, until all of it has gone.
+    /// still queued and still on its way; all gone from here, it waits for
+    /// the session to reply (or for [`PASTE_REPLY`]) before it is done.
     #[test]
     fn a_long_paste_shows_its_progress() {
         let ms = std::time::Duration::from_millis;
@@ -2020,18 +2063,15 @@ mod tests {
             PASTE_END,
         ]
         .concat();
-        pane.send_typed(&paste, ms(5));
+        let send = |pane: &mut Pane| pane.send_typed(&paste, ms(5));
+        send(&mut pane);
         let mut now = std::time::Instant::now();
         let start = now;
         pane.run_queue(now);
         // Not at once: only once it takes a while.
         assert_eq!(pane.paste_progress(now), None);
         now += PASTING_SHOWN;
-        assert_eq!(
-            pane.paste_progress(now),
-            Some(0),
-            "all of it on its way or queued"
-        );
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Going(0)));
         // The far end takes in what is on its way, a frame at a time.
         let frame = |pane: &mut Pane, now: &mut std::time::Instant| {
             unsent.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -2039,19 +2079,38 @@ mod tests {
             pane.run_queue(*now)
         };
         frame(&mut pane, &mut now);
-        let part = pane.paste_progress(now).expect("still going");
+        let Some(PasteShown::Going(part)) = pane.paste_progress(now) else {
+            panic!("still going");
+        };
         assert!((20..=40).contains(&part), "{part}%");
         while !pane.queue.is_empty() {
             frame(&mut pane, &mut now);
             assert!(now - start < std::time::Duration::from_secs(5), "stuck");
         }
-        // All handed over, the last still on its way: not done yet, and
-        // looked at again to see it end.
-        assert!(pane.paste_progress(now).is_some());
-        assert!(pane.run_queue(now).is_some());
+        // All handed over, the last still on its way: still going.
+        assert!(matches!(
+            pane.paste_progress(now),
+            Some(PasteShown::Going(_))
+        ));
+        // All gone from here: the session's reply awaited, and looked for.
         unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        assert!(pane.run_queue(now).is_some());
+        now += ms(100);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        // It replied (the paste shown): done.
+        pane.last_output = Some(now);
+        now += ms(1);
         assert_eq!(pane.paste_progress(now), None);
         assert_eq!(pane.run_queue(now), None);
+        // A session that never replies: done after a while all the same.
+        send(&mut pane);
+        while !pane.queue.is_empty() {
+            frame(&mut pane, &mut now);
+        }
+        unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        assert_eq!(pane.paste_progress(now + PASTE_REPLY), None);
     }
 
     /// Takes what is written, and counts all of it as not gone out until

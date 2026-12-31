@@ -318,8 +318,8 @@ pub struct TerminalView {
     blink_from: std::time::Instant,
     /// Offer "Send BREAK" (serial and Telnet sessions).
     pub offer_break: bool,
-    /// How much of a long paste has gone out, while it goes (percent).
-    pub pasting: Option<u8>,
+    /// How far a long paste going out got.
+    pub pasting: Option<crate::pane::PasteShown>,
     /// Keyword highlighting for what is shown.
     pub highlighter: Option<std::rc::Rc<przmterm_term::highlight::Highlighter>>,
     /// The keyword colours are turned off for now (*View › Hide Keyword
@@ -770,8 +770,13 @@ impl TerminalView {
         };
         let bg = rgb(self.ink().bg);
         // A long paste going out: how far it got, and how to stop it.
-        if let Some(percent) = self.pasting {
-            let words = format!("Pasting {percent}% · Ctrl+C stops");
+        if let Some(shown) = self.pasting {
+            let words = match shown {
+                crate::pane::PasteShown::Going(percent) => {
+                    format!("Pasting {percent}% · Ctrl+C stops")
+                }
+                crate::pane::PasteShown::Waiting => "Pasted · waiting for the session".to_string(),
+            };
             let at = rect.right_top() + Vec2::new(-10.0, down);
             corner_note(&painter, at, (crate::icons::Icon::Transfer, &words), bg);
             down += 24.0;

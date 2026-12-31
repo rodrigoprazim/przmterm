@@ -22,7 +22,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - A paste that takes a while to go out shows how far it got: "Pasting 34%
   · Ctrl+C stops" at the top right of its pane, and the percentage after
-  its tab's title, so the session does not look stuck. The line saying
+  its tab's title, so the session does not look stuck. All gone from
+  PrzmTerm, it says "Pasted · waiting for the session" until the session
+  replies (a shell shows a bracketed paste only once it has taken it all
+  in), for up to a minute. The line saying
   how far the view is scrolled back sits on the terminal's background,
   as this one does, so the text under them does not run through.
 - Closing a tab or a pane, disconnecting a tab, or quitting while a file

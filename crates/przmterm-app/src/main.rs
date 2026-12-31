@@ -449,7 +449,12 @@ fn tab_face(tab: &Tab) -> (String, (bool, bool, bool), Option<Status>) {
         .iter()
         .any(|p| p.log.is_some() && p.log_path.is_some());
     // A paste going out in it, shown in any pane: how far it got.
-    let title = match tab.panes.iter().filter_map(|p| p.view.pasting).min() {
+    // (The least far, if pasting in more than one; all gone: 100%.)
+    let percent = |p: &pane::Pane| match p.view.pasting? {
+        pane::PasteShown::Going(percent) => Some(percent),
+        pane::PasteShown::Waiting => Some(100),
+    };
+    let title = match tab.panes.iter().filter_map(percent).min() {
         Some(percent) => format!("{} · {percent}%", tab.title()),
         None => tab.title(),
     };
