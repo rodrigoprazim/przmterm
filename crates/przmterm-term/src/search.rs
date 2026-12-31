@@ -133,10 +133,7 @@ impl Hit {
 
 /// Whether row `index` goes on in the next one (soft wrap).
 fn wraps(screen: &Screen, index: usize) -> bool {
-    screen
-        .line_at(index)
-        .and_then(|l| l.last())
-        .is_some_and(|c| c.is_wrapped())
+    screen.line_wraps(index)
 }
 
 /// The first row of the (soft-wrapped) line row `index` is part of.

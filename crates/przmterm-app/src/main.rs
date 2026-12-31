@@ -68,9 +68,20 @@ use przmterm_connect::Keychain;
 /// and showing on the other made a maximized window flicker. On Windows,
 /// Direct3D 12 rather than Vulkan, for the same reason. `WGPU_BACKEND` and
 /// `WGPU_POWER_PREF` still choose otherwise.
+///
+/// The GPU's memory is taken in small blocks (`MemoryHints::MemoryUsage`):
+/// wgpu's default takes it 128 to 256 MB at a time, for games, and on an
+/// integrated GPU that memory is the computer's own, counted as the app's:
+/// PrzmTerm took 310 MB with nothing open on Direct3D 12 (80 MB with
+/// OpenGL, which does not take blocks).
 fn wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetupCreateNew, wgpu};
     let mut setup = WgpuSetupCreateNew::without_display_handle();
+    let device = setup.device_descriptor.clone();
+    setup.device_descriptor = std::sync::Arc::new(move |adapter| wgpu::DeviceDescriptor {
+        memory_hints: wgpu::MemoryHints::MemoryUsage,
+        ..device(adapter)
+    });
     setup.power_preference =
         wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
     if cfg!(windows) {

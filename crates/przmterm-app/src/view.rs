@@ -157,10 +157,10 @@ impl Selection {
             SelectMode::Cell => {}
             SelectMode::Word => {
                 if let Some(line) = screen.line_at(start.0) {
-                    start.1 = word_bounds(line, start.1).0;
+                    start.1 = word_bounds(&line, start.1).0;
                 }
                 if let Some(line) = screen.line_at(end.0) {
-                    end.1 = word_bounds(line, end.1).1;
+                    end.1 = word_bounds(&line, end.1).1;
                 }
             }
             SelectMode::Line => {
@@ -181,7 +181,7 @@ impl Selection {
 fn url_under(screen: &Screen, at: Point) -> Option<String> {
     let index = at.line.checked_sub(screen.history_base())? as usize;
     let line = screen.line_at(index)?;
-    url_in(line, at.col)
+    url_in(&line, at.col)
 }
 
 /// The web address in `line` that covers column `col`.
@@ -624,7 +624,7 @@ impl TerminalView {
                 })
             });
             let origin = Pos2::new(inner.left(), inner.top() + row as f32 * cell_h);
-            let mut line = std::borrow::Cow::Borrowed(screen.view_line(row));
+            let mut line = screen.view_line(row);
             // A line of history stops at its last character: blanks to the
             // edge, so a selection or a whole-line highlight reaches it.
             if line.len() < screen.cols() {
