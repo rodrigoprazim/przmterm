@@ -42,6 +42,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Ctrl+C typed while a long paste goes out line by line drops the rest of
+  it and goes at once: it waited behind the whole paste, with no way to
+  stop it.
 - The paste window (Paste into …) is redone: a line saying how many lines
   run as commands, with the count of lines and characters; the text on a
   card, long lines scrolling sideways instead of wrapping, the thin scroll

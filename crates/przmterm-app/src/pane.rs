@@ -956,8 +956,16 @@ impl Pane {
 
     /// Sends what was typed or pasted: lines of it (pasted text) one at a
     /// time, each followed by `pause`, behind whatever is still queued, so
-    /// nothing overtakes it.
+    /// nothing overtakes it. Ctrl+C is the exception: it drops what is
+    /// still queued (the rest of a long paste going out line by line) and
+    /// goes at once, as it would stop a command running.
     pub fn send_typed(&mut self, bytes: &[u8], pause: std::time::Duration) {
+        if bytes.contains(&3) && !(self.queue.is_empty() && self.queue_at.is_none()) {
+            let dropped = self.queue.len();
+            self.queue.clear();
+            self.queue_at = None;
+            tracing::info!("Ctrl+C dropped {dropped} queued part(s) of what was being typed");
+        }
         let chunks = typed_chunks(bytes, pause);
         if self.queue.is_empty() && self.queue_at.is_none() && chunks.len() == 1 {
             self.send(bytes);
@@ -1804,6 +1812,30 @@ mod tests {
         pane.run_queue(t + Duration::from_secs(1));
         let sent = before - lines_left(&pane);
         assert_eq!(sent, (QUEUE_CATCH_UP.as_millis() / 5) as usize + 1);
+    }
+
+    /// Ctrl+C typed while a paste goes out line by line drops the rest of
+    /// it and goes at once, not after it.
+    #[test]
+    fn ctrl_c_drops_the_rest_of_a_paste() {
+        let ms = std::time::Duration::from_millis;
+        let transport = Open {
+            written: Default::default(),
+            logged_in: Default::default(),
+        };
+        let written = transport.written.clone();
+        let mut pane = Pane::launcher();
+        pane.transport = Box::new(transport);
+        pane.send_typed(b"one\rtwo\rthree\r", ms(5));
+        let now = std::time::Instant::now();
+        assert!(pane.run_queue(now).is_some(), "waits after the first line");
+        // Other keys wait their turn behind the paste.
+        pane.send_typed(b"x", ms(5));
+        assert_eq!(&*written.lock().unwrap(), b"one\r");
+        pane.send_typed(b"\x03", ms(5));
+        assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
+        assert_eq!(pane.run_queue(now + ms(100)), None, "nothing left");
+        assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
     }
 
     #[test]
