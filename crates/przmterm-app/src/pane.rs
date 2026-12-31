@@ -961,7 +961,14 @@ impl Pane {
     /// stop a command running; behind no more than [`QUEUE_BACKLOG`] still
     /// on its way. A bracketed paste cut short is ended first, so the
     /// program on the other side is not left reading a paste.
+    ///
+    /// The view goes back to the bottom, where what is sent shows, as it
+    /// does for keys: a paste confirmed in the paste window or from the
+    /// menu stayed scrolled up in the history.
     pub fn send_typed(&mut self, bytes: &[u8], pause: std::time::Duration) {
+        if !bytes.is_empty() {
+            self.term.screen_mut().reset_display();
+        }
         if bytes.contains(&3) && !(self.queue.is_empty() && self.queue_at.is_none()) {
             let dropped = self.queue.len();
             let open_paste = self
@@ -1974,6 +1981,22 @@ mod tests {
         fn close(&mut self) -> Result<(), TransportError> {
             Ok(())
         }
+    }
+
+    /// Pasting with the view scrolled up in the history takes it back to
+    /// the bottom, as typing does.
+    #[test]
+    fn a_paste_takes_the_view_back_to_the_bottom() {
+        let mut pane = Pane::launcher();
+        let lines: String = (0..200).map(|i| format!("line {i}\r\n")).collect();
+        pane.term.feed(lines.as_bytes());
+        pane.term.screen_mut().scroll_display(50);
+        assert_ne!(pane.term.screen().display_offset(), 0);
+        pane.send_typed(
+            b"show version\rshow clock\r",
+            std::time::Duration::from_millis(5),
+        );
+        assert_eq!(pane.term.screen().display_offset(), 0);
     }
 
     #[test]

@@ -143,6 +143,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- A paste with the view scrolled up in the history takes it back to the
+  bottom, as typing does: it stayed where it was.
 - Pasting many lines keeps the delay between lines set in Settings (5 ms
   by default): the lines went one a screen frame, 16 ms and more apart,
   so 1,000 lines took 16 s and more instead of 5.
