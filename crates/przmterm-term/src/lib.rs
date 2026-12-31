@@ -29,11 +29,13 @@ pub fn remote_regex(pattern: &str) -> Result<fancy_regex::Regex, fancy_regex::Er
 }
 
 pub mod highlight;
+mod history;
 pub mod log;
 pub mod plain;
 pub mod search;
 pub mod triggers;
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use unicode_width::UnicodeWidthChar;
@@ -226,7 +228,8 @@ pub struct Screen {
     cols: usize,
     rows: usize,
     lines: Vec<Vec<Cell>>,
-    scrollback: VecDeque<Vec<Cell>>,
+    /// Kept compact ([`history::Packed`]): unpacked a line at a time.
+    scrollback: VecDeque<history::Packed>,
     scrollback_limit: usize,
     cursor: Cursor,
     saved: Saved,
@@ -259,6 +262,119 @@ pub struct Screen {
     /// The last character printed, for REP (`CSI n b`), while nothing else
     /// came after it.
     last_char: Option<char>,
+}
+
+/// A row coming out of [`Screen::reflow`]: a line of history kept as it
+/// was, or one wrapped anew.
+enum Row {
+    Packed(history::Packed),
+    Cells(Vec<Cell>),
+}
+
+/// Where [`Screen::reflow`] puts the rows it makes: the last `rows` of
+/// them kept aside for the screen, those before them packed into the new
+/// history (as many as it holds).
+struct Rewrap {
+    cols: usize,
+    rows: usize,
+    limit: usize,
+    history: VecDeque<history::Packed>,
+    /// Lines dropped from the front of the history, over its limit.
+    dropped: u64,
+    tail: VecDeque<Row>,
+    /// Rows made so far.
+    total: usize,
+    /// The physical row before went on in this one.
+    joining: bool,
+}
+
+impl Rewrap {
+    fn new(cols: usize, rows: usize, limit: usize) -> Self {
+        Self {
+            cols,
+            rows,
+            limit,
+            history: VecDeque::new(),
+            dropped: 0,
+            tail: VecDeque::new(),
+            total: 0,
+            joining: false,
+        }
+    }
+
+    fn push(&mut self, row: Row) {
+        self.tail.push_back(row);
+        self.total += 1;
+        while self.tail.len() > self.rows {
+            if let Some(row) = self.tail.pop_front() {
+                self.keep(row);
+            }
+        }
+    }
+
+    /// A row into the history, as `push_scrollback` keeps one.
+    fn keep(&mut self, row: Row) {
+        if self.limit == 0 {
+            return;
+        }
+        let packed = match row {
+            Row::Packed(p) => p,
+            Row::Cells(mut cells) => {
+                let end = cells
+                    .iter()
+                    .rposition(|c| *c != Cell::default())
+                    .map_or(0, |p| p + 1);
+                cells.truncate(end);
+                history::Packed::new(&cells)
+            }
+        };
+        if self.history.len() == self.limit {
+            self.history.pop_front();
+            self.dropped += 1;
+        }
+        self.history.push_back(packed);
+    }
+
+    /// Wraps a logical line at the width, the cursor `cursor` cells into
+    /// it if it is there. Gives where the cursor ends up (row made, column).
+    fn logical(&mut self, mut line: Vec<Cell>, cursor: Option<usize>) -> Option<(usize, usize)> {
+        let cols = self.cols;
+        // Trailing blanks go, except up to the cursor.
+        let keep = cursor.unwrap_or(0);
+        let end = line
+            .iter()
+            .rposition(|c| *c != Cell::default())
+            .map_or(0, |p| p + 1)
+            .max(keep.min(line.len()));
+        line.truncate(end);
+        let start = self.total;
+        let mut row: Vec<Cell> = Vec::with_capacity(cols);
+        for cell in line {
+            // A wide character never splits across rows.
+            let need = if cell.is_wide() { 2 } else { 1 };
+            if row.len() + need > cols && !row.is_empty() {
+                row.resize(cols, Cell::default());
+                row[cols - 1].flags |= Cell::WRAPPED;
+                self.push(Row::Cells(std::mem::replace(
+                    &mut row,
+                    Vec::with_capacity(cols),
+                )));
+            }
+            row.push(cell);
+        }
+        row.resize(cols, Cell::default());
+        self.push(Row::Cells(row));
+        let at = cursor?;
+        let r = at / cols;
+        while self.total < start + r + 1 {
+            self.push(Row::Cells(vec![Cell::default(); cols]));
+        }
+        Some((start + r, at % cols))
+    }
+
+    fn finish(self) -> (VecDeque<history::Packed>, u64, VecDeque<Row>) {
+        (self.history, self.dropped, self.tail)
+    }
 }
 
 /// Tab stops every 8 columns.
@@ -370,9 +486,9 @@ impl Screen {
     }
 
     /// A scrollback line, 0 = oldest. History lines stop at their last
-    /// character: shorter than the screen is wide.
-    pub fn scrollback_line(&self, index: usize) -> Option<&[Cell]> {
-        self.scrollback.get(index).map(Vec::as_slice)
+    /// character: shorter than the screen is wide. Unpacked anew each time.
+    pub fn scrollback_line(&self, index: usize) -> Option<Cow<'_, [Cell]>> {
+        self.scrollback.get(index).map(|l| Cow::Owned(l.cells()))
     }
 
     /// Lines the viewport is scrolled back into history (0 = live).
@@ -421,13 +537,13 @@ impl Screen {
     }
 
     /// Cells of a viewport row, taking the display offset into account; a
-    /// row of history stops at its last character.
-    pub fn view_line(&self, row: usize) -> &[Cell] {
+    /// row of history stops at its last character (and is unpacked).
+    pub fn view_line(&self, row: usize) -> Cow<'_, [Cell]> {
         let off = self.display_offset;
         if row < off {
-            &self.scrollback[self.scrollback.len() - off + row]
+            Cow::Owned(self.scrollback[self.scrollback.len() - off + row].cells())
         } else {
-            &self.lines[row - off]
+            Cow::Borrowed(&self.lines[row - off])
         }
     }
 
@@ -442,13 +558,29 @@ impl Screen {
     }
 
     /// A line by combined index: scrollback first, then the screen. One of
-    /// history stops at its last character.
-    pub fn line_at(&self, index: usize) -> Option<&[Cell]> {
+    /// history stops at its last character (and is unpacked).
+    pub fn line_at(&self, index: usize) -> Option<Cow<'_, [Cell]>> {
         let sb = self.scrollback.len();
         if index < sb {
-            self.scrollback.get(index).map(Vec::as_slice)
+            self.scrollback.get(index).map(|l| Cow::Owned(l.cells()))
         } else {
-            self.lines.get(index - sb).map(Vec::as_slice)
+            self.lines
+                .get(index - sb)
+                .map(|l| Cow::Borrowed(l.as_slice()))
+        }
+    }
+
+    /// Whether the line at combined `index` goes on in the next (soft
+    /// wrap); history is not unpacked to tell.
+    pub fn line_wraps(&self, index: usize) -> bool {
+        let sb = self.scrollback.len();
+        if index < sb {
+            self.scrollback[index].wraps()
+        } else {
+            self.lines
+                .get(index - sb)
+                .and_then(|l| l.last())
+                .is_some_and(Cell::is_wrapped)
         }
     }
 
@@ -540,9 +672,16 @@ impl Screen {
             line.resize(cols, Cell::default());
         }
         // History lines are kept short (see `push_scrollback`): only one
-        // longer than the new width is cut.
-        for line in &mut self.scrollback {
-            line.truncate(cols);
+        // longer than the new width is cut (narrower, a full-screen program
+        // drawing: it is not re-wrapped).
+        if cols < self.cols {
+            for line in &mut self.scrollback {
+                if line.len() > cols {
+                    let mut cells = line.cells();
+                    cells.truncate(cols);
+                    *line = history::Packed::new(&cells);
+                }
+            }
         }
         while self.lines.len() > rows {
             if self.cursor.row > 0 {
@@ -576,93 +715,86 @@ impl Screen {
 
     /// Re-wraps scrollback and screen to `cols`, keeping the cursor on the
     /// same character.
+    ///
+    /// A line at a time, history kept packed: a line of it that did not
+    /// wrap and fits the new width stays as it is, not unpacked (most of a
+    /// long log), and nothing holds all of it unpacked at once.
     fn reflow(&mut self, cols: usize, rows: usize) {
-        // Logical lines: physical rows joined where they soft-wrapped.
-        let cursor_at = self.scrollback.len() + self.cursor.row;
+        let history = std::mem::take(&mut self.scrollback);
+        let screen = std::mem::take(&mut self.lines);
+        let cursor_at = history.len() + self.cursor.row;
         let cursor_offset = self.cursor.col + usize::from(self.wrap_pending);
-        let mut logical: Vec<Vec<Cell>> = Vec::new();
-        let mut cursor = (0usize, 0usize);
-        let mut current: Vec<Cell> = Vec::new();
-        let physical: Vec<Vec<Cell>> = self
-            .scrollback
-            .drain(..)
-            .chain(std::mem::take(&mut self.lines))
-            .collect();
         // Blank rows below the cursor are not content: they come back as
         // the screen's empty rows.
-        let used = physical
+        let used = screen
             .iter()
             .rposition(|l| l.iter().any(|c| *c != Cell::default()))
             .map_or(0, |i| i + 1)
-            .max(cursor_at + 1)
-            .min(physical.len());
-        for (i, mut line) in physical.into_iter().take(used).enumerate() {
+            .max(self.cursor.row + 1)
+            .min(screen.len());
+        let mut out = Rewrap::new(cols, rows, self.scrollback_limit);
+        // The logical line being put together (physical rows joined where
+        // they soft-wrapped), and where the cursor is in it.
+        let mut current: Vec<Cell> = Vec::new();
+        let mut cursor_in: Option<usize> = None;
+        let mut new_cursor = (0usize, 0usize);
+        let mut step = |mut line: Vec<Cell>, i: usize, out: &mut Rewrap| {
             let wrapped = line.last().is_some_and(Cell::is_wrapped);
             if let Some(last) = line.last_mut() {
                 last.flags &= !Cell::WRAPPED;
             }
             if i == cursor_at {
-                cursor = (logical.len(), current.len() + cursor_offset);
+                cursor_in = Some(current.len() + cursor_offset);
             }
             current.extend(line);
-            if !wrapped {
-                logical.push(std::mem::take(&mut current));
+            if !wrapped
+                && let Some(at) = out.logical(std::mem::take(&mut current), cursor_in.take())
+            {
+                new_cursor = at;
             }
-        }
-        if !current.is_empty() {
-            logical.push(current);
-        }
-        // Trailing blanks go, except up to the cursor.
-        for (i, line) in logical.iter_mut().enumerate() {
-            let keep = if i == cursor.0 { cursor.1 } else { 0 };
-            let end = line
-                .iter()
-                .rposition(|c| *c != Cell::default())
-                .map_or(0, |p| p + 1)
-                .max(keep.min(line.len()));
-            line.truncate(end);
-        }
-        // Wrap each one again at the new width.
-        let mut out: Vec<Vec<Cell>> = Vec::new();
-        let mut new_cursor = (0usize, 0usize);
-        for (i, line) in logical.into_iter().enumerate() {
-            let start = out.len();
-            let mut row: Vec<Cell> = Vec::with_capacity(cols);
-            for cell in line {
-                // A wide character never splits across rows.
-                let need = if cell.is_wide() { 2 } else { 1 };
-                if row.len() + need > cols && !row.is_empty() {
-                    row.resize(cols, Cell::default());
-                    row[cols - 1].flags |= Cell::WRAPPED;
-                    out.push(std::mem::replace(&mut row, Vec::with_capacity(cols)));
-                }
-                row.push(cell);
+        };
+        let base = history.len();
+        for (i, packed) in history.into_iter().enumerate() {
+            if !out.joining && !packed.wraps() && packed.len() <= cols && i != cursor_at {
+                out.push(Row::Packed(packed));
+                continue;
             }
-            row.resize(cols, Cell::default());
-            out.push(row);
-            if i == cursor.0 {
-                let r = cursor.1 / cols;
-                while out.len() < start + r + 1 {
-                    out.push(vec![Cell::default(); cols]);
-                }
-                new_cursor = (start + r, cursor.1 % cols);
-            }
+            out.joining = packed.wraps();
+            step(packed.cells(), i, &mut out);
         }
-        if out.is_empty() {
-            out.push(vec![Cell::default(); cols]);
+        for (j, line) in screen.into_iter().take(used).enumerate() {
+            out.joining = line.last().is_some_and(Cell::is_wrapped);
+            step(line, base + j, &mut out);
+        }
+        if !current.is_empty()
+            && let Some(at) = out.logical(current, cursor_in)
+        {
+            new_cursor = at;
+        }
+        if out.total == 0 {
+            out.push(Row::Cells(vec![Cell::default(); cols]));
         }
         // The screen is the last rows, down to the cursor's.
-        let end = out.len().max(new_cursor.0 + 1);
-        let top = end.saturating_sub(rows);
-        let mut screen: Vec<Vec<Cell>> = out.split_off(top);
+        let top = out.total.saturating_sub(rows);
+        let (history, dropped, tail) = out.finish();
+        let mut screen: Vec<Vec<Cell>> = tail
+            .into_iter()
+            .map(|row| {
+                let mut cells = match row {
+                    Row::Packed(p) => p.cells(),
+                    Row::Cells(c) => c,
+                };
+                cells.resize(cols, Cell::default());
+                cells
+            })
+            .collect();
         screen.resize(rows, vec![Cell::default(); cols]);
         self.cols = cols;
         self.rows = rows;
         self.lines = screen;
-        for line in out {
-            self.push_scrollback(line);
-        }
-        self.cursor.row = (new_cursor.0 - top).min(rows - 1);
+        self.scrollback = history;
+        self.history_base += dropped;
+        self.cursor.row = new_cursor.0.saturating_sub(top).min(rows - 1);
         self.cursor.col = new_cursor.1.min(cols - 1);
         self.display_offset = 0;
         self.scroll_top = 0;
@@ -694,12 +826,11 @@ impl Screen {
             .rposition(|c| *c != Cell::default())
             .map_or(0, |p| p + 1);
         line.truncate(end);
-        line.shrink_to_fit();
         if self.scrollback.len() == self.scrollback_limit {
             self.scrollback.pop_front();
             self.history_base += 1;
         }
-        self.scrollback.push_back(line);
+        self.scrollback.push_back(history::Packed::new(&line));
         // Keep a scrolled-back view on the same lines while output continues.
         if self.display_offset > 0 {
             self.display_offset = (self.display_offset + 1).min(self.scrollback.len());
@@ -1154,8 +1285,8 @@ impl Screen {
     }
 }
 
-fn cells_text(cells: &[Cell]) -> String {
-    let text: String = cells.iter().map(|c| c.ch).collect();
+fn cells_text(cells: impl AsRef<[Cell]>) -> String {
+    let text: String = cells.as_ref().iter().map(|c| c.ch).collect();
     text.trim_end().to_string()
 }
 
@@ -1503,6 +1634,190 @@ mod tests {
             text.starts_with(&format!("short\nblue\n{}\nlast", "x".repeat(250))),
             "{text:?}"
         );
+    }
+
+    /// History, screen and cursor after re-wrapping.
+    type Reflowed = (Vec<Vec<Cell>>, Vec<Vec<Cell>>, (usize, usize));
+
+    /// Re-wrapping as it was done before history was packed: everything
+    /// unpacked at once. The packed one, a line at a time, must come out
+    /// the same.
+    fn reflow_as_before(
+        physical: Vec<Vec<Cell>>,
+        (cursor_at, cursor_offset): (usize, usize),
+        (cols, rows, limit): (usize, usize, usize),
+    ) -> Reflowed {
+        let mut logical: Vec<Vec<Cell>> = Vec::new();
+        let mut cursor = (0usize, 0usize);
+        let mut current: Vec<Cell> = Vec::new();
+        let used = physical
+            .iter()
+            .rposition(|l| l.iter().any(|c| *c != Cell::default()))
+            .map_or(0, |i| i + 1)
+            .max(cursor_at + 1)
+            .min(physical.len());
+        for (i, mut line) in physical.into_iter().take(used).enumerate() {
+            let wrapped = line.last().is_some_and(Cell::is_wrapped);
+            if let Some(last) = line.last_mut() {
+                last.flags &= !Cell::WRAPPED;
+            }
+            if i == cursor_at {
+                cursor = (logical.len(), current.len() + cursor_offset);
+            }
+            current.extend(line);
+            if !wrapped {
+                logical.push(std::mem::take(&mut current));
+            }
+        }
+        if !current.is_empty() {
+            logical.push(current);
+        }
+        for (i, line) in logical.iter_mut().enumerate() {
+            let keep = if i == cursor.0 { cursor.1 } else { 0 };
+            let end = line
+                .iter()
+                .rposition(|c| *c != Cell::default())
+                .map_or(0, |p| p + 1)
+                .max(keep.min(line.len()));
+            line.truncate(end);
+        }
+        let mut out: Vec<Vec<Cell>> = Vec::new();
+        let mut new_cursor = (0usize, 0usize);
+        for (i, line) in logical.into_iter().enumerate() {
+            let start = out.len();
+            let mut row: Vec<Cell> = Vec::new();
+            for cell in line {
+                let need = if cell.is_wide() { 2 } else { 1 };
+                if row.len() + need > cols && !row.is_empty() {
+                    row.resize(cols, Cell::default());
+                    row[cols - 1].flags |= Cell::WRAPPED;
+                    out.push(std::mem::take(&mut row));
+                }
+                row.push(cell);
+            }
+            row.resize(cols, Cell::default());
+            out.push(row);
+            if i == cursor.0 {
+                let r = cursor.1 / cols;
+                while out.len() < start + r + 1 {
+                    out.push(vec![Cell::default(); cols]);
+                }
+                new_cursor = (start + r, cursor.1 % cols);
+            }
+        }
+        if out.is_empty() {
+            out.push(vec![Cell::default(); cols]);
+        }
+        let end = out.len().max(new_cursor.0 + 1);
+        let top = end.saturating_sub(rows);
+        let mut screen = out.split_off(top);
+        screen.resize(rows, vec![Cell::default(); cols]);
+        let history: Vec<Vec<Cell>> = out
+            .into_iter()
+            .map(|mut l| {
+                let end = l
+                    .iter()
+                    .rposition(|c| *c != Cell::default())
+                    .map_or(0, |p| p + 1);
+                l.truncate(end);
+                l
+            })
+            .collect();
+        let skip = history.len().saturating_sub(limit);
+        let history = history.into_iter().skip(skip).collect();
+        let cursor = (
+            new_cursor.0.saturating_sub(top).min(rows - 1),
+            new_cursor.1.min(cols - 1),
+        );
+        (history, screen, cursor)
+    }
+
+    /// Text of every kind (colours, wide characters, long lines, blank
+    /// ones), re-wrapped to one width after another: the same as before.
+    #[test]
+    fn reflow_of_packed_history_matches_the_unpacked_one() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for round in 0..60 {
+            let limit = [5, 50, 1000][round % 3];
+            let mut t =
+                Terminal::with_scrollback(20 + next(60) as usize, 4 + next(10) as usize, limit);
+            for _ in 0..(20 + next(200)) {
+                let mut line = String::new();
+                for _ in 0..next(140) {
+                    match next(12) {
+                        0 => line.push_str("\x1b[31m"),
+                        1 => line.push_str("\x1b[0m"),
+                        2 => line.push('日'),
+                        3 => line.push(' '),
+                        4 => line.push_str("\x1b[44m "),
+                        _ => line.push((b'a' + next(26) as u8) as char),
+                    }
+                }
+                t.feed(line.as_bytes());
+                t.feed(if next(5) == 0 { b"\r\n\r\n" } else { b"\r\n" });
+            }
+            // The cursor partway along a line, sometimes.
+            if next(2) == 0 {
+                t.feed(b"prompt$ some typing");
+            }
+            for _ in 0..4 {
+                let s = t.screen();
+                let physical: Vec<Vec<Cell>> = (0..s.total_lines())
+                    .map(|i| s.line_at(i).unwrap().into_owned())
+                    .collect();
+                let cursor = (
+                    s.scrollback_len() + s.cursor.row,
+                    s.cursor.col + usize::from(s.wrap_pending),
+                );
+                // A new width (only then is it re-wrapped).
+                let mut cols = s.cols;
+                while cols == s.cols {
+                    cols = 10 + next(90) as usize;
+                }
+                let rows = 3 + next(12) as usize;
+                let (history, screen, at) = reflow_as_before(physical, cursor, (cols, rows, limit));
+                t.resize(cols, rows);
+                let s = t.screen();
+                let got: Vec<Vec<Cell>> = (0..s.scrollback_len())
+                    .map(|i| s.scrollback_line(i).unwrap().into_owned())
+                    .collect();
+                if got != history {
+                    let show = |l: &[Vec<Cell>]| -> Vec<String> {
+                        l.iter()
+                            .map(|c| {
+                                format!(
+                                    "{}{}",
+                                    cells_text(c),
+                                    if c.last().is_some_and(Cell::is_wrapped) {
+                                        "↩"
+                                    } else {
+                                        ""
+                                    }
+                                )
+                            })
+                            .collect()
+                    };
+                    let first = got.iter().zip(&history).position(|(a, b)| a != b);
+                    panic!(
+                        "history, round {round}, {cols}x{rows}: {} lines vs {}, first differing {first:?}\n got {:?}\nwant {:?}",
+                        got.len(),
+                        history.len(),
+                        first.map(|i| show(&got[i.saturating_sub(1)..(i + 2).min(got.len())])),
+                        first.map(|i| show(
+                            &history[i.saturating_sub(1)..(i + 2).min(history.len())]
+                        )),
+                    );
+                }
+                assert_eq!(s.lines, screen, "screen, round {round}, {cols}x{rows}");
+                assert_eq!((s.cursor.row, s.cursor.col), at, "cursor, round {round}");
+            }
+        }
     }
 
     #[test]
