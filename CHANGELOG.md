@@ -42,6 +42,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- While logging, a click on the status bar's log button opens its menu
+  instead of stopping the log, so a click by mistake cannot split a log
+  in two files: Stop Logging is in the menu, its stop mark in red. Not
+  logging, a click starts it as before; the shortcut still starts and
+  stops it.
 - The questions before deleting (sessions, folders, files on a server,
   scripts, vault entries, keyword sets, button groups) have the alerts'
   warning mark before their title; their words stay as they were.
@@ -122,6 +127,8 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- The log button's menu no longer spreads "Logging to" across its width
+  when a long file name wraps.
 - Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
   and no longer selects the files under the pointer as well.
 - In the file browser's list, the arrows, Tab and Esc stay in the list:
