@@ -5510,10 +5510,11 @@ impl PrzmApp {
             return;
         };
         if send {
-            let bracketed = tab.panes[target].term.screen().bracketed_paste();
-            let bytes = crate::input::encode_paste(&text, bracketed);
+            // Each pane as its program asked for pastes (bracketed or not).
             for (i, p) in tab.panes.iter_mut().enumerate() {
                 if (i == target || broadcast) && !p.transport.is_closed() {
+                    let bracketed = p.term.screen().bracketed_paste();
+                    let bytes = crate::input::encode_paste(&text, bracketed);
                     p.send_typed(&bytes, pause);
                 }
             }

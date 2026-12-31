@@ -1486,9 +1486,16 @@ impl Pane {
 /// while it was not looked at: a few frames.
 const QUEUE_CATCH_UP: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// What was typed or pasted, split into lines with `pause` after each. Not
+/// a bracketed paste (`ESC [200~` … `ESC [201~`, asked for by the program
+/// on the other side): that program reads it whole, as one paste, and
+/// runs nothing until its end arrives, so paced it only kept the session
+/// waiting (10,000 lines: 50 s of nothing, keys typed meanwhile stuck
+/// behind it).
 fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
     let lines = bytes.iter().filter(|&&b| b == b'\r').count();
-    if pause.is_zero() || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
+    let bracketed = bytes.starts_with(b"\x1b[200~");
+    if pause.is_zero() || bracketed || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
         return vec![Chunk::Bytes(bytes.to_vec())];
     }
     let mut chunks = Vec::new();
@@ -1532,6 +1539,11 @@ mod tests {
         assert_eq!(
             typed_chunks(b"a\rb\rc\r", std::time::Duration::ZERO).len(),
             1
+        );
+        // A bracketed paste is read whole: all at once too.
+        assert_eq!(
+            text(b"\x1b[200~a\rb\rc\r\x1b[201~", pause),
+            "\x1b[200~a\rb\rc\r\x1b[201~"
         );
     }
 
