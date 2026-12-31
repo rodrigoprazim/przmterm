@@ -568,7 +568,7 @@ impl SftpBrowser {
             format!("{n} transfers are running. Closing the window stops them.")
         };
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let (answer, beside) = crate::widgets::question_window(
+        let answer = crate::widgets::question_window(
             ctx,
             egui::Id::unique(("sftp-close", self.id)),
             "Close the file browser?",
@@ -584,7 +584,7 @@ impl SftpBrowser {
                 )
             },
         );
-        match answer.flatten().or((escape || beside).then_some(false)) {
+        match answer.flatten().or(escape.then_some(false)) {
             Some(true) => {
                 for t in &self.transfers {
                     if matches!(t.state, State::Running) {
@@ -1805,7 +1805,7 @@ impl SftpBrowser {
             Ask::Rename { .. } => "Rename",
             Ask::Delete(_) | Ask::Close => return,
         };
-        let (_, beside) = crate::widgets::question_window(
+        crate::widgets::question_window(
             ctx,
             egui::Id::unique(("sftp-ask", self.id)),
             title,
@@ -1859,9 +1859,6 @@ impl SftpBrowser {
                 });
             },
         );
-        if done.is_none() && beside {
-            done = Some(false);
-        }
         // Its own questions closed, the list has the keys again (the
         // shell's password is asked while typing in the terminal).
         if done.is_some() && !matches!(self.ask, Some(Ask::Password { .. })) {
