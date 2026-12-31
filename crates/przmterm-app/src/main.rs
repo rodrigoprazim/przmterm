@@ -627,6 +627,8 @@ struct PasteConfirm {
     /// closes, never sent to another.
     pane: u64,
     text: String,
+    /// Too long to edit: its lines, counted once.
+    big: Option<BigPaste>,
     /// The keyboard was in it (its text or a button) as the last frame
     /// ended.
     keys_here: bool,
@@ -5471,7 +5473,12 @@ impl PrzmApp {
             crate::shell::fitting(ctx, egui::vec2(480.0, 240.0), egui::vec2(16.0, 16.0));
         // Wide by default, as tall as the text up to 14 lines; resized by
         // its edges in theme::hand_resize, not by egui.
-        let start = egui::vec2(760.0, paste_height(ctx, &confirm.text, all));
+        let rows = confirm
+            .big
+            .as_ref()
+            .map_or_else(|| confirm.text.split('\n').count(), |b| b.starts.len());
+        let notes = paste_notes(&confirm.text, all).len() + usize::from(confirm.big.is_some());
+        let start = egui::vec2(760.0, paste_height(ctx, rows, notes));
         let size = theme::hand_size(ctx, window_id, start, min, max);
         let shown = egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
@@ -5482,7 +5489,7 @@ impl PrzmApp {
             .fixed_size(size)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                done = paste_body(ui, &mut confirm.text, text_id, all);
+                done = paste_body(ui, &mut confirm.text, confirm.big.as_ref(), text_id, all);
                 if send_keys {
                     done = Some(true);
                 } else if escape {
@@ -6785,6 +6792,7 @@ impl PrzmApp {
             let tab = &mut self.tabs[self.active_tab];
             tab.paste = Some(PasteConfirm {
                 pane: tab.panes[pane].id,
+                big: BigPaste::of(&text),
                 text,
                 keys_here: false,
             });
@@ -9106,17 +9114,64 @@ fn stop_mark() -> egui::RichText {
 const GUTTER_PAD: f32 = 10.0;
 const TEXT_TOP: f32 = 6.0;
 
-/// The paste window's height at first: its text, up to 14 rows (at least
-/// 4), and what is around it (the summary, the card's and the text's
-/// margins, the notes `text` and `all` call for, the line and the buttons,
-/// the title bar).
-fn paste_height(ctx: &egui::Context, text: &str, all: Option<usize>) -> f32 {
+/// Beyond these, a paste is shown as it is, not edited: egui lays out and
+/// measures a whole text box every frame, which a text this long makes
+/// take seconds.
+const PASTE_EDIT_LINES: usize = 2_000;
+const PASTE_EDIT_BYTES: usize = 200_000;
+
+/// A paste too long to edit: where each of its lines starts, and how many
+/// characters it has, counted once.
+struct BigPaste {
+    starts: Vec<usize>,
+    chars: usize,
+}
+
+impl BigPaste {
+    /// `text`'s lines and characters, if it is too long to edit.
+    fn of(text: &str) -> Option<Self> {
+        let lines = text.bytes().filter(|b| *b == b'\n').count() + 1;
+        if lines <= PASTE_EDIT_LINES && text.len() <= PASTE_EDIT_BYTES {
+            return None;
+        }
+        let starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Some(Self {
+            starts,
+            chars: text.chars().count(),
+        })
+    }
+
+    /// The text of line `i` (from 0), without its line break.
+    fn line<'t>(&self, text: &'t str, i: usize) -> &'t str {
+        let start = self.starts[i];
+        let end = self.starts.get(i + 1).map_or(text.len(), |next| next - 1);
+        &text[start..end]
+    }
+}
+
+/// `n` with its thousands apart: 130,000.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The paste window's height at first: its `rows` of text, 4 to 14, and
+/// what is around them (the summary, the card's and the text's margins, the
+/// notes, the line and the buttons, the title bar).
+fn paste_height(ctx: &egui::Context, rows: usize, notes: usize) -> f32 {
     let style = ctx.global_style();
     let row = |font: &egui::FontId| ctx.fonts_mut(|f| f.row_height(font));
     let body = row(&egui::TextStyle::Body.resolve(&style));
-    let rows = text.split('\n').count().clamp(4, 14) as f32;
-    let notes =
-        usize::from(text.contains('\n') && !text.ends_with('\n')) + usize::from(all.is_some());
+    let rows = rows.clamp(4, 14) as f32;
     let notes = if notes == 0 {
         0.0
     } else {
@@ -9138,55 +9193,12 @@ fn paste_height(ctx: &egui::Context, text: &str, all: Option<usize>) -> f32 {
         + window
 }
 
-/// The paste window's contents: what runs, the text to check or edit (on a
-/// card that stays put while only the text scrolls inside it, with line
-/// numbers, long lines scrolling sideways), what to mind, and the buttons.
-/// `all`: typing to all, the tab's number of panes. The answer given this
-/// frame, if any.
-fn paste_body(
-    ui: &mut egui::Ui,
-    text: &mut String,
-    text_id: egui::Id,
-    all: Option<usize>,
-) -> Option<bool> {
+/// What the paste window says under its text: the last line waiting at the
+/// prompt, and typing to all (`all` panes).
+fn paste_notes(text: &str, all: Option<usize>) -> Vec<(icons::Icon, String, egui::Color32)> {
     let pal = theme::p();
-    ui.spacing_mut().item_spacing.y = 0.0;
-    let runs = text.matches('\n').count();
-    let waits = !text.ends_with('\n') && !text.is_empty();
-    // The rows numbered (the empty one after a last line break too, where
-    // the cursor can be), and the lines of text counted.
-    let rows = text.split('\n').count().max(1);
-    let lines = runs + usize::from(waits);
-    // What runs, and how much there is.
-    ui.add_space(4.0);
-    egui::Sides::new().show(
-        ui,
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            icons::label(ui, icons::Icon::Enter, pal.text_secondary);
-            ui.label(match runs {
-                0 => "No line break: the text is typed at the prompt, not run.".to_string(),
-                1 => "1 line runs as a command: its line break works as Enter.".to_string(),
-                n => format!("{n} lines run as commands: each line break works as Enter."),
-            });
-        },
-        |ui| {
-            ui.label(
-                egui::RichText::new(format!(
-                    "{lines} line{} · {} character{}",
-                    if lines == 1 { "" } else { "s" },
-                    text.chars().count(),
-                    if text.chars().count() == 1 { "" } else { "s" },
-                ))
-                .font(theme::caption_font())
-                .color(pal.text_secondary),
-            );
-        },
-    );
-    ui.add_space(10.0);
-    // The notes under the card, so the card takes what is left.
-    let mut notes: Vec<(icons::Icon, String, egui::Color32)> = Vec::new();
-    if waits && runs > 0 {
+    let mut notes = Vec::new();
+    if text.contains('\n') && !text.ends_with('\n') {
         notes.push((
             icons::Icon::Edit,
             "The last line has no line break: it is typed and waits at the prompt.".into(),
@@ -9200,6 +9212,74 @@ fn paste_body(
             pal.warning,
         ));
     }
+    notes
+}
+
+/// The paste window's contents: what runs, the text (on a card that stays
+/// put while only the text scrolls inside it, the line numbers in a column
+/// of their own, long lines scrolling sideways), what to mind, and the
+/// buttons. The text is edited there, unless `big` says it is too long:
+/// then only its rows in view are drawn. `all`: typing to all, the tab's
+/// number of panes. The answer given this frame, if any.
+fn paste_body(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    big: Option<&BigPaste>,
+    text_id: egui::Id,
+    all: Option<usize>,
+) -> Option<bool> {
+    let pal = theme::p();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    // The rows numbered (the empty one after a last line break too, where
+    // the cursor can be), the lines that run, and the lines of text.
+    let rows = big.map_or_else(|| text.split('\n').count(), |b| b.starts.len());
+    let waits = !text.ends_with('\n') && !text.is_empty();
+    let runs = rows - 1;
+    let lines = runs + usize::from(waits);
+    let chars = big.map_or_else(|| text.chars().count(), |b| b.chars);
+    // What runs, and how much there is.
+    ui.add_space(4.0);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            icons::label(ui, icons::Icon::Enter, pal.text_secondary);
+            ui.label(match runs {
+                0 => "No line break: the text is typed at the prompt, not run.".to_string(),
+                1 => "1 line runs as a command: its line break works as Enter.".to_string(),
+                n => format!(
+                    "{} lines run as commands: each line break works as Enter.",
+                    thousands(n)
+                ),
+            });
+        },
+        |ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} line{} · {} character{}",
+                    thousands(lines),
+                    if lines == 1 { "" } else { "s" },
+                    thousands(chars),
+                    if chars == 1 { "" } else { "s" },
+                ))
+                .font(theme::caption_font())
+                .color(pal.text_secondary),
+            );
+        },
+    );
+    ui.add_space(10.0);
+    // The notes under the card, so the card takes what is left.
+    let mut notes = paste_notes(text, all);
+    if big.is_some() {
+        notes.insert(
+            0,
+            (
+                icons::Icon::Eye,
+                "Too long to edit here: it is shown as pasted.".into(),
+                pal.text_secondary,
+            ),
+        );
+    }
     let row = ui.text_style_height(&egui::TextStyle::Body);
     let footer = notes.len() as f32 * (row + 4.0)
         + if notes.is_empty() { 0.0 } else { 6.0 }
@@ -9209,8 +9289,9 @@ fn paste_body(
         + ui.spacing().interact_size.y;
     let card = (ui.available_height() - footer).max(80.0);
     let mono = egui::FontId::monospace(theme::TEXT_MONO);
-    // The card stays; inside it the text scrolls, its bar 4 points from the
-    // card's edges.
+    let row_h = ui.fonts_mut(|f| f.row_height(&mono));
+    // The card stays; inside it the text scrolls, its bars 4 points from
+    // the card's edges, the line numbers in their own column at the left.
     egui::Frame::new()
         .fill(pal.bg_input)
         .stroke(egui::Stroke::new(1.0, pal.border_subtle))
@@ -9225,72 +9306,113 @@ fn paste_body(
             ui.set_width(ui.available_width());
             let height = card - 8.0 - 2.0;
             ui.set_height(height);
-            let area = egui::ScrollArea::both()
-                .id_salt(text_id.with("scroll"))
-                .max_height(height)
-                .min_scrolled_height(height)
-                .auto_shrink([false, false]);
-            let text_area = theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), |ui| {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    // Line numbers, in their own column, painted level with
-                    // the text's rows once it is laid out.
-                    let digits = rows.to_string().len().max(2) as f32;
-                    let char_w = ui.fonts_mut(|f| f.glyph_width(&mono, '0'));
-                    let (gutter, _) = ui.allocate_exact_size(
-                        egui::vec2(digits * char_w + 2.0 * GUTTER_PAD, height),
-                        egui::Sense::hover(),
-                    );
-                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                        // Long lines scroll sideways: one line, one number.
-                        let job = egui::text::LayoutJob::simple(
-                            text.as_str().to_string(),
-                            mono.clone(),
-                            pal.text_primary,
-                            f32::INFINITY,
-                        );
-                        ui.fonts_mut(|f| f.layout_job(job))
-                    };
-                    let shown = egui::TextEdit::multiline(text)
-                        .id(text_id)
-                        .code_editor()
-                        .frame(egui::Frame::NONE)
-                        .margin(egui::Margin {
-                            left: 0,
-                            right: 12,
-                            top: TEXT_TOP as i8,
-                            bottom: 8,
-                        })
-                        .desired_width(f32::INFINITY)
-                        .min_size(egui::vec2(0.0, height))
-                        .lock_focus(true)
-                        .layouter(&mut layouter)
-                        .show(ui);
-                    // One number per row of the laid-out text (no row wraps).
-                    let painter = ui.painter();
-                    for (n, row) in shown.galley.rows.iter().enumerate() {
-                        let y = shown.galley_pos.y + row.min_y();
-                        if y > ui.clip_rect().bottom() {
-                            break;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let digits = rows.to_string().len().max(2) as f32;
+                let char_w = ui.fonts_mut(|f| f.glyph_width(&mono, '0'));
+                let (gutter, _) = ui.allocate_exact_size(
+                    egui::vec2(digits * char_w + 2.0 * GUTTER_PAD, height),
+                    egui::Sense::hover(),
+                );
+                let area = egui::ScrollArea::both()
+                    .id_salt(text_id.with("scroll"))
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .auto_shrink([false, false]);
+                // Where each row in view is, to number it.
+                let mut numbered: Vec<(usize, f32)> = Vec::new();
+                let shown = match big {
+                    None => theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), |ui| {
+                        let mut layouter =
+                            |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                                // Long lines scroll sideways: one line, one number.
+                                let job = egui::text::LayoutJob::simple(
+                                    text.as_str().to_string(),
+                                    mono.clone(),
+                                    pal.text_primary,
+                                    f32::INFINITY,
+                                );
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
+                        let edit = egui::TextEdit::multiline(text)
+                            .id(text_id)
+                            .code_editor()
+                            .frame(egui::Frame::NONE)
+                            .margin(egui::Margin {
+                                left: 0,
+                                right: 12,
+                                top: TEXT_TOP as i8,
+                                bottom: 8,
+                            })
+                            .desired_width(f32::INFINITY)
+                            .min_size(egui::vec2(0.0, height))
+                            .lock_focus(true)
+                            .layouter(&mut layouter)
+                            .show(ui);
+                        let view = ui.clip_rect();
+                        for (n, row) in edit.galley.rows.iter().enumerate() {
+                            let y = edit.galley_pos.y + row.min_y();
+                            if y + row_h >= view.top() && y <= view.bottom() {
+                                numbered.push((n + 1, y));
+                            }
                         }
-                        painter.text(
-                            egui::pos2(gutter.right() - GUTTER_PAD, y),
-                            egui::Align2::RIGHT_TOP,
-                            (n + 1).to_string(),
-                            mono.clone(),
-                            pal.text_disabled,
-                        );
-                    }
-                });
-                crate::scripteditor::follow_selection(ui, text_id);
+                        crate::scripteditor::follow_selection(ui, text_id);
+                    }),
+                    // Only the rows in view, as plain text.
+                    Some(big) => theme::quiet_scroll_rows_with(
+                        ui,
+                        area,
+                        theme::thin_scroll(),
+                        (row_h, big.starts.len()),
+                        |ui, range| {
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.add_space(if range.start == 0 { TEXT_TOP } else { 0.0 });
+                                for i in range {
+                                    let line = big.line(text, i);
+                                    let shown = ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(line)
+                                                .font(mono.clone())
+                                                .color(pal.text_primary),
+                                        )
+                                        .extend()
+                                        .selectable(false),
+                                    );
+                                    // An empty line still takes its row.
+                                    if line.is_empty() {
+                                        ui.allocate_space(egui::vec2(
+                                            0.0,
+                                            row_h - shown.rect.height(),
+                                        ));
+                                    }
+                                    numbered.push((i + 1, shown.rect.top()));
+                                }
+                            });
+                        },
+                    ),
+                };
+                // The numbers, kept in their column.
+                let column =
+                    egui::Rect::from_x_y_ranges(gutter.x_range(), shown.inner_rect.y_range());
+                let painter = ui.painter().with_clip_rect(column);
+                for (n, y) in numbered {
+                    painter.text(
+                        egui::pos2(gutter.right() - GUTTER_PAD, y),
+                        egui::Align2::RIGHT_TOP,
+                        n.to_string(),
+                        mono.clone(),
+                        pal.text_disabled,
+                    );
+                }
+                // More below: the text fades out at the card's bottom.
+                let view = shown.inner_rect;
+                let below = shown.content_size.y - shown.state.clamped_offset().y - view.height();
+                if below > 1.0 {
+                    let fade =
+                        egui::Rect::from_min_max(egui::pos2(gutter.left(), view.top()), view.max);
+                    fade_bottom(ui.painter(), fade, 24.0, pal.bg_input);
+                }
             });
-            // More below: the text fades out at the card's bottom.
-            let view = text_area.inner_rect;
-            let below =
-                text_area.content_size.y - text_area.state.clamped_offset().y - view.height();
-            if below > 1.0 {
-                fade_bottom(ui.painter(), view, 24.0, pal.bg_input);
-            }
         });
     if !notes.is_empty() {
         ui.add_space(6.0);
@@ -11032,8 +11154,33 @@ fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font:
 
 #[cfg(test)]
 mod tests {
-    use super::{InFront, NoteBlock, Session, note_blocks, unused_accounts};
+    use super::{
+        BigPaste, InFront, NoteBlock, PASTE_EDIT_LINES, Session, note_blocks, thousands,
+        unused_accounts,
+    };
     use std::path::PathBuf;
+
+    #[test]
+    fn a_paste_too_long_to_edit_is_indexed_by_line() {
+        assert!(BigPaste::of("show version\nshow clock\n").is_none());
+        let text: String = (0..=PASTE_EDIT_LINES)
+            .map(|i| format!("line {i}\n"))
+            .collect();
+        let big = BigPaste::of(&text).expect("too long to edit");
+        // Every line, and the empty one after the last line break.
+        assert_eq!(big.starts.len(), PASTE_EDIT_LINES + 2);
+        assert_eq!(big.line(&text, 0), "line 0");
+        assert_eq!(
+            big.line(&text, PASTE_EDIT_LINES),
+            format!("line {PASTE_EDIT_LINES}")
+        );
+        assert_eq!(big.line(&text, PASTE_EDIT_LINES + 1), "");
+        assert_eq!(big.chars, text.chars().count());
+        assert_eq!(thousands(7), "7");
+        assert_eq!(thousands(1_000), "1,000");
+        assert_eq!(thousands(130_000), "130,000");
+        assert_eq!(thousands(5_088_895), "5,088,895");
+    }
 
     #[test]
     fn release_notes_leave_out_headings_with_nothing_under_them() {

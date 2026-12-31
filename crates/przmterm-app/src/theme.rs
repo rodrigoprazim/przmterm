@@ -906,6 +906,8 @@ pub fn thin_scroll() -> egui::style::ScrollStyle {
         bar_width: 4.0,
         bar_inner_margin: 8.0,
         bar_outer_margin: 0.0,
+        // Long enough to read as a handle over a very long text.
+        handle_min_length: 40.0,
         ..quiet_scroll()
     }
 }
@@ -940,6 +942,31 @@ pub fn quiet_scroll_area_with<R>(
         area.show(ui, |ui| {
             ui.visuals_mut().widgets = widgets;
             follow_text_selection(ui, contents)
+        })
+    })
+    .inner
+}
+
+/// [`quiet_scroll_area_with`] drawing only the rows in view: `rows` is
+/// the rows' height and their number, `contents` gets the range in view.
+pub fn quiet_scroll_rows_with<R>(
+    ui: &mut egui::Ui,
+    area: egui::ScrollArea,
+    style: egui::style::ScrollStyle,
+    (row_height, total): (f32, usize),
+    contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let pal = p();
+    ui.scope(|ui| {
+        let widgets = ui.visuals().widgets.clone();
+        ui.spacing_mut().scroll = style;
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.bg_fill = pal.border_strong;
+        w.hovered.bg_fill = pal.text_disabled;
+        w.active.bg_fill = pal.text_secondary;
+        area.show_rows(ui, row_height, total, |ui, range| {
+            ui.visuals_mut().widgets = widgets;
+            contents(ui, range)
         })
     })
     .inner
