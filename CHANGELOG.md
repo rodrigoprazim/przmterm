@@ -44,7 +44,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - While logging, a click on the status bar's log button opens its menu
   instead of stopping the log, so a click by mistake cannot split a log
-  in two files: Stop Logging is in the menu, its stop mark in red. Not
+  in two files: Stop Logging is in the menu, led by a red square. Not
   logging, a click starts it as before; the shortcut still starts and
   stops it.
 - The questions before deleting (sessions, folders, files on a server,

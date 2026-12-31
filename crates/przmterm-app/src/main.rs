@@ -5280,11 +5280,9 @@ impl PrzmApp {
                 ui.separator();
                 let keys = self.shortcuts.label_for("toggle_log").unwrap_or_default();
                 let toggle = if logging {
-                    // The stop mark in red, as stopping is what takes care.
-                    egui::Button::new((
-                        icons::rich(icons::Icon::Stop).color(theme::p().danger_text),
-                        "Stop Logging",
-                    ))
+                    // A filled stop mark in red, as stopping is what takes care
+                    // (the icon font's square is an outline).
+                    egui::Button::new((stop_mark(), "Stop Logging"))
                 } else {
                     egui::Button::new("Start Logging")
                 };
@@ -9123,6 +9121,14 @@ fn unused_accounts(
     accounts.sort();
     accounts.dedup();
     accounts
+}
+
+/// A filled square in the danger colour, for Stop Logging: the text font's
+/// U+25A0, as the icon font has only outlines.
+fn stop_mark() -> egui::RichText {
+    egui::RichText::new("\u{25A0}")
+        .size(theme::TEXT_BODY)
+        .color(theme::p().danger_text)
 }
 
 /// Removes saved passwords from the keychain, on a thread of its own: the
