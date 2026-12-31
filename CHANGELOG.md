@@ -23,7 +23,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - Closing a tab or a pane, disconnecting a tab, or quitting while a file
   browser's transfers run on that connection asks first, whatever the
   close-confirmation setting, and says how many transfers would stop
-  (Close or Quit in red, the keyboard on Cancel).
+  (Close or Quit in red, the keyboard on it).
 - Keys in the file browser's list: Ctrl/⌘+A selects all, F2 renames,
   Delete (⌘⌫ on a Mac) deletes, F5 or Ctrl/⌘+R refreshes, Backspace or
   Alt+↑ (⌘↑ on a Mac) goes up a folder, Esc clears the selection (and,
@@ -48,8 +48,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 - In every question (closing a tab or a pane, quitting, sending to all
   sessions, closing the file browser, deleting), the button that Enter or
   Space presses has a clear ring from the moment it opens, however it was
-  opened: Cancel (Keep open) where the answer cannot be undone, Turn on
-  for sending to all. Tab moves it to the other button.
+  opened: Close, Disconnect or Quit for closing tabs and panes,
+  disconnecting and quitting (what was just asked for), Turn on for
+  sending to all, Cancel (Keep open) for deleting and for closing the
+  file browser. Tab moves it to the other button.
 - The alerts (Close tab?, Close pane?, Disconnect, Quit PrzmTerm?, Send
   to all sessions, Close the file browser?) are as wide as their words
   (up to a limit, then they wrap at their longest line), the mark, text
@@ -104,8 +106,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
   first line, the text and its note (on an amber strip) on one left edge,
   a thin line above the buttons; counts in words ("1 connected session",
   "3 connected sessions"). Closing, disconnecting, quitting and stopping
-  transfers are red, the keyboard on Cancel (Keep open); Turn on is blue,
-  the keyboard on it.
+  transfers are red; Turn on is blue.
 - The keyboard's ring on a dialog's buttons is one soft halo, no longer a
   blue edge with a ring around it.
 - Back up: what goes in the backup is on a card, in two columns (Sessions
