@@ -9424,11 +9424,13 @@ fn paste_body(
             });
         ui.label(egui::RichText::new("to paste").color(pal.text_secondary));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::widgets::question_buttons(
+            // ↑ from the buttons goes to the text, when it can be edited.
+            crate::widgets::question_buttons_up(
                 ui,
                 ("Paste", crate::widgets::Yes::Primary),
                 "Cancel",
                 false,
+                big.is_none().then_some(text_id),
             )
         })
         .inner
@@ -11178,6 +11180,75 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(frame(&mut text, vec![]), Some(text_id));
         }
+    }
+
+    /// The arrows on the paste window's buttons stay in it: ← and → go
+    /// from one button to the other, ↑ to the text, ↓ nowhere; never to
+    /// the buttons of the window behind.
+    #[test]
+    fn the_arrows_on_the_paste_buttons_stay_in_the_window() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-arrows");
+        let mut text = "show version\nshow clock\n".to_owned();
+        let key = |key| {
+            [true, false].map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+        };
+        let behind = std::cell::Cell::new(Vec::new());
+        let frame = |text: &mut String, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                // Buttons all round the window, behind it.
+                let mut ids = Vec::new();
+                for y in [20.0, 650.0] {
+                    for x in [20.0, 500.0, 940.0] {
+                        let at =
+                            egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(40.0, 20.0));
+                        ids.push(ui.put(at, egui::Button::new("x")).id);
+                    }
+                }
+                behind.set(ids);
+                egui::Window::new("Paste")
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        paste_body(ui, text, None, text_id, None);
+                    });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let paste = frame(&mut text, vec![]).expect("Paste has the keyboard");
+        frame(&mut text, vec![]);
+        let mut seen = vec![];
+        for k in [
+            egui::Key::ArrowDown,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowLeft,
+        ] {
+            frame(&mut text, key(k).into());
+            seen.push(frame(&mut text, vec![]));
+        }
+        let cancel = seen[2].expect("on Cancel");
+        assert_eq!(&seen[..2], &[Some(paste), Some(paste)]);
+        assert_ne!(cancel, paste);
+        frame(&mut text, key(egui::Key::ArrowDown).into());
+        assert_eq!(frame(&mut text, vec![]), Some(cancel));
+        frame(&mut text, key(egui::Key::ArrowUp).into());
+        assert_eq!(frame(&mut text, vec![]), Some(text_id));
+        let behind = behind.take();
+        assert!(!behind.contains(&cancel) && !behind.contains(&paste));
     }
 
     #[test]

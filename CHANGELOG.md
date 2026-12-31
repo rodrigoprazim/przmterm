@@ -148,6 +148,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
   bars have no grey track behind the handle any more.
 - In the paste window, a line break typed after the last line no longer
   takes the keyboard from the text back to Paste.
+- The arrow keys on a question's buttons stay on them: ← and → go from
+  one to the other, and in the paste window ↑ goes to the text. They took
+  the keyboard to any control that way, behind the window too.
 - Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all are
   drawn above every other window: Quit asked with the paste window open
   showed behind it.
