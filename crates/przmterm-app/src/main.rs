@@ -5200,9 +5200,10 @@ impl PrzmApp {
         })
     }
 
-    /// The shortcut of an app command, for tooltips: ` (⌘⇧T)`.
-    /// The status bar's log button: click starts or stops logging, and
-    /// right-click offers the rest. While logging it names the file.
+    /// The status bar's log button. While logging it names the file, and a
+    /// click (left or right) opens its menu: stopping takes Stop Logging in
+    /// it, so that one click by mistake cannot split the log in two files.
+    /// Not logging, a click starts it, and right-click opens the menu.
     fn log_button(&self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let pane = self.tab().pane();
         let name = pane
@@ -5237,7 +5238,7 @@ impl PrzmApp {
         }
         .on_hover_text(match (&name, logging) {
             (Some(name), true) => format!(
-                "Logging to {name}{}.\nClick to stop{}; right-click for more.",
+                "Logging to {name}{}.\nClick for the log's menu, with Stop Logging{}.",
                 if pane.log_to.is_some() {
                     " (chosen for this session, until it closes)"
                 } else {
@@ -5250,79 +5251,94 @@ impl PrzmApp {
                 self.keys_hint("toggle_log")
             ),
         });
-        if response.clicked() {
+        if response.clicked() && !logging {
             actions.push(Action::ToggleLog);
         }
-        response.context_menu(|ui| {
-            crate::theme::menu(ui);
-            match (&name, logging) {
-                (Some(name), true) => ui.label(format!("Logging to {name}")),
-                (Some(name), false) => ui.weak(format!("Last log: {name}")),
-                (None, _) => ui.weak("Not logging"),
-            };
-            ui.separator();
-            let keys = self.shortcuts.label_for("toggle_log").unwrap_or_default();
-            let toggle = if logging {
-                "Stop Logging"
-            } else {
-                "Start Logging"
-            };
-            if ui
-                .add(egui::Button::new(toggle).shortcut_text(keys))
-                .clicked()
-            {
-                actions.push(Action::ToggleLog);
-                ui.close();
-            }
-            if ui
-                .button("Log to File")
-                .on_hover_text(
-                    "Log this session to a file you name, wherever you want. Only until \
+        // The menu: on right-click, and on left-click while logging.
+        let open = if response.secondary_clicked() || (logging && response.clicked()) {
+            Some(egui::SetOpenCommand::Bool(true))
+        } else if response.clicked() {
+            Some(egui::SetOpenCommand::Bool(false))
+        } else {
+            None
+        };
+        egui::Popup::menu(&response)
+            .open_memory(open)
+            .at_pointer_fixed()
+            .show(|ui| {
+                crate::theme::menu(ui);
+                // Not justified as the menu's buttons are: a long file name
+                // wraps, and justified wrapping spreads the first line's
+                // letters across the menu.
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    match (&name, logging) {
+                        (Some(name), true) => ui.label(format!("Logging to {name}")),
+                        (Some(name), false) => ui.weak(format!("Last log: {name}")),
+                        (None, _) => ui.weak("Not logging"),
+                    };
+                });
+                ui.separator();
+                let keys = self.shortcuts.label_for("toggle_log").unwrap_or_default();
+                let toggle = if logging {
+                    // A filled stop mark in red, as stopping is what takes care
+                    // (the icon font's square is an outline).
+                    egui::Button::new((stop_mark(), "Stop Logging"))
+                } else {
+                    egui::Button::new("Start Logging")
+                };
+                if ui.add(toggle.shortcut_text(keys)).clicked() {
+                    actions.push(Action::ToggleLog);
+                    ui.close();
+                }
+                if ui
+                    .button("Log to File")
+                    .on_hover_text(
+                        "Log this session to a file you name, wherever you want. Only until \
                      it closes: the session's own log settings stay as they are.",
-                )
-                .clicked()
-            {
-                actions.push(Action::LogTo);
-                ui.close();
-            }
-            if ui
-                .button("Save History As")
-                .on_hover_text("Write what the session's history and screen hold now to a file")
-                .clicked()
-            {
-                actions.push(Action::SaveHistory);
-                ui.close();
-            }
-            ui.separator();
-            let exists = pane.log_path.as_ref().is_some_and(|p| p.is_file());
-            if ui
-                .add_enabled(exists, egui::Button::new("Open Log"))
-                .on_disabled_hover_text("No log file yet: start logging first")
-                .clicked()
-            {
-                actions.push(Action::OpenLog);
-                ui.close();
-            }
-            if ui
-                .add_enabled(exists, egui::Button::new(desktop::file_manager()))
-                .on_disabled_hover_text("No log file yet: start logging first")
-                .clicked()
-            {
-                actions.push(Action::RevealLog);
-                ui.close();
-            }
-            ui.separator();
-            let saved = pane.origin.as_ref().is_some_and(|s| s.path.is_file());
-            if ui
-                .add_enabled(saved, egui::Button::new("Log Settings"))
-                .on_hover_text("The log folder and file name, in the session's settings")
-                .on_disabled_hover_text("Only for saved sessions")
-                .clicked()
-            {
-                actions.push(Action::LogSettings);
-                ui.close();
-            }
-        });
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::LogTo);
+                    ui.close();
+                }
+                if ui
+                    .button("Save History As")
+                    .on_hover_text("Write what the session's history and screen hold now to a file")
+                    .clicked()
+                {
+                    actions.push(Action::SaveHistory);
+                    ui.close();
+                }
+                ui.separator();
+                let exists = pane.log_path.as_ref().is_some_and(|p| p.is_file());
+                if ui
+                    .add_enabled(exists, egui::Button::new("Open Log"))
+                    .on_disabled_hover_text("No log file yet: start logging first")
+                    .clicked()
+                {
+                    actions.push(Action::OpenLog);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(exists, egui::Button::new(desktop::file_manager()))
+                    .on_disabled_hover_text("No log file yet: start logging first")
+                    .clicked()
+                {
+                    actions.push(Action::RevealLog);
+                    ui.close();
+                }
+                ui.separator();
+                let saved = pane.origin.as_ref().is_some_and(|s| s.path.is_file());
+                if ui
+                    .add_enabled(saved, egui::Button::new("Log Settings"))
+                    .on_hover_text("The log folder and file name, in the session's settings")
+                    .on_disabled_hover_text("Only for saved sessions")
+                    .clicked()
+                {
+                    actions.push(Action::LogSettings);
+                    ui.close();
+                }
+            });
     }
 
     /// The status bar's Highlights and Find buttons, for the session in
@@ -5398,6 +5414,7 @@ impl PrzmApp {
         }
     }
 
+    /// The shortcut of an app command, for tooltips: ` (⌘⇧T)`.
     fn keys_hint(&self, id: &str) -> String {
         self.shortcuts
             .label_for(id)
@@ -9104,6 +9121,14 @@ fn unused_accounts(
     accounts.sort();
     accounts.dedup();
     accounts
+}
+
+/// A filled square in the danger colour, for Stop Logging: the text font's
+/// U+25A0, as the icon font has only outlines.
+fn stop_mark() -> egui::RichText {
+    egui::RichText::new("\u{25A0}")
+        .size(theme::TEXT_BODY)
+        .color(theme::p().danger_text)
 }
 
 /// Removes saved passwords from the keychain, on a thread of its own: the
