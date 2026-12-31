@@ -50,6 +50,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The log's times are the computer's own, with their offset from UTC
+  (`2026-12-31T16:35:42.907662-03:00`), instead of UTC: they match the
+  clock of what happened.
 - Questions hold the window while they are open: a click beside one (on
   the terminal, the tabs, the empty window) does nothing, and the keyboard
   stays on its button, where it was taken away. Close tab?, Close pane?,

@@ -56,18 +56,36 @@ pub fn log_path() -> Option<&'static PathBuf> {
     LOG_PATH.get()
 }
 
+/// The computer's time with its offset from UTC, to the microsecond.
+fn local_time() -> fmt::time::ChronoLocal {
+    fmt::time::ChronoLocal::new("%Y-%m-%dT%H:%M:%S%.6f%:z".to_owned())
+}
+
 /// Starts logging to stderr and to the log file (the last run's file is
 /// kept as `przmterm.previous.log`). `RUST_LOG` overrides the level.
+///
+/// Times are the computer's own, with their offset from UTC
+/// (`2026-12-31T16:35:42.907-03:00`), to match what the user saw happen;
+/// they were in UTC.
 pub fn init(detailed: bool) {
     let filter = std::env::var("RUST_LOG")
         .ok()
         .and_then(|f| EnvFilter::try_new(f).ok())
         .unwrap_or_else(|| level(detailed));
     let (filter, handle) = reload::Layer::new(filter);
-    let file = open_log().map(|f| fmt::layer().with_ansi(false).with_writer(Mutex::new(f)));
+    let file = open_log().map(|f| {
+        fmt::layer()
+            .with_timer(local_time())
+            .with_ansi(false)
+            .with_writer(Mutex::new(f))
+    });
     tracing_subscriber::registry()
         .with(filter)
-        .with(fmt::layer().with_writer(std::io::stderr))
+        .with(
+            fmt::layer()
+                .with_timer(local_time())
+                .with_writer(std::io::stderr),
+        )
         .with(file)
         .init();
     let _ = FILTER.set(handle);
@@ -364,4 +382,25 @@ impl WindowWatch {
 pub fn previous_log() -> Option<PathBuf> {
     let path = log_path()?.with_file_name(PREVIOUS_NAME);
     path.exists().then_some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Log times carry the computer's offset from UTC, not a bare UTC time.
+    #[test]
+    fn log_times_are_local_with_their_offset() {
+        use tracing_subscriber::fmt::{format::Writer, time::FormatTime};
+        let mut text = String::new();
+        local_time()
+            .format_time(&mut Writer::new(&mut text))
+            .expect("formatted");
+        // 2026-12-31T16:35:42.907662-03:00
+        assert_eq!(text.len(), 32, "{text}");
+        let offset = &text[26..];
+        assert!(offset.starts_with('+') || offset.starts_with('-'), "{text}");
+        let now = chrono::Local::now().format("%:z").to_string();
+        assert_eq!(offset, now);
+    }
 }
