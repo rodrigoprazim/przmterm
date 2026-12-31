@@ -44,10 +44,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - The paste window (Paste into …) is redone: a line saying how many lines
   run as commands, with the count of lines and characters; the text on a
-  card with line numbers, long lines scrolling sideways instead of
-  wrapping, the thin scroll bar, fading out while more is below; notes when
-  the last line has no line break (it waits at the prompt) and when typing
-  to all sends it to every session of the tab; the shortcut as a key cap.
+  card, long lines scrolling sideways instead of wrapping, the thin scroll
+  bar, fading out while more is below; notes when the last line has no line
+  break (it waits at the prompt) and when typing to all sends it to every
+  session of the tab; the shortcut as a key cap.
   It opens as tall as the text, up to 14 lines. Counts have their
   thousands apart (130,000).
 - A paste too long to edit there (over 2,000 lines or 200 KB) is shown as
@@ -140,7 +140,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 - In the paste window, only the text scrolls: the whole text box, frame
   and all, scrolled up and down with it. Selecting text past its edge
-  scrolls it too, and the line numbers stay put when it scrolls sideways.
+  scrolls it too.
 - The thin scroll bars' handle is never shorter than 40 points, so over a
   very long text it still reads as a handle.
 - The scroll bars of the paste window, the release notes and the other

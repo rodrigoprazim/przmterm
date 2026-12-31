@@ -9113,8 +9113,8 @@ fn stop_mark() -> egui::RichText {
         .color(theme::p().danger_text)
 }
 
-/// The space at each side of the paste's line numbers, and above its text.
-const GUTTER_PAD: f32 = 10.0;
+/// The space at the left of the paste's text, and above it.
+const TEXT_LEFT: i8 = 12;
 const TEXT_TOP: f32 = 6.0;
 
 /// Beyond these, a paste is shown as it is, not edited: egui lays out and
@@ -9219,8 +9219,8 @@ fn paste_notes(text: &str, all: Option<usize>) -> Vec<(icons::Icon, String, egui
 }
 
 /// The paste window's contents: what runs, the text (on a card that stays
-/// put while only the text scrolls inside it, the line numbers in a column
-/// of their own, long lines scrolling sideways), what to mind, and the
+/// put while only the text scrolls inside it, long lines scrolling
+/// sideways), what to mind, and the
 /// buttons. The text is edited there, unless `big` says it is too long:
 /// then only its rows in view are drawn. `all`: typing to all, the tab's
 /// number of panes. The answer given this frame, if any.
@@ -9233,8 +9233,8 @@ fn paste_body(
 ) -> Option<bool> {
     let pal = theme::p();
     ui.spacing_mut().item_spacing.y = 0.0;
-    // The rows numbered (the empty one after a last line break too, where
-    // the cursor can be), the lines that run, and the lines of text.
+    // The rows (the empty one after a last line break too, where the
+    // cursor can be), the lines that run, and the lines of text.
     let rows = big.map_or_else(|| text.split('\n').count(), |b| b.starts.len());
     let waits = !text.ends_with('\n') && !text.is_empty();
     let runs = rows - 1;
@@ -9294,13 +9294,13 @@ fn paste_body(
     let mono = egui::FontId::monospace(theme::TEXT_MONO);
     let row_h = ui.fonts_mut(|f| f.row_height(&mono));
     // The card stays; inside it the text scrolls, its bars 4 points from
-    // the card's edges, the line numbers in their own column at the left.
+    // the card's edges, a line scrolled sideways cut short of its left edge.
     egui::Frame::new()
         .fill(pal.bg_input)
         .stroke(egui::Stroke::new(1.0, pal.border_subtle))
         .corner_radius(6)
         .inner_margin(egui::Margin {
-            left: 0,
+            left: TEXT_LEFT,
             right: 4,
             top: 4,
             bottom: 4,
@@ -9309,26 +9309,17 @@ fn paste_body(
             ui.set_width(ui.available_width());
             let height = card - 8.0 - 2.0;
             ui.set_height(height);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let digits = rows.to_string().len().max(2) as f32;
-                let char_w = ui.fonts_mut(|f| f.glyph_width(&mono, '0'));
-                let (gutter, _) = ui.allocate_exact_size(
-                    egui::vec2(digits * char_w + 2.0 * GUTTER_PAD, height),
-                    egui::Sense::hover(),
-                );
+            {
                 let area = egui::ScrollArea::both()
                     .id_salt(text_id.with("scroll"))
                     .max_height(height)
                     .min_scrolled_height(height)
                     .auto_shrink([false, false]);
-                // Where each row in view is, to number it.
-                let mut numbered: Vec<(usize, f32)> = Vec::new();
                 let shown = match big {
                     None => theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), |ui| {
                         let mut layouter =
                             |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                                // Long lines scroll sideways: one line, one number.
+                                // Long lines scroll sideways, not wrapped.
                                 let job = egui::text::LayoutJob::simple(
                                     text.as_str().to_string(),
                                     mono.clone(),
@@ -9337,7 +9328,7 @@ fn paste_body(
                                 );
                                 ui.fonts_mut(|f| f.layout_job(job))
                             };
-                        let edit = egui::TextEdit::multiline(text)
+                        egui::TextEdit::multiline(text)
                             .id(text_id)
                             .code_editor()
                             .frame(egui::Frame::NONE)
@@ -9352,13 +9343,6 @@ fn paste_body(
                             .lock_focus(true)
                             .layouter(&mut layouter)
                             .show(ui);
-                        let view = ui.clip_rect();
-                        for (n, row) in edit.galley.rows.iter().enumerate() {
-                            let y = edit.galley_pos.y + row.min_y();
-                            if y + row_h >= view.top() && y <= view.bottom() {
-                                numbered.push((n + 1, y));
-                            }
-                        }
                         crate::scripteditor::follow_selection(ui, text_id);
                     }),
                     // Only the rows in view, as plain text.
@@ -9388,34 +9372,18 @@ fn paste_body(
                                             row_h - shown.rect.height(),
                                         ));
                                     }
-                                    numbered.push((i + 1, shown.rect.top()));
                                 }
                             });
                         },
                     ),
                 };
-                // The numbers, kept in their column.
-                let column =
-                    egui::Rect::from_x_y_ranges(gutter.x_range(), shown.inner_rect.y_range());
-                let painter = ui.painter().with_clip_rect(column);
-                for (n, y) in numbered {
-                    painter.text(
-                        egui::pos2(gutter.right() - GUTTER_PAD, y),
-                        egui::Align2::RIGHT_TOP,
-                        n.to_string(),
-                        mono.clone(),
-                        pal.text_disabled,
-                    );
-                }
                 // More below: the text fades out at the card's bottom.
                 let view = shown.inner_rect;
                 let below = shown.content_size.y - shown.state.clamped_offset().y - view.height();
                 if below > 1.0 {
-                    let fade =
-                        egui::Rect::from_min_max(egui::pos2(gutter.left(), view.top()), view.max);
-                    fade_bottom(ui.painter(), fade, 24.0, pal.bg_input);
+                    fade_bottom(ui.painter(), view, 24.0, pal.bg_input);
                 }
-            });
+            }
         });
     if !notes.is_empty() {
         ui.add_space(6.0);
