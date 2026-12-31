@@ -57,6 +57,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   a few milliseconds instead of a third of a second, as a line of history
   that fits the new width is left as it is, and nothing holds all of it
   unpacked at once any more.
+- The graphics card's memory is taken in small blocks instead of 128 to
+  256 MB at a time, as games want it: on a computer whose graphics are
+  built in, that memory is the computer's own, and PrzmTerm took 310 MB
+  with nothing open.
 - Ctrl+C typed while a long paste goes out drops the rest of it and goes
   at once: it waited behind the whole paste, with no way to stop it. A
   paste the other side reads slowly (a shell taking in 128,000 lines) is
