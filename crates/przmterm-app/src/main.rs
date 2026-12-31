@@ -9315,41 +9315,55 @@ fn paste_body(
                     .max_height(height)
                     .min_scrolled_height(height)
                     .auto_shrink([false, false]);
-                let shown = match big {
-                    None => theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), |ui| {
-                        let mut layouter =
-                            |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
-                                // Long lines scroll sideways, not wrapped.
-                                let job = egui::text::LayoutJob::simple(
-                                    text.as_str().to_string(),
-                                    mono.clone(),
-                                    pal.text_primary,
-                                    f32::INFINITY,
-                                );
-                                ui.fonts_mut(|f| f.layout_job(job))
-                            };
-                        egui::TextEdit::multiline(text)
-                            .id(text_id)
-                            .code_editor()
-                            .frame(egui::Frame::NONE)
-                            .margin(egui::Margin {
-                                left: 0,
-                                right: 12,
-                                top: TEXT_TOP as i8,
-                                bottom: 8,
-                            })
-                            .desired_width(f32::INFINITY)
-                            .min_size(egui::vec2(0.0, height))
-                            .lock_focus(true)
-                            .layouter(&mut layouter)
-                            .show(ui);
-                        crate::scripteditor::follow_selection(ui, text_id);
-                    }),
+                // More below: the text fades out at the card's bottom.
+                let fade = Some((24.0, pal.bg_input));
+                match big {
+                    None => {
+                        theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), fade, |ui| {
+                            let mut layouter =
+                                |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                                    // Long lines scroll sideways, not wrapped.
+                                    let job = egui::text::LayoutJob::simple(
+                                        text.as_str().to_string(),
+                                        mono.clone(),
+                                        pal.text_primary,
+                                        f32::INFINITY,
+                                    );
+                                    ui.fonts_mut(|f| f.layout_job(job))
+                                };
+                            egui::TextEdit::multiline(text)
+                                .id(text_id)
+                                .code_editor()
+                                .frame(egui::Frame::NONE)
+                                .margin(egui::Margin {
+                                    left: 0,
+                                    right: 12,
+                                    top: TEXT_TOP as i8,
+                                    bottom: 8,
+                                })
+                                .desired_width(f32::INFINITY)
+                                .min_size(egui::vec2(0.0, height))
+                                .lock_focus(true)
+                                .layouter(&mut layouter)
+                                .show(ui);
+                            crate::scripteditor::follow_selection(ui, text_id);
+                        })
+                    }
                     // Only the rows in view, as plain text.
+                    // Room past the last line and column, as the text box
+                    // keeps, so the bars lying over the text can be passed.
                     Some(big) => theme::quiet_scroll_rows_with(
                         ui,
                         area,
-                        theme::thin_scroll(),
+                        egui::style::ScrollStyle {
+                            content_margin: egui::Margin {
+                                right: 12,
+                                bottom: 8,
+                                ..egui::Margin::ZERO
+                            },
+                            ..theme::thin_scroll()
+                        },
+                        fade,
                         (row_h, big.starts.len()),
                         |ui, range| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -9377,12 +9391,6 @@ fn paste_body(
                         },
                     ),
                 };
-                // More below: the text fades out at the card's bottom.
-                let view = shown.inner_rect;
-                let below = shown.content_size.y - shown.state.clamped_offset().y - view.height();
-                if below > 1.0 {
-                    fade_bottom(ui.painter(), view, 24.0, pal.bg_input);
-                }
             }
         });
     if !notes.is_empty() {
@@ -10732,8 +10740,8 @@ fn update_release(ui: &mut egui::Ui, found: &update::Found, skipped: bool) {
         });
     });
     ui.add_space(8.0);
-    // The bar keeps 4 points from the card's edges; the text, 12 at the
-    // left and 8 from the bar.
+    // The bar keeps 4 points from the card's edges, over the text; the
+    // text, 12 at the left and 8 short of the bar.
     egui::Frame::new()
         .fill(pal.bg_input)
         .stroke(egui::Stroke::new(1.0, pal.border_subtle))
@@ -10748,19 +10756,22 @@ fn update_release(ui: &mut egui::Ui, found: &update::Found, skipped: bool) {
             let area = egui::ScrollArea::vertical()
                 .max_height(NOTES_HEIGHT)
                 .auto_shrink([false, true]);
-            let notes =
-                crate::theme::quiet_scroll_area_with(ui, area, crate::theme::thin_scroll(), |ui| {
-                    ui.add_space(8.0);
-                    update_notes(ui, &found.notes);
-                    ui.add_space(10.0);
-                });
+            // The words wrap 8 points short of the bar, which lies over them.
+            let bar = egui::style::ScrollStyle {
+                content_margin: egui::Margin {
+                    right: 12,
+                    ..egui::Margin::ZERO
+                },
+                ..crate::theme::thin_scroll()
+            };
             // More below: the notes fade out at the bottom, so a cut line
             // does not end dry.
-            let view = notes.inner_rect;
-            let below = notes.content_size.y - notes.state.clamped_offset().y - view.height();
-            if below > 1.0 {
-                fade_bottom(ui.painter(), view, 28.0, pal.bg_input);
-            }
+            let fade = Some((28.0, pal.bg_input));
+            crate::theme::quiet_scroll_area_with(ui, area, bar, fade, |ui| {
+                ui.add_space(8.0);
+                update_notes(ui, &found.notes);
+                ui.add_space(10.0);
+            });
         });
 }
 
@@ -10937,21 +10948,6 @@ fn update_actions(ui: &mut egui::Ui, view: &UpdateView) -> Option<UpdateDo> {
     wanted
 }
 
-/// Fades the bottom `height` points of `rect` into `bg`: what is cut there
-/// goes out softly, saying there is more below.
-fn fade_bottom(painter: &egui::Painter, rect: egui::Rect, height: f32, bg: egui::Color32) {
-    let top = (rect.bottom() - height).max(rect.top());
-    let mut mesh = egui::Mesh::default();
-    let clear = egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 0);
-    mesh.colored_vertex(egui::pos2(rect.left(), top), clear);
-    mesh.colored_vertex(egui::pos2(rect.right(), top), clear);
-    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), bg);
-    mesh.colored_vertex(egui::pos2(rect.left(), rect.bottom()), bg);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(mesh);
-}
-
 /// A part of a release's notes.
 #[derive(Debug, PartialEq, Eq)]
 enum NoteBlock {
@@ -11126,10 +11122,63 @@ fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font:
 #[cfg(test)]
 mod tests {
     use super::{
-        BigPaste, InFront, NoteBlock, PASTE_EDIT_LINES, Session, note_blocks, thousands,
-        unused_accounts,
+        BigPaste, InFront, NoteBlock, PASTE_EDIT_LINES, Session, note_blocks, paste_body,
+        thousands, unused_accounts,
     };
+    use eframe::egui;
     use std::path::PathBuf;
+
+    /// A line break typed after the last line takes away the note that
+    /// it waits at the prompt: the keyboard stays in the text, not taken
+    /// back to Paste.
+    #[test]
+    fn a_line_break_typed_in_the_paste_keeps_the_keyboard_in_the_text() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-test");
+        let mut text = "show version\nshow clock".to_owned();
+        let frame = |text: &mut String, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Window::new("Paste").show(ui.ctx(), |ui| {
+                    paste_body(ui, text, None, text_id, None);
+                });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let start = frame(&mut text, vec![]);
+        assert!(
+            start.is_some_and(|id| id != text_id),
+            "Paste has the keyboard"
+        );
+        ctx.memory_mut(|m| m.request_focus(text_id));
+        frame(&mut text, vec![]);
+        let mut state = egui::TextEdit::load_state(&ctx, text_id).expect("the text box");
+        let end = egui::text::CCursor::new(text.chars().count());
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(end)));
+        state.store(&ctx, text_id);
+        let enter = |pressed| egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut text, vec![enter(true), enter(false)]);
+        assert_eq!(text, "show version\nshow clock\n");
+        for _ in 0..3 {
+            assert_eq!(frame(&mut text, vec![]), Some(text_id));
+        }
+    }
 
     #[test]
     fn a_paste_too_long_to_edit_is_indexed_by_line() {

@@ -143,8 +143,11 @@ All notable changes to PrzmTerm are recorded here. The format follows
   scrolls it too.
 - The thin scroll bars' handle is never shorter than 40 points, so over a
   very long text it still reads as a handle.
-- The scroll bars of the paste window, the release notes and the other
-  quiet lists have no grey track behind the handle any more.
+- The scroll bars of the paste window and of the release notes lie over
+  the text, with no strip kept for them beside it; the other quiet lists'
+  bars have no grey track behind the handle any more.
+- In the paste window, a line break typed after the last line no longer
+  takes the keyboard from the text back to Paste.
 - Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all are
   drawn above every other window: Quit asked with the paste window open
   showed behind it.

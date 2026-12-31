@@ -127,8 +127,13 @@ fn tab_between(ui: &egui::Ui, yes: &egui::Response, no: &egui::Response) {
 /// (again), as a dialog opens; after that the keyboard goes where the user
 /// takes it.
 /// Whether this is that first frame.
+///
+/// Kept by `ui`'s scope, not by the widget: a widget's id counts the
+/// widgets drawn before it in the window, so one more or one fewer above
+/// it (a note of the paste window going as a line break is typed) gives it
+/// a new id, and the keyboard was taken back to it from the text.
 pub fn focus_when_shown(ui: &egui::Ui, response: &egui::Response) -> bool {
-    let key = response.id.with("shown-at");
+    let key = ui.scope_id().with("focus-when-shown");
     let pass = ui.ctx().cumulative_pass_nr();
     let last: Option<u64> = ui.data(|d| d.get_temp(key));
     ui.data_mut(|d| d.insert_temp(key, pass));

@@ -899,15 +899,26 @@ pub fn quiet_scroll() -> egui::style::ScrollStyle {
     }
 }
 
-/// [`quiet_scroll`], thinner and closer to the edge, for a card whose
-/// own margins hold the bar (a release's notes).
+/// [`quiet_scroll`], thinner and over the contents, for a card whose own
+/// margins hold the bar (a release's notes, the paste window): no strip
+/// is kept for it, the text runs on under it to the card's edge. Always
+/// shown, it widens a little under the pointer.
 pub fn thin_scroll() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
-        bar_width: 4.0,
-        bar_inner_margin: 8.0,
+        floating: true,
+        floating_allocated_width: 0.0,
+        floating_width: 4.0,
+        bar_width: 6.0,
+        bar_inner_margin: 0.0,
         bar_outer_margin: 0.0,
         // Long enough to read as a handle over a very long text.
         handle_min_length: 40.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
         ..quiet_scroll()
     }
 }
@@ -921,24 +932,76 @@ pub fn quiet_scroll_area<R>(
     area: egui::ScrollArea,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
-    quiet_scroll_area_with(ui, area, quiet_scroll(), contents)
+    quiet_scroll_area_with(ui, area, quiet_scroll(), None, contents)
 }
 
-/// [`quiet_scroll_area`] with the bar sized by `style`.
+/// [`quiet_scroll_area`] with the bar sized by `style`. With `fade`
+/// (a height and the colour behind), the contents fade out at the bottom
+/// while there is more below, under the bars (which may lie over them).
 pub fn quiet_scroll_area_with<R>(
     ui: &mut egui::Ui,
     area: egui::ScrollArea,
     style: egui::style::ScrollStyle,
+    fade: Option<(f32, egui::Color32)>,
     contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
     ui.scope(|ui| {
         let visuals = quiet_bars(ui, style);
         area.show(ui, |ui| {
             *ui.visuals_mut() = visuals;
-            follow_text_selection(ui, contents)
+            let view = ui.clip_rect();
+            let inner = follow_text_selection(ui, contents);
+            fade_more_below(ui, view, fade);
+            inner
         })
     })
     .inner
+}
+
+/// Fades the bottom of `view` (a scroll area's clip, seen from its
+/// contents) when the contents go on below it, ending in a solid strip
+/// where a bar lying over them is drawn. Painted with them, so the scroll
+/// bars stay above the fade.
+fn fade_more_below(ui: &egui::Ui, view: egui::Rect, fade: Option<(f32, egui::Color32)>) {
+    let Some((height, bg)) = fade else {
+        return;
+    };
+    if ui.min_rect().bottom() <= view.bottom() + 1.0 {
+        return;
+    }
+    // A scroll area clips only the ways it scrolls: across a vertical one,
+    // the clip is its parent's, wider than the area.
+    let mut view = view;
+    view.set_left(view.left().max(ui.max_rect().left()));
+    view.set_right(view.right().min(ui.max_rect().right()));
+    let painter = ui.painter().with_clip_rect(view);
+    let strip = 6.0;
+    let mut faded = view;
+    faded.set_bottom(view.bottom() - strip);
+    fade_bottom(&painter, faded, height - strip, bg);
+    // A point past the bottom too: a text box draws its text a little
+    // past the clip it is given.
+    let mut solid = view;
+    solid.set_top(faded.bottom());
+    solid.set_bottom(view.bottom() + 1.0);
+    ui.painter()
+        .with_clip_rect(solid)
+        .rect_filled(solid, 0.0, bg);
+}
+
+/// Fades the bottom `height` points of `rect` into `bg`: what is cut there
+/// goes out softly, saying there is more below.
+pub fn fade_bottom(painter: &egui::Painter, rect: egui::Rect, height: f32, bg: egui::Color32) {
+    let top = (rect.bottom() - height).max(rect.top());
+    let mut mesh = egui::Mesh::default();
+    let clear = egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 0);
+    mesh.colored_vertex(egui::pos2(rect.left(), top), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), top), clear);
+    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), bg);
+    mesh.colored_vertex(egui::pos2(rect.left(), rect.bottom()), bg);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
 }
 
 /// Sets `ui`'s scroll bars as [`quiet_scroll_area`] has them, `style` wide:
@@ -964,6 +1027,7 @@ pub fn quiet_scroll_rows_with<R>(
     ui: &mut egui::Ui,
     area: egui::ScrollArea,
     style: egui::style::ScrollStyle,
+    fade: Option<(f32, egui::Color32)>,
     (row_height, total): (f32, usize),
     contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
@@ -971,7 +1035,10 @@ pub fn quiet_scroll_rows_with<R>(
         let visuals = quiet_bars(ui, style);
         area.show_rows(ui, row_height, total, |ui, range| {
             *ui.visuals_mut() = visuals;
-            contents(ui, range)
+            let view = ui.clip_rect();
+            let inner = contents(ui, range);
+            fade_more_below(ui, view, fade);
+            inner
         })
     })
     .inner
