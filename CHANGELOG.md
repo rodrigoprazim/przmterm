@@ -138,6 +138,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- Pasting many lines keeps the delay between lines set in Settings (5 ms
+  by default): the lines went one a screen frame, 16 ms and more apart,
+  so 1,000 lines took 16 s and more instead of 5.
 - In the paste window, only the text scrolls: the whole text box, frame
   and all, scrolled up and down with it. Selecting text past its edge
   scrolls it too.

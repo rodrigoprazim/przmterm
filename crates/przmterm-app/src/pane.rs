@@ -968,12 +968,23 @@ impl Pane {
 
     /// Sends what is due from the macro queue. Returns when to come back for
     /// the rest, if a pause is pending.
+    ///
+    /// A pause is counted from when it was due, not from when the queue is
+    /// looked at again: the queue runs once a frame (16 ms and more, and
+    /// Windows rounds short waits up to about as much), so counted from
+    /// then, pasted lines 5 ms apart went one a frame, three times slower
+    /// and more. What fell due meanwhile goes out now, so on the whole the
+    /// lines keep their pace; no further back than [`QUEUE_CATCH_UP`], so
+    /// a window that was not drawn for a while (hidden) does not send a
+    /// burst of lines on its return.
     pub fn run_queue(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        let mut due = now;
         if let Some(at) = self.queue_at {
             if at > now {
                 return Some(at);
             }
             self.queue_at = None;
+            due = at.max(now.checked_sub(QUEUE_CATCH_UP).unwrap_or(at));
         }
         while let Some(chunk) = self.queue.pop_front() {
             match chunk {
@@ -982,9 +993,11 @@ impl Pane {
                     self.send(&bytes);
                 }
                 Chunk::Pause(d) => {
-                    let at = now + d;
-                    self.queue_at = Some(at);
-                    return Some(at);
+                    due += d;
+                    if due > now {
+                        self.queue_at = Some(due);
+                        return Some(due);
+                    }
                 }
                 // Buttons and shortcuts fill these in before queueing;
                 // elsewhere (triggers) nothing is typed for them.
@@ -1469,6 +1482,10 @@ impl Pane {
 /// Typed or pasted bytes in pieces: one per line (up to and with its CR),
 /// `pause` after each but the last. In one piece without a pause, or with
 /// at most one CR (a key, a line).
+/// How far back [`Pane::run_queue`] makes up for pauses that fell due
+/// while it was not looked at: a few frames.
+const QUEUE_CATCH_UP: std::time::Duration = std::time::Duration::from_millis(50);
+
 fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
     let lines = bytes.iter().filter(|&&b| b == b'\r').count();
     if pause.is_zero() || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
@@ -1736,6 +1753,45 @@ mod tests {
         assert_eq!(pane.run_queue(now), Some(next), "not due yet");
         assert_eq!(pane.run_queue(next), None, "the rest went out");
         assert!(pane.queue.is_empty());
+    }
+
+    /// Pasted lines 5 ms apart keep that pace though the queue is looked
+    /// at only once a frame: what fell due meanwhile goes out then. After a
+    /// long gap (a window not drawn), no more than the catch-up's worth.
+    #[test]
+    fn pasted_lines_keep_their_pace_between_frames() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let mut pane = Pane::launcher();
+        let text: String = (0..1000).map(|i| format!("line {i}\r")).collect();
+        pane.send_typed(text.as_bytes(), ms(5));
+        let start = std::time::Instant::now();
+        let lines_left = |pane: &Pane| {
+            pane.queue
+                .iter()
+                .filter(|c| matches!(c, Chunk::Bytes(_)))
+                .count()
+        };
+        // A frame every 16 ms: the 1,000 lines take 5 s, not one a frame.
+        let mut t = start;
+        while !pane.queue.is_empty() {
+            pane.run_queue(t);
+            t += ms(16);
+        }
+        // The frame that sent the last line: the 999 pauses after the
+        // frame it fell due in.
+        let took = t - ms(16) - start;
+        assert!(took >= ms(4_995), "never faster than 5 ms a line: {took:?}");
+        assert!(took < ms(4_995 + 16), "took {took:?}");
+        // Paused for a second (nothing drawn): only the catch-up's worth
+        // at once, then the pace again.
+        pane.send_typed(text.as_bytes(), ms(5));
+        let t = std::time::Instant::now();
+        pane.run_queue(t);
+        let before = lines_left(&pane);
+        pane.run_queue(t + Duration::from_secs(1));
+        let sent = before - lines_left(&pane);
+        assert_eq!(sent, (QUEUE_CATCH_UP.as_millis() / 5) as usize + 1);
     }
 
     #[test]
