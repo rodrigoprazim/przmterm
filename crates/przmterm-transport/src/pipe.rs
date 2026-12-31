@@ -4,7 +4,7 @@
 //!
 //! [`Transport`]: crate::Transport
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc as std_mpsc};
 use std::time::{Duration, Instant};
 
@@ -51,11 +51,23 @@ pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
 
 /// What the GUI asks of a session task.
 pub(crate) enum Cmd {
-    /// Typed (or pasted, or sent by a script or button) at that moment.
-    Data(Vec<u8>, Instant),
+    /// Typed (or pasted, or sent by a script or button) at that moment;
+    /// counted as not gone out yet until the task is done with it.
+    Data(Vec<u8>, Instant, Unsent),
     Resize(Size),
     Break,
     Close,
+}
+
+/// Bytes handed to a session task and not yet gone out: kept by
+/// [`Cmd::Data`], counted off when the task is done with it (sent, or
+/// dropped with the session).
+pub(crate) struct Unsent(Arc<AtomicUsize>, usize);
+
+impl Drop for Unsent {
+    fn drop(&mut self) {
+        self.0.fetch_sub(self.1, Ordering::AcqRel);
+    }
 }
 
 /// Typing that waited or took this long to go out is logged.
@@ -156,6 +168,8 @@ impl Output {
 /// The GUI's end of a session task.
 pub(crate) struct Pipe {
     cmds: mpsc::UnboundedSender<Cmd>,
+    /// Bytes written and not yet gone out ([`Unsent`]).
+    unsent: Arc<AtomicUsize>,
     output: std_mpsc::Receiver<Vec<u8>>,
     pending: Vec<u8>,
     pending_pos: usize,
@@ -183,6 +197,7 @@ impl Pipe {
         let closed = Closed::default();
         let pipe = Pipe {
             cmds: cmd_tx,
+            unsent: Arc::default(),
             output: out_rx,
             pending: Vec::new(),
             pending_pos: 0,
@@ -220,6 +235,18 @@ impl Pipe {
 
     pub(crate) fn send(&self, cmd: Cmd) -> Result<(), TransportError> {
         self.cmds.send(cmd).map_err(|_| TransportError::Closed)
+    }
+
+    /// Hands `data` to the task to send, counted as unsent until it is.
+    pub(crate) fn send_data(&self, data: &[u8]) -> Result<(), TransportError> {
+        self.unsent.fetch_add(data.len(), Ordering::AcqRel);
+        let owed = Unsent(self.unsent.clone(), data.len());
+        self.send(Cmd::Data(data.to_vec(), Instant::now(), owed))
+    }
+
+    /// Bytes written and not yet gone out.
+    pub(crate) fn unsent(&self) -> usize {
+        self.unsent.load(Ordering::Acquire)
     }
 
     pub(crate) fn is_closed(&self) -> bool {

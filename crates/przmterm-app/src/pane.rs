@@ -957,13 +957,22 @@ impl Pane {
     /// Sends what was typed or pasted: lines of it (pasted text) one at a
     /// time, each followed by `pause`, behind whatever is still queued, so
     /// nothing overtakes it. Ctrl+C is the exception: it drops what is
-    /// still queued (the rest of a long paste going out line by line) and
-    /// goes at once, as it would stop a command running.
+    /// still queued (the rest of a long paste) and goes at once, as it would
+    /// stop a command running; behind no more than [`QUEUE_BACKLOG`] still
+    /// on its way. A bracketed paste cut short is ended first, so the
+    /// program on the other side is not left reading a paste.
     pub fn send_typed(&mut self, bytes: &[u8], pause: std::time::Duration) {
         if bytes.contains(&3) && !(self.queue.is_empty() && self.queue_at.is_none()) {
             let dropped = self.queue.len();
+            let open_paste = self
+                .queue
+                .iter()
+                .any(|c| matches!(c, Chunk::Bytes(b) if b.ends_with(PASTE_END)));
             self.queue.clear();
             self.queue_at = None;
+            if open_paste {
+                self.send(PASTE_END);
+            }
             tracing::info!("Ctrl+C dropped {dropped} queued part(s) of what was being typed");
         }
         let chunks = typed_chunks(bytes, pause);
@@ -996,6 +1005,15 @@ impl Pane {
         }
         while let Some(chunk) = self.queue.pop_front() {
             match chunk {
+                // The far end reads slower than this is sent (a shell
+                // taking in a huge paste): the rest waits here, where
+                // Ctrl+C can drop it, not in the session's task.
+                Chunk::Bytes(bytes) if self.transport.unsent() > QUEUE_BACKLOG => {
+                    self.queue.push_front(Chunk::Bytes(bytes));
+                    let at = now + BACKLOG_LOOK;
+                    self.queue_at = Some(at);
+                    return Some(at);
+                }
                 Chunk::Bytes(bytes) => {
                     self.term.screen_mut().reset_display();
                     self.send(&bytes);
@@ -1493,6 +1511,16 @@ impl Pane {
 /// How far back [`Pane::run_queue`] makes up for pauses that fell due
 /// while it was not looked at: a few frames.
 const QUEUE_CATCH_UP: std::time::Duration = std::time::Duration::from_millis(50);
+/// What typing (a paste) is sent in pieces of, at most, so that the far end
+/// reading it slowly holds up no more than a piece.
+const TYPED_PIECE: usize = 16 * 1024;
+/// How much may be on its way to the far end (sent and not gone out)
+/// before the queue holds the rest back.
+const QUEUE_BACKLOG: usize = 2 * TYPED_PIECE;
+/// How often a held-back queue looks again.
+const BACKLOG_LOOK: std::time::Duration = std::time::Duration::from_millis(10);
+/// How a bracketed paste ends.
+const PASTE_END: &[u8] = b"\x1b[201~";
 
 /// What was typed or pasted, split into lines with `pause` after each. Not
 /// a bracketed paste (`ESC [200~` … `ESC [201~`, asked for by the program
@@ -1500,20 +1528,43 @@ const QUEUE_CATCH_UP: std::time::Duration = std::time::Duration::from_millis(50)
 /// runs nothing until its end arrives, so paced it only kept the session
 /// waiting (10,000 lines: 50 s of nothing, keys typed meanwhile stuck
 /// behind it).
+///
+/// Anything longer than [`TYPED_PIECE`] goes in pieces of it, the last
+/// never shorter than [`PASTE_END`], which so stays whole.
 fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
     let lines = bytes.iter().filter(|&&b| b == b'\r').count();
     let bracketed = bytes.starts_with(b"\x1b[200~");
     if pause.is_zero() || bracketed || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
-        return vec![Chunk::Bytes(bytes.to_vec())];
+        return pieces(bytes).map(Chunk::Bytes).collect();
     }
     let mut chunks = Vec::new();
-    for piece in bytes.split_inclusive(|&b| b == b'\r') {
+    for line in bytes.split_inclusive(|&b| b == b'\r') {
         if !chunks.is_empty() {
             chunks.push(Chunk::Pause(pause));
         }
-        chunks.push(Chunk::Bytes(piece.to_vec()));
+        chunks.extend(pieces(line).map(Chunk::Bytes));
     }
     chunks
+}
+
+/// `bytes` in pieces of [`TYPED_PIECE`], a short last one joined to the
+/// one before.
+fn pieces(bytes: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        if at >= bytes.len() && !(at == 0 && bytes.is_empty()) {
+            return None;
+        }
+        let rest = bytes.len() - at;
+        let take = if rest < TYPED_PIECE + PASTE_END.len() {
+            rest
+        } else {
+            TYPED_PIECE
+        };
+        let piece = bytes[at..at + take].to_vec();
+        at += take.max(1);
+        Some(piece)
+    })
 }
 
 #[cfg(test)]
@@ -1553,6 +1604,24 @@ mod tests {
             text(b"\x1b[200~a\rb\rc\r\x1b[201~", pause),
             "\x1b[200~a\rb\rc\r\x1b[201~"
         );
+        // Long, in pieces; the end of a paste never cut.
+        let long = [
+            b"\x1b[200~".as_slice(),
+            &[b'x'; 2 * TYPED_PIECE - 9],
+            PASTE_END,
+        ]
+        .concat();
+        let chunks = typed_chunks(&long, pause);
+        let sizes: Vec<usize> = chunks
+            .iter()
+            .map(|c| match c {
+                Chunk::Bytes(b) => b.len(),
+                _ => 0,
+            })
+            .collect();
+        // Cut at the piece, the end would be: the last piece takes it in.
+        assert_eq!(sizes, [TYPED_PIECE, TYPED_PIECE + 3]);
+        assert!(matches!(&chunks[1], Chunk::Bytes(b) if b.ends_with(PASTE_END)));
     }
 
     use super::*;
@@ -1836,6 +1905,75 @@ mod tests {
         assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
         assert_eq!(pane.run_queue(now + ms(100)), None, "nothing left");
         assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
+    }
+
+    /// A paste the far end reads slowly waits in the queue, not in the
+    /// session's task: no more than the backlog is on its way, and Ctrl+C
+    /// drops the rest, ending the paste first.
+    #[test]
+    fn a_slow_far_end_holds_the_paste_back_where_ctrl_c_drops_it() {
+        let transport = Slow::default();
+        let (written, unsent) = (transport.written.clone(), transport.unsent.clone());
+        let mut pane = Pane::launcher();
+        pane.transport = Box::new(transport);
+        let body = vec![b'x'; 10 * TYPED_PIECE];
+        let paste = [b"\x1b[200~".as_slice(), &body, PASTE_END].concat();
+        pane.send_typed(&paste, std::time::Duration::from_millis(5));
+        let now = std::time::Instant::now();
+        // Nothing goes out at the far end: only the backlog is sent.
+        assert!(pane.run_queue(now).is_some());
+        let sent = written.lock().unwrap().len();
+        assert_eq!(sent, QUEUE_BACKLOG + TYPED_PIECE);
+        assert!(
+            pane.run_queue(now + std::time::Duration::from_secs(1))
+                .is_some()
+        );
+        assert_eq!(written.lock().unwrap().len(), sent, "held back");
+        // Some of it goes out: more follows.
+        unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        pane.run_queue(now + std::time::Duration::from_secs(2));
+        assert!(written.lock().unwrap().len() > sent);
+        // Ctrl+C: the paste is ended, the rest dropped.
+        let before = written.lock().unwrap().len();
+        pane.send_typed(b"\x03", std::time::Duration::from_millis(5));
+        let tail = written.lock().unwrap()[before..].to_vec();
+        assert_eq!(tail, [PASTE_END, b"\x03"].concat());
+        assert_eq!(
+            pane.run_queue(now + std::time::Duration::from_secs(3)),
+            None
+        );
+    }
+
+    /// Takes what is written, and counts all of it as not gone out until
+    /// told otherwise.
+    #[derive(Default)]
+    struct Slow {
+        written: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        unsent: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Transport for Slow {
+        fn protocol(&self) -> Protocol {
+            Protocol::Ssh
+        }
+        fn read(&mut self, _: &mut [u8]) -> Result<usize, TransportError> {
+            Ok(0)
+        }
+        fn write(&mut self, data: &[u8]) -> Result<(), TransportError> {
+            self.written.lock().unwrap().extend_from_slice(data);
+            self.unsent
+                .fetch_add(data.len(), std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+        fn unsent(&self) -> usize {
+            self.unsent.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        fn resize(&mut self, _: Size) -> Result<(), TransportError> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<(), TransportError> {
+            Ok(())
+        }
     }
 
     #[test]

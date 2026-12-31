@@ -83,6 +83,12 @@ pub trait Transport: Send {
     /// Writes all of `data` to the remote side.
     fn write(&mut self, data: &[u8]) -> Result<(), TransportError>;
 
+    /// Bytes written that have not gone out yet: the far end reads them
+    /// slower than they were written. Default: none.
+    fn unsent(&self) -> usize {
+        0
+    }
+
     /// Informs the remote side that the terminal was resized (NAWS, window-change).
     fn resize(&mut self, size: Size) -> Result<(), TransportError>;
 
