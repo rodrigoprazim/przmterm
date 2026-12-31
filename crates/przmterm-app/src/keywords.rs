@@ -342,7 +342,7 @@ impl KeywordEditor {
         let mut done = None;
         let field_id = rename_field();
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let (_, beside) = crate::widgets::question_window(
+        crate::widgets::question_window(
             ctx,
             egui::Id::unique("keyword-rename"),
             "Rename keyword set",
@@ -416,7 +416,7 @@ impl KeywordEditor {
                 self.renaming = None;
             }
             Some(false) => self.renaming = None,
-            None if escape || beside => self.renaming = None,
+            None if escape => self.renaming = None,
             None => {}
         }
     }

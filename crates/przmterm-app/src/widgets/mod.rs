@@ -62,20 +62,65 @@ pub fn strong_focus_ring(ui: &egui::Ui, response: &egui::Response) {
 }
 
 /// Keeps the keyboard focus inside a dialog shown as a window: Tab goes
-/// round its controls instead of the session list and tabs behind it.
-/// Called after the window is shown, with what it returned.
+/// round its controls instead of the session list and tabs behind it, and
+/// a click beside it (the terminal, the empty window) neither reaches what
+/// is there nor takes the keyboard from it. Called after the window is
+/// shown, with what it returned.
 pub fn keep_focus_in<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
     if let Some(shown) = shown {
-        ctx.memory_mut(|m| m.set_modal_layer(shown.response.layer_id));
+        let layer = shown.response.layer_id;
+        ctx.memory_mut(|m| m.set_modal_layer(layer));
+        hold_focus(ctx, layer);
     }
+}
+
+/// The keyboard kept in the dialog on `layer`: egui lets go of it on a
+/// click where nothing takes it (beside the dialog, behind which nothing
+/// takes clicks while it is open); it goes back to the control of the
+/// dialog that had it.
+pub fn hold_focus(ctx: &egui::Context, layer: egui::LayerId) {
+    let key = layer.id.with("held-focus");
+    match ctx.memory(|m| m.focused()) {
+        Some(id) => {
+            if ctx.read_response(id).is_some_and(|r| r.layer_id == layer) {
+                ctx.data_mut(|d| d.insert_temp(key, id));
+            }
+        }
+        None => {
+            if let Some(id) = ctx.data(|d| d.get_temp::<egui::Id>(key)) {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
+        }
+    }
+}
+
+/// The dim over everything behind a question. It takes the clicks there
+/// itself, and does nothing with them: egui's modal layer keeps the
+/// keyboard from what is behind, not the pointer (a button behind still
+/// took a click). Opened above the other windows; the question is then
+/// raised above it (not the dim too: egui keeps the order among layers
+/// raised in the same frame, and the dim, opened after the question,
+/// stayed over it).
+pub fn dim_behind(ctx: &egui::Context, id: egui::Id) {
+    let screen = ctx.content_rect();
+    egui::Area::new(id.with("backdrop"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            ui.allocate_rect(screen, egui::Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(100));
+        });
 }
 
 /// [`keep_focus_in`] for a question (Close tab?, Quit PrzmTerm?), whose
 /// window is in [`egui::Order::Foreground`]: it is also drawn above every
 /// other window, the paste window and the file browsers included, while
-/// it is open. A question holds no menus, which would open under it.
+/// it is open, over a dim of all of them ([`dim_behind`]). A question
+/// holds no menus, which would open under it.
 pub fn keep_on_top<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
     if let Some(shown) = shown {
+        dim_behind(ctx, shown.response.layer_id.id);
         ctx.move_to_top(shown.response.layer_id);
     }
     keep_focus_in(ctx, shown);
@@ -99,6 +144,80 @@ pub fn ring_painter(ui: &egui::Ui) -> egui::Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A click beside a question (on what is behind, or on nothing) does
+    /// nothing there, and the keyboard stays on the question's button.
+    #[test]
+    fn a_click_beside_a_question_changes_nothing() {
+        let ctx = egui::Context::default();
+        let clicks = std::cell::Cell::new(0);
+        let answer = std::cell::Cell::new(None);
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                // Behind: a control that takes clicks and the keyboard.
+                let behind = ui.put(
+                    egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(200.0, 60.0)),
+                    egui::Button::new("behind"),
+                );
+                if behind.clicked() {
+                    clicks.set(clicks.get() + 1);
+                    behind.request_focus();
+                }
+                let shown = egui::Window::new("Quit PrzmTerm?")
+                    .order(egui::Order::Foreground)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        question_buttons(ui, ("Quit", Yes::Danger), "Cancel", false)
+                    });
+                if let Some(given) = shown.as_ref().and_then(|s| s.inner).flatten() {
+                    answer.set(Some(given));
+                }
+                keep_on_top(ui.ctx(), shown.as_ref());
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        frame(vec![]);
+        let quit = frame(vec![]).expect("Quit has the keyboard");
+        for at in [egui::pos2(100.0, 50.0), egui::pos2(700.0, 550.0)] {
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at), press(true)]);
+            frame(vec![press(false)]);
+            assert_eq!(
+                frame(vec![]),
+                Some(quit),
+                "keyboard back on Quit after {at:?}"
+            );
+        }
+        assert_eq!(clicks.get(), 0, "nothing behind was clicked");
+        assert_eq!(answer.get(), None);
+        // The question's own buttons still take the click, over the dim:
+        // Cancel, left of Quit.
+        let quit_rect = ctx.read_response(quit).expect("Quit").rect;
+        let at = quit_rect.left_center() - egui::vec2(30.0, 0.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(at), press(true)]);
+        frame(vec![press(false)]);
+        assert_eq!(answer.get(), Some(false), "Cancel clicked at {at:?}");
+    }
 
     /// Draws `ui` twice in a window-less context: once to find where the
     /// widget `ui` returns is, then with a click on its middle.

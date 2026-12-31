@@ -4,6 +4,7 @@
 use eframe::egui::{self, RichText};
 
 use crate::theme::{self, p};
+use crate::widgets::{dim_behind, hold_focus};
 
 /// What is deleted, as the question shows it.
 pub enum Target<'a> {
@@ -52,7 +53,7 @@ impl<'a> ConfirmDelete<'a> {
     /// Shows the question over everything, the rest dimmed. `extra` adds
     /// controls of the caller's under the name (a Keep box). The answer
     /// given this frame, if any: Esc (`escape`, the caller's, as with every
-    /// question) or a click beside it is Cancel.
+    /// question) is Cancel; a click beside it does nothing.
     pub fn show(
         self,
         ctx: &egui::Context,
@@ -61,8 +62,8 @@ impl<'a> ConfirmDelete<'a> {
         extra: impl FnOnce(&mut egui::Ui),
     ) -> Option<bool> {
         let title = warning_title(self.title);
-        let (answer, beside) = question_window(ctx, id, title, |ui| self.contents(ui, extra));
-        answer.flatten().or((escape || beside).then_some(false))
+        let answer = question_window(ctx, id, title, |ui| self.contents(ui, extra));
+        answer.flatten().or(escape.then_some(false))
     }
 
     /// The question's contents, in `ui`.
@@ -115,32 +116,18 @@ pub fn warning_title(title: &str) -> egui::text::LayoutJob {
 
 /// A question in a window of its own, with the title bar of the other
 /// windows: fixed in the middle (not moved, resized or folded, no ✕), the
-/// rest dimmed and out of reach while it is open. `body` fills it, [`WIDTH`]
-/// wide. What `body` gave (None the frame it is not shown), and whether the
-/// pointer clicked beside the window (Cancel, for the caller) — not counting
-/// the click that opened it.
+/// rest dimmed and out of reach while it is open: a click beside it does
+/// nothing. `body` fills it, [`WIDTH`] wide. What `body` gave (None the
+/// frame it is not shown).
 pub fn question_window<'a, R>(
     ctx: &egui::Context,
     id: egui::Id,
     title: impl egui::IntoAtoms<'a>,
     body: impl FnOnce(&mut egui::Ui) -> R,
-) -> (Option<R>, bool) {
+) -> Option<R> {
     let screen = ctx.content_rect();
-    // Shown the frame before too: a click now is not the one that opened it.
-    let pass = ctx.cumulative_pass_nr();
-    let key = id.with("shown-at");
-    let last: Option<u64> = ctx.data(|d| d.get_temp(key));
-    ctx.data_mut(|d| d.insert_temp(key, pass));
-    let was_open = last.is_some_and(|l| l + 1 >= pass);
     // The dim over everything else, under the window.
-    egui::Area::new(id.with("backdrop"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(100));
-        });
+    dim_behind(ctx, id);
     let shown = egui::Window::new(title)
         .id(id)
         .order(egui::Order::Foreground)
@@ -150,21 +137,14 @@ pub fn question_window<'a, R>(
         .resizable(false)
         .movable(false)
         .title_frame(theme::question_title(ctx))
-        .show(ctx, body);
-    let Some(shown) = shown else {
-        return (None, false);
-    };
+        .show(ctx, body)?;
     let layer = shown.response.layer_id;
-    // Above the dim, and the only thing that takes the pointer and keys.
+    // Above the dim, and the only thing that takes the pointer and keys: a
+    // click beside it does nothing, not even take the keyboard from it.
     ctx.move_to_top(layer);
     ctx.memory_mut(|m| m.set_modal_layer(layer));
-    let rect = shown.response.rect;
-    let beside = was_open
-        && ctx.input(|i| {
-            i.pointer.primary_clicked()
-                && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p))
-        });
-    (shown.inner, beside)
+    hold_focus(ctx, layer);
+    shown.inner
 }
 
 /// The widest an alert gets: longer text wraps.

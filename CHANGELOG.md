@@ -50,6 +50,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Questions hold the window while they are open: a click beside one (on
+  the terminal, the tabs, the empty window) does nothing, and the keyboard
+  stays on its button, where it was taken away. Close tab?, Close pane?,
+  Disconnect, Quit PrzmTerm? and Send to all dim what is behind them, as
+  the questions before deleting do; a click beside those, or beside the
+  file browser's questions, no longer answers Cancel. The other dialogs
+  keep the keyboard the same way.
 - The history is kept compact, as text and where its style changes, and
   unpacked only a line at a time to be drawn, searched or copied: 128,000
   lines of a log take about 17 MB instead of 260 MB (550 MB with what the
