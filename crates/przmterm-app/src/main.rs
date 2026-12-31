@@ -5450,6 +5450,8 @@ impl PrzmApp {
         } else {
             tab.title()
         };
+        // Typing to all: the paste goes to every pane of the tab.
+        let all = (broadcast && tab.panes.len() > 1).then_some(tab.panes.len());
         let Some(confirm) = &mut tab.paste else {
             return;
         };
@@ -5464,15 +5466,12 @@ impl PrzmApp {
         let send_keys = keys_here
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let escape = keys_here && ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let lines = confirm.text.lines().count().max(1);
         let mut done = None;
-        // Wide by default; the corner drags it to any size.
-        let rows = lines.clamp(3, 14) as f32;
-        let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
         let (min, max) =
-            crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
-        // Resized by its edges in theme::hand_resize, not by egui.
-        let start = egui::vec2(840.0, rows * row_h + 110.0);
+            crate::shell::fitting(ctx, egui::vec2(480.0, 240.0), egui::vec2(16.0, 16.0));
+        // Wide by default, as tall as the text up to 14 lines; resized by
+        // its edges in theme::hand_resize, not by egui.
+        let start = egui::vec2(760.0, paste_height(ctx, &confirm.text, all));
         let size = theme::hand_size(ctx, window_id, start, min, max);
         let shown = egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
@@ -5483,40 +5482,12 @@ impl PrzmApp {
             .fixed_size(size)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "The text has {lines} line{}: each line break works as Enter, \
-                     so every line runs as a command. Check it, or edit it here.",
-                    if lines == 1 { "" } else { "s" }
-                ));
-                ui.add_space(4.0);
-                // The text fills the window; the buttons keep their row.
-                let footer = ui.spacing().interact_size.y + ui.spacing().item_spacing.y * 2.0;
-                egui::ScrollArea::both()
-                    .auto_shrink(false)
-                    .max_height((ui.available_height() - footer).max(60.0))
-                    .show(ui, |ui| {
-                        ui.add_sized(
-                            ui.available_size(),
-                            egui::TextEdit::multiline(&mut confirm.text)
-                                .id(text_id)
-                                .font(egui::TextStyle::Monospace)
-                                .code_editor(),
-                        );
-                    });
-                ui.horizontal(|ui| {
-                    ui.weak(format!("{} to paste", keys_label("Enter")));
-                    done = crate::widgets::question_buttons(
-                        ui,
-                        ("Paste", crate::widgets::Yes::Primary),
-                        "Cancel",
-                        false,
-                    );
-                    if send_keys {
-                        done = Some(true);
-                    } else if escape {
-                        done = Some(false);
-                    }
-                });
+                done = paste_body(ui, &mut confirm.text, text_id, all);
+                if send_keys {
+                    done = Some(true);
+                } else if escape {
+                    done = Some(false);
+                }
             });
         theme::hand_resize(ctx, window_id, shown.as_ref(), size, min, max);
         let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
@@ -9129,6 +9100,239 @@ fn stop_mark() -> egui::RichText {
     egui::RichText::new("\u{25A0}")
         .size(theme::TEXT_BODY)
         .color(theme::p().danger_text)
+}
+
+/// The space at each side of the paste's line numbers, and above its text.
+const GUTTER_PAD: f32 = 10.0;
+const TEXT_TOP: f32 = 6.0;
+
+/// The paste window's height at first: its text, up to 14 rows (at least
+/// 4), and what is around it (the summary, the card's and the text's
+/// margins, the notes `text` and `all` call for, the line and the buttons,
+/// the title bar).
+fn paste_height(ctx: &egui::Context, text: &str, all: Option<usize>) -> f32 {
+    let style = ctx.global_style();
+    let row = |font: &egui::FontId| ctx.fonts_mut(|f| f.row_height(font));
+    let body = row(&egui::TextStyle::Body.resolve(&style));
+    let rows = text.split('\n').count().clamp(4, 14) as f32;
+    let notes =
+        usize::from(text.contains('\n') && !text.ends_with('\n')) + usize::from(all.is_some());
+    let notes = if notes == 0 {
+        0.0
+    } else {
+        6.0 + notes as f32 * (body + 4.0)
+    };
+    let summary = 4.0 + body.max(style.spacing.interact_size.y) + 10.0;
+    let card = 2.0 + 8.0 + TEXT_TOP + 8.0;
+    let footer = 12.0 + 1.0 + 12.0 + style.spacing.interact_size.y;
+    // The window's size takes its title bar and margins in too.
+    let margin = style.spacing.window_margin;
+    let window = row(&egui::FontId::new(theme::TEXT_HEADING, theme::semibold()))
+        + margin.sum().y
+        + f32::from(margin.top);
+    rows * row(&egui::FontId::monospace(theme::TEXT_MONO))
+        + summary
+        + card
+        + notes
+        + footer
+        + window
+}
+
+/// The paste window's contents: what runs, the text to check or edit (on a
+/// card that stays put while only the text scrolls inside it, with line
+/// numbers, long lines scrolling sideways), what to mind, and the buttons.
+/// `all`: typing to all, the tab's number of panes. The answer given this
+/// frame, if any.
+fn paste_body(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    text_id: egui::Id,
+    all: Option<usize>,
+) -> Option<bool> {
+    let pal = theme::p();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let runs = text.matches('\n').count();
+    let waits = !text.ends_with('\n') && !text.is_empty();
+    // The rows numbered (the empty one after a last line break too, where
+    // the cursor can be), and the lines of text counted.
+    let rows = text.split('\n').count().max(1);
+    let lines = runs + usize::from(waits);
+    // What runs, and how much there is.
+    ui.add_space(4.0);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            icons::label(ui, icons::Icon::Enter, pal.text_secondary);
+            ui.label(match runs {
+                0 => "No line break: the text is typed at the prompt, not run.".to_string(),
+                1 => "1 line runs as a command: its line break works as Enter.".to_string(),
+                n => format!("{n} lines run as commands: each line break works as Enter."),
+            });
+        },
+        |ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{lines} line{} · {} character{}",
+                    if lines == 1 { "" } else { "s" },
+                    text.chars().count(),
+                    if text.chars().count() == 1 { "" } else { "s" },
+                ))
+                .font(theme::caption_font())
+                .color(pal.text_secondary),
+            );
+        },
+    );
+    ui.add_space(10.0);
+    // The notes under the card, so the card takes what is left.
+    let mut notes: Vec<(icons::Icon, String, egui::Color32)> = Vec::new();
+    if waits && runs > 0 {
+        notes.push((
+            icons::Icon::Edit,
+            "The last line has no line break: it is typed and waits at the prompt.".into(),
+            pal.text_secondary,
+        ));
+    }
+    if let Some(n) = all {
+        notes.push((
+            icons::Icon::Broadcast,
+            format!("Typing to all: it goes to all {n} sessions in this tab."),
+            pal.warning,
+        ));
+    }
+    let row = ui.text_style_height(&egui::TextStyle::Body);
+    let footer = notes.len() as f32 * (row + 4.0)
+        + if notes.is_empty() { 0.0 } else { 6.0 }
+        + 12.0
+        + 1.0
+        + 12.0
+        + ui.spacing().interact_size.y;
+    let card = (ui.available_height() - footer).max(80.0);
+    let mono = egui::FontId::monospace(theme::TEXT_MONO);
+    // The card stays; inside it the text scrolls, its bar 4 points from the
+    // card's edges.
+    egui::Frame::new()
+        .fill(pal.bg_input)
+        .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(6)
+        .inner_margin(egui::Margin {
+            left: 0,
+            right: 4,
+            top: 4,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let height = card - 8.0 - 2.0;
+            ui.set_height(height);
+            let area = egui::ScrollArea::both()
+                .id_salt(text_id.with("scroll"))
+                .max_height(height)
+                .min_scrolled_height(height)
+                .auto_shrink([false, false]);
+            let text_area = theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    // Line numbers, in their own column, painted level with
+                    // the text's rows once it is laid out.
+                    let digits = rows.to_string().len().max(2) as f32;
+                    let char_w = ui.fonts_mut(|f| f.glyph_width(&mono, '0'));
+                    let (gutter, _) = ui.allocate_exact_size(
+                        egui::vec2(digits * char_w + 2.0 * GUTTER_PAD, height),
+                        egui::Sense::hover(),
+                    );
+                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                        // Long lines scroll sideways: one line, one number.
+                        let job = egui::text::LayoutJob::simple(
+                            text.as_str().to_string(),
+                            mono.clone(),
+                            pal.text_primary,
+                            f32::INFINITY,
+                        );
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    };
+                    let shown = egui::TextEdit::multiline(text)
+                        .id(text_id)
+                        .code_editor()
+                        .frame(egui::Frame::NONE)
+                        .margin(egui::Margin {
+                            left: 0,
+                            right: 12,
+                            top: TEXT_TOP as i8,
+                            bottom: 8,
+                        })
+                        .desired_width(f32::INFINITY)
+                        .min_size(egui::vec2(0.0, height))
+                        .lock_focus(true)
+                        .layouter(&mut layouter)
+                        .show(ui);
+                    // One number per row of the laid-out text (no row wraps).
+                    let painter = ui.painter();
+                    for (n, row) in shown.galley.rows.iter().enumerate() {
+                        let y = shown.galley_pos.y + row.min_y();
+                        if y > ui.clip_rect().bottom() {
+                            break;
+                        }
+                        painter.text(
+                            egui::pos2(gutter.right() - GUTTER_PAD, y),
+                            egui::Align2::RIGHT_TOP,
+                            (n + 1).to_string(),
+                            mono.clone(),
+                            pal.text_disabled,
+                        );
+                    }
+                });
+                crate::scripteditor::follow_selection(ui, text_id);
+            });
+            // More below: the text fades out at the card's bottom.
+            let view = text_area.inner_rect;
+            let below =
+                text_area.content_size.y - text_area.state.clamped_offset().y - view.height();
+            if below > 1.0 {
+                fade_bottom(ui.painter(), view, 24.0, pal.bg_input);
+            }
+        });
+    if !notes.is_empty() {
+        ui.add_space(6.0);
+        for (icon, note, color) in &notes {
+            ui.add_space(4.0);
+            ui.label(icons::text_line(ui, *icon, note, *color));
+        }
+    }
+    ui.add_space(12.0);
+    let line = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        line.left()..=line.right(),
+        line.top(),
+        egui::Stroke::new(1.0, pal.border_subtle),
+    );
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        // The shortcut, as a key cap.
+        egui::Frame::new()
+            .stroke(egui::Stroke::new(1.0, pal.border_strong))
+            .corner_radius(4)
+            .inner_margin(egui::Margin::symmetric(5, 1))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(keys_label("Enter"))
+                        .font(theme::caption_font())
+                        .color(pal.text_secondary),
+                );
+            });
+        ui.label(egui::RichText::new("to paste").color(pal.text_secondary));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::widgets::question_buttons(
+                ui,
+                ("Paste", crate::widgets::Yes::Primary),
+                "Cancel",
+                false,
+            )
+        })
+        .inner
+    })
+    .inner
 }
 
 /// Removes saved passwords from the keychain, on a thread of its own: the

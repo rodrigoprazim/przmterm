@@ -42,6 +42,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- The paste window (Paste into …) is redone: a line saying how many lines
+  run as commands, with the count of lines and characters; the text on a
+  card with line numbers, long lines scrolling sideways instead of
+  wrapping, the thin scroll bar, fading out while more is below; notes when
+  the last line has no line break (it waits at the prompt) and when typing
+  to all sends it to every session of the tab; the shortcut as a key cap.
+  It opens as tall as the text, up to 14 lines.
 - While logging, a click on the status bar's log button opens its menu
   instead of stopping the log, so a click by mistake cannot split a log
   in two files: Stop Logging is in the menu, led by a red square. Not
@@ -127,6 +134,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- In the paste window, only the text scrolls: the whole text box, frame
+  and all, scrolled up and down with it. Selecting text past its edge
+  scrolls it too.
 - The log button's menu no longer spreads "Logging to" across its width
   when a long file name wraps.
 - Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
