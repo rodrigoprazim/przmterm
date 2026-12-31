@@ -7342,6 +7342,9 @@ impl PrzmApp {
             } else {
                 "Close"
             };
+            // Closing or disconnecting is what was just asked for (the ✕, a
+            // menu, the shortcut): the keyboard starts on Close (Disconnect),
+            // so Enter or Space confirms it.
             let mut answer = None;
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
@@ -7351,14 +7354,14 @@ impl PrzmApp {
                 .resizable(false)
                 .show_fit(ctx, |ui| {
                     // Sessions (and transfers) would end, not to be undone:
-                    // red, the keyboard on Cancel.
+                    // red.
                     answer = crate::widgets::alert(
                         ui,
                         &text,
                         warn.as_deref(),
                         (yes, crate::widgets::Yes::Danger),
                         "Cancel",
-                        true,
+                        false,
                         None,
                     )
                     .or(escape.then_some(false));
@@ -7940,7 +7943,7 @@ impl PrzmApp {
                         note.as_deref(),
                         ("Quit", crate::widgets::Yes::Danger),
                         "Cancel",
-                        true,
+                        false,
                         None,
                     )
                     .or(ctx
