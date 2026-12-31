@@ -9124,15 +9124,21 @@ const TEXT_PAST_BARS: f32 = 16.0;
 /// Keeps the paste text's cursor clear of the scroll bars lying over the
 /// text: egui scrolls a moved cursor just into view, its line under the
 /// bar at the bottom (or its column under the one at the right); here the
-/// view goes on past it, as far as the room kept there.
-fn keep_cursor_clear(ui: &egui::Ui, text_id: egui::Id, edit: &egui::text_edit::TextEditOutput) {
+/// view goes on past it, as far as the room kept there. `anyway`: the
+/// cursor is brought into view though it did not move.
+fn keep_cursor_clear(
+    ui: &egui::Ui,
+    text_id: egui::Id,
+    edit: &egui::text_edit::TextEditOutput,
+    anyway: bool,
+) {
     let Some(range) = edit.cursor_range else {
         return;
     };
     let key = text_id.with("cursor-seen");
     let before: Option<egui::text::CCursorRange> = ui.data(|d| d.get_temp(key));
     ui.data_mut(|d| d.insert_temp(key, range));
-    let moved = edit.response.changed() || before != Some(range);
+    let moved = anyway || edit.response.changed() || before != Some(range);
     if !moved || !edit.response.has_focus() {
         return;
     }
@@ -9380,8 +9386,11 @@ fn paste_body(
                                     );
                                     ui.fonts_mut(|f| f.layout_job(job))
                                 };
-                            // Up from the buttons: on at the end of the text.
-                            if crate::widgets::came_up_to(ui.ctx(), text_id)
+                            // Up from the buttons: on at the end of the text,
+                            // brought into view even if it was there already
+                            // (the text scrolled away from it meanwhile).
+                            let came_up = crate::widgets::came_up_to(ui.ctx(), text_id);
+                            if came_up
                                 && let Some(mut state) =
                                     egui::TextEdit::load_state(ui.ctx(), text_id)
                             {
@@ -9419,7 +9428,7 @@ fn paste_body(
                                     egui::Sense::hover(),
                                 );
                             }
-                            keep_cursor_clear(ui, text_id, &edit);
+                            keep_cursor_clear(ui, text_id, &edit, came_up);
                             crate::scripteditor::follow_selection(ui, text_id);
                         })
                     }
@@ -11326,6 +11335,88 @@ mod tests {
         assert_eq!(state.cursor.char_range().map(|r| r.primary), Some(end));
         let behind = behind.take();
         assert!(!behind.contains(&cancel) && !behind.contains(&paste));
+    }
+
+    /// ↑ from the buttons brings the end of the text into view every
+    /// time, also when the cursor was there already and the text was
+    /// scrolled away from it.
+    #[test]
+    fn up_from_the_paste_buttons_shows_the_end_of_the_text_every_time() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-up");
+        let mut text: String = (1..=60).map(|i| format!("show interface {i}\n")).collect();
+        text.push_str("show clock");
+        let mut time = 0.0;
+        let mut frame = |text: &mut String, events: Vec<egui::Event>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Window::new("Paste")
+                    .fixed_size(egui::vec2(700.0, 400.0))
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        paste_body(ui, text, None, text_id, None);
+                    });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let up = || {
+            [true, false].map(|pressed| egui::Event::Key {
+                key: egui::Key::ArrowUp,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+        };
+        let paste = frame(&mut text, vec![]).expect("Paste has the keyboard");
+        frame(&mut text, vec![]);
+        let settle = |frame: &mut dyn FnMut(&mut String, Vec<egui::Event>) -> Option<egui::Id>,
+                      text: &mut String| {
+            for _ in 0..30 {
+                frame(text, vec![]);
+            }
+            ctx.read_response(text_id)
+                .expect("the text box")
+                .rect
+                .bottom()
+        };
+        frame(&mut text, up().into());
+        let shown = settle(&mut frame, &mut text);
+        // The text scrolled back up with the wheel, the keyboard back on
+        // Paste, and up again: the end is shown again.
+        let over = egui::pos2(500.0, 350.0);
+        frame(
+            &mut text,
+            vec![
+                egui::Event::PointerMoved(over),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 5000.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ],
+        );
+        let scrolled = settle(&mut frame, &mut text);
+        assert!(
+            scrolled > shown + 100.0,
+            "scrolled up: {scrolled} > {shown}"
+        );
+        ctx.memory_mut(|m| m.request_focus(paste));
+        frame(&mut text, vec![]);
+        frame(&mut text, up().into());
+        assert_eq!(settle(&mut frame, &mut text), shown);
     }
 
     #[test]

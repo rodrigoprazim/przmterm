@@ -152,7 +152,7 @@ All notable changes to PrzmTerm are recorded here. The format follows
   prompt, instead of a note under the text that came and went (the window
   laid out anew) as a line break was typed.
 - In the paste window, ↑ from the buttons puts the cursor at the end of
-  the text, and the cursor's line and column stay clear of the scroll bars
+  the text and brings it into view every time, and the cursor's line and column stay clear of the scroll bars
   lying over the text; the window opens as tall as its lines.
 - The arrow keys on a question's buttons stay on them: ← and → go from
   one to the other, and in the paste window ↑ goes to the text. They took
