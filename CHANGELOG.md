@@ -148,6 +148,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   bars have no grey track behind the handle any more.
 - In the paste window, a line break typed after the last line no longer
   takes the keyboard from the text back to Paste.
+- The paste window says in its first line when the last line waits at the
+  prompt, instead of a note under the text that came and went (the window
+  laid out anew) as a line break was typed.
+- In the paste window, ↑ from the buttons puts the cursor at the end of
+  the text, and the cursor's line and column stay clear of the scroll bars
+  lying over the text; the window opens as tall as its lines.
 - The arrow keys on a question's buttons stay on them: ← and → go from
   one to the other, and in the paste window ↑ goes to the text. They took
   the keyboard to any control that way, behind the window too.

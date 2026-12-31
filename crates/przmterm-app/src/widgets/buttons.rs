@@ -140,7 +140,16 @@ fn arrows_between(ui: &egui::Ui, yes: &egui::Response, no: &egui::Response, up: 
         yes.request_focus();
     } else if upward && let Some(up) = up {
         ui.memory_mut(|m| m.request_focus(up));
+        ui.data_mut(|d| d.insert_temp(up.with("came-up"), true));
     }
+}
+
+/// Whether the keyboard just came up to `id` from a question's buttons
+/// ([`question_buttons_up`]), asked once: a text box puts its cursor at
+/// its end then, not where it last was.
+pub fn came_up_to(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(id.with("came-up")))
+        .unwrap_or(false)
 }
 
 /// Tab (or Shift+Tab) on one of a question's two buttons goes straight to

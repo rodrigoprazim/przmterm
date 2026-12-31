@@ -9,8 +9,8 @@ mod fields;
 mod layout;
 
 pub use buttons::{
-    Yes, colored_button, primary_button, question_buttons, question_buttons_up, readable_on,
-    secondary_button,
+    Yes, came_up_to, colored_button, primary_button, question_buttons, question_buttons_up,
+    readable_on, secondary_button,
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
 pub use confirm::{
