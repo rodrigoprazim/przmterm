@@ -498,7 +498,9 @@ mod tests {
             Err(VaultError::WeakPassword)
         ));
         let mut vault = Vault::create(&path, "correct horse", KdfCost::for_tests()).unwrap();
-        vault.put(None, entry("NOC", "noc", "s3cret!")).unwrap();
+        // Neither has a character of the file's base64 alphabet (`!`, `-`),
+        // so neither can turn up in the ciphertext by chance.
+        vault.put(None, entry("NOC", "noc-ops", "s3cret!")).unwrap();
         vault.put(None, entry("lab", "admin", "")).unwrap();
         assert!(matches!(
             vault.put(None, entry("NOC", "x", "y")),
@@ -511,7 +513,7 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("s3cret"), "{text}");
-        assert!(!text.contains("noc"), "user names are encrypted too");
+        assert!(!text.contains("noc-ops"), "user names are encrypted too");
 
         assert!(matches!(
             Vault::open(&path, "wrong horse"),
