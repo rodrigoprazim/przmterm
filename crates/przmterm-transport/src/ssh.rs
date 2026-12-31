@@ -353,8 +353,11 @@ impl Transport for SshTransport {
     }
 
     fn write(&mut self, data: &[u8]) -> Result<(), TransportError> {
-        self.pipe
-            .send(Cmd::Data(data.to_vec(), std::time::Instant::now()))
+        self.pipe.send_data(data)
+    }
+
+    fn unsent(&self) -> usize {
+        self.pipe.unsent()
     }
 
     fn resize(&mut self, size: Size) -> Result<(), TransportError> {
@@ -453,7 +456,7 @@ impl Input {
         let mut escape = Escape::None;
         loop {
             let bytes = match self.rx.recv().await {
-                Some(Cmd::Data(bytes, _)) => bytes,
+                Some(Cmd::Data(bytes, _, _)) => bytes,
                 Some(Cmd::Resize(size)) => {
                     self.size = size;
                     continue;
@@ -1413,7 +1416,7 @@ async fn run_channel(
                 Some(_) => {}
             },
             cmd = input.rx.recv() => match cmd {
-                Some(Cmd::Data(bytes, at)) => {
+                Some(Cmd::Data(bytes, at, _owed)) => {
                     crate::pipe::picked_up(at);
                     let start = std::time::Instant::now();
                     if channel.data(&bytes[..]).await.is_err() {

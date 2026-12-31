@@ -448,7 +448,17 @@ fn tab_face(tab: &Tab) -> (String, (bool, bool, bool), Option<Status>) {
         .panes
         .iter()
         .any(|p| p.log.is_some() && p.log_path.is_some());
-    (tab.title(), (tab.lock.is_some(), logged, weak), status)
+    // A paste going out in it, shown in any pane: how far it got.
+    // (The least far, if pasting in more than one; all gone: 100%.)
+    let percent = |p: &pane::Pane| match p.view.pasting? {
+        pane::PasteShown::Going(percent) => Some(percent),
+        pane::PasteShown::Waiting => Some(100),
+    };
+    let title = match tab.panes.iter().filter_map(percent).min() {
+        Some(percent) => format!("{} · {percent}%", tab.title()),
+        None => tab.title(),
+    };
+    (title, (tab.lock.is_some(), logged, weak), status)
 }
 
 /// A title cut to fit a tab as wide as its title.
@@ -627,6 +637,8 @@ struct PasteConfirm {
     /// closes, never sent to another.
     pane: u64,
     text: String,
+    /// Too long to edit: its lines, counted once.
+    big: Option<BigPaste>,
     /// The keyboard was in it (its text or a button) as the last frame
     /// ended.
     keys_here: bool,
@@ -5045,7 +5057,12 @@ impl PrzmApp {
             .tabs
             .iter_mut()
             .flat_map(|t| &mut t.panes)
-            .flat_map(|p| [p.anti_idle(now), p.login_command(now), p.run_queue(now)])
+            .flat_map(|p| {
+                let next = [p.anti_idle(now), p.login_command(now), p.run_queue(now)];
+                // Every pane's, shown or not: its tab shows it too.
+                p.view.pasting = p.paste_progress(now);
+                next
+            })
             .flatten()
             .min();
         if let Some(at) = next {
@@ -5450,6 +5467,8 @@ impl PrzmApp {
         } else {
             tab.title()
         };
+        // Typing to all: the paste goes to every pane of the tab.
+        let all = (broadcast && tab.panes.len() > 1).then_some(tab.panes.len());
         let Some(confirm) = &mut tab.paste else {
             return;
         };
@@ -5464,15 +5483,17 @@ impl PrzmApp {
         let send_keys = keys_here
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let escape = keys_here && ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let lines = confirm.text.lines().count().max(1);
         let mut done = None;
-        // Wide by default; the corner drags it to any size.
-        let rows = lines.clamp(3, 14) as f32;
-        let row_h = ctx.fonts_mut(|f| f.row_height(&egui::FontId::monospace(14.0)));
         let (min, max) =
-            crate::shell::fitting(ctx, egui::vec2(420.0, 200.0), egui::vec2(16.0, 16.0));
-        // Resized by its edges in theme::hand_resize, not by egui.
-        let start = egui::vec2(840.0, rows * row_h + 110.0);
+            crate::shell::fitting(ctx, egui::vec2(480.0, 240.0), egui::vec2(16.0, 16.0));
+        // Wide by default, as tall as the text up to 14 lines; resized by
+        // its edges in theme::hand_resize, not by egui.
+        let rows = confirm
+            .big
+            .as_ref()
+            .map_or_else(|| confirm.text.split('\n').count(), |b| b.starts.len());
+        let notes = paste_notes(all).len() + usize::from(confirm.big.is_some());
+        let start = egui::vec2(760.0, paste_height(ctx, rows, notes));
         let size = theme::hand_size(ctx, window_id, start, min, max);
         let shown = egui::Window::new(format!("Paste into {into}"))
             .id(window_id)
@@ -5483,40 +5504,13 @@ impl PrzmApp {
             .fixed_size(size)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "The text has {lines} line{}: each line break works as Enter, \
-                     so every line runs as a command. Check it, or edit it here.",
-                    if lines == 1 { "" } else { "s" }
-                ));
-                ui.add_space(4.0);
-                // The text fills the window; the buttons keep their row.
-                let footer = ui.spacing().interact_size.y + ui.spacing().item_spacing.y * 2.0;
-                egui::ScrollArea::both()
-                    .auto_shrink(false)
-                    .max_height((ui.available_height() - footer).max(60.0))
-                    .show(ui, |ui| {
-                        ui.add_sized(
-                            ui.available_size(),
-                            egui::TextEdit::multiline(&mut confirm.text)
-                                .id(text_id)
-                                .font(egui::TextStyle::Monospace)
-                                .code_editor(),
-                        );
-                    });
-                ui.horizontal(|ui| {
-                    ui.weak(format!("{} to paste", keys_label("Enter")));
-                    done = crate::widgets::question_buttons(
-                        ui,
-                        ("Paste", crate::widgets::Yes::Primary),
-                        "Cancel",
-                        false,
-                    );
-                    if send_keys {
-                        done = Some(true);
-                    } else if escape {
-                        done = Some(false);
-                    }
-                });
+                note_paste_chrome(ctx, size.y, ui.available_height());
+                done = paste_body(ui, &mut confirm.text, confirm.big.as_ref(), text_id, all);
+                if send_keys {
+                    done = Some(true);
+                } else if escape {
+                    done = Some(false);
+                }
             });
         theme::hand_resize(ctx, window_id, shown.as_ref(), size, min, max);
         let layer = egui::LayerId::new(egui::Order::Foreground, window_id);
@@ -5531,10 +5525,11 @@ impl PrzmApp {
             return;
         };
         if send {
-            let bracketed = tab.panes[target].term.screen().bracketed_paste();
-            let bytes = crate::input::encode_paste(&text, bracketed);
+            // Each pane as its program asked for pastes (bracketed or not).
             for (i, p) in tab.panes.iter_mut().enumerate() {
                 if (i == target || broadcast) && !p.transport.is_closed() {
+                    let bracketed = p.term.screen().bracketed_paste();
+                    let bytes = crate::input::encode_paste(&text, bracketed);
                     p.send_typed(&bytes, pause);
                 }
             }
@@ -6814,6 +6809,7 @@ impl PrzmApp {
             let tab = &mut self.tabs[self.active_tab];
             tab.paste = Some(PasteConfirm {
                 pane: tab.panes[pane].id,
+                big: BigPaste::of(&text),
                 text,
                 keys_here: false,
             });
@@ -7366,6 +7362,7 @@ impl PrzmApp {
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .default_pos(center)
                 .collapsible(false)
                 .resizable(false)
@@ -7383,7 +7380,7 @@ impl PrzmApp {
                     )
                     .or(escape.then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             if let Some(yes) = answer {
                 self.confirm_close = None;
                 if yes {
@@ -7945,6 +7942,7 @@ impl PrzmApp {
             // Held in the middle, as About: it cannot be moved.
             let shown = egui::Window::new("Quit PrzmTerm?")
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
@@ -7967,7 +7965,7 @@ impl PrzmApp {
                         .input(|i| i.key_pressed(egui::Key::Escape))
                         .then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             match answer {
                 Some(true) => {
                     self.confirm_quit = false;
@@ -7983,6 +7981,7 @@ impl PrzmApp {
             let mut answer = None;
             let shown = egui::Window::new("Send to all sessions in this tab?")
                 .title_frame(crate::theme::question_title(ctx))
+                .order(egui::Order::Foreground)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .default_pos(ctx.content_rect().center())
                 .collapsible(false)
@@ -8006,7 +8005,7 @@ impl PrzmApp {
                         .input(|i| i.key_pressed(egui::Key::Escape))
                         .then_some(false));
                 });
-            crate::widgets::keep_focus_in(ctx, shown.as_ref());
+            crate::widgets::keep_on_top(ctx, shown.as_ref());
             if let Some(on) = answer {
                 self.broadcast = on;
                 self.confirm_broadcast = false;
@@ -9129,6 +9128,413 @@ fn stop_mark() -> egui::RichText {
     egui::RichText::new("\u{25A0}")
         .size(theme::TEXT_BODY)
         .color(theme::p().danger_text)
+}
+
+/// The space at the left of the paste's text, and above it.
+const TEXT_LEFT: i8 = 12;
+const TEXT_TOP: f32 = 6.0;
+/// The space past its last line and column, clear of the scroll bars
+/// lying over the text there (6 points wide under the pointer).
+const TEXT_PAST_BARS: f32 = 16.0;
+
+/// Keeps the paste text's cursor clear of the scroll bars lying over the
+/// text: egui scrolls a moved cursor just into view, its line under the
+/// bar at the bottom (or its column under the one at the right); here the
+/// view goes on past it, as far as the room kept there. `anyway`: the
+/// cursor is brought into view though it did not move.
+fn keep_cursor_clear(
+    ui: &egui::Ui,
+    text_id: egui::Id,
+    edit: &egui::text_edit::TextEditOutput,
+    anyway: bool,
+) {
+    let Some(range) = edit.cursor_range else {
+        return;
+    };
+    let key = text_id.with("cursor-seen");
+    let before: Option<egui::text::CCursorRange> = ui.data(|d| d.get_temp(key));
+    ui.data_mut(|d| d.insert_temp(key, range));
+    let moved = anyway || edit.response.changed() || before != Some(range);
+    if !moved || !edit.response.has_focus() {
+        return;
+    }
+    let at = edit
+        .galley
+        .pos_from_cursor(range.primary)
+        .translate(edit.galley_pos.to_vec2());
+    let clear =
+        egui::Rect::from_min_max(at.min, at.max + egui::vec2(TEXT_PAST_BARS, TEXT_PAST_BARS));
+    ui.scroll_to_rect(clear, None);
+}
+
+/// Beyond these, a paste is shown as it is, not edited: egui lays out and
+/// measures a whole text box every frame, which a text this long makes
+/// take seconds.
+const PASTE_EDIT_LINES: usize = 2_000;
+const PASTE_EDIT_BYTES: usize = 200_000;
+
+/// A paste too long to edit: where each of its lines starts, and how many
+/// characters it has, counted once.
+struct BigPaste {
+    starts: Vec<usize>,
+    chars: usize,
+}
+
+impl BigPaste {
+    /// `text`'s lines and characters, if it is too long to edit.
+    fn of(text: &str) -> Option<Self> {
+        let lines = text.bytes().filter(|b| *b == b'\n').count() + 1;
+        if lines <= PASTE_EDIT_LINES && text.len() <= PASTE_EDIT_BYTES {
+            return None;
+        }
+        let starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Some(Self {
+            starts,
+            chars: text.chars().count(),
+        })
+    }
+
+    /// The text of line `i` (from 0), without its line break.
+    fn line<'t>(&self, text: &'t str, i: usize) -> &'t str {
+        let start = self.starts[i];
+        let end = self.starts.get(i + 1).map_or(text.len(), |next| next - 1);
+        &text[start..end]
+    }
+}
+
+/// `n` with its thousands apart: 130,000.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn paste_chrome_key() -> egui::Id {
+    egui::Id::unique("paste-window-chrome")
+}
+
+/// Notes how much of the paste window's `height` its title bar and margins
+/// take, the rest being `content`, for [`paste_height`].
+fn note_paste_chrome(ctx: &egui::Context, height: f32, content: f32) {
+    ctx.data_mut(|d| d.insert_temp(paste_chrome_key(), height - content));
+}
+
+/// The paste window's height at first: its `rows` of text, 4 to 14, and
+/// what is around them (the summary, the card's and the text's margins, the
+/// notes, the line and the buttons, the title bar).
+fn paste_height(ctx: &egui::Context, rows: usize, notes: usize) -> f32 {
+    let style = ctx.global_style();
+    let row = |font: &egui::FontId| ctx.fonts_mut(|f| f.row_height(font));
+    let body = row(&egui::TextStyle::Body.resolve(&style));
+    let rows = rows.clamp(4, 14) as f32;
+    let notes = if notes == 0 {
+        0.0
+    } else {
+        6.0 + notes as f32 * (body + 4.0)
+    };
+    let summary = 4.0 + body.max(style.spacing.interact_size.y) + 10.0;
+    let card = 2.0 + 8.0 + TEXT_TOP + 8.0;
+    let footer = 12.0 + 1.0 + 12.0 + style.spacing.interact_size.y;
+    // The window's size takes its title bar and margins in too: as they
+    // were measured, or a guess the first time.
+    let margin = style.spacing.window_margin;
+    let window = ctx
+        .data(|d| d.get_temp::<f32>(paste_chrome_key()))
+        .unwrap_or_else(|| {
+            row(&egui::FontId::new(theme::TEXT_HEADING, theme::semibold()))
+                + margin.sum().y
+                + f32::from(margin.top)
+        });
+    rows * row(&egui::FontId::monospace(theme::TEXT_MONO))
+        + summary
+        + card
+        + notes
+        + footer
+        + window
+}
+
+/// What the paste window says under its text: typing to all (`all`
+/// panes). Nothing there changes as the text is edited, so the window keeps
+/// its layout (the last line waiting at the prompt is said in the line
+/// above the text).
+fn paste_notes(all: Option<usize>) -> Vec<(icons::Icon, String, egui::Color32)> {
+    let pal = theme::p();
+    let mut notes = Vec::new();
+    if let Some(n) = all {
+        notes.push((
+            icons::Icon::Broadcast,
+            format!("Typing to all: it goes to all {n} sessions in this tab."),
+            pal.warning,
+        ));
+    }
+    notes
+}
+
+/// The paste window's contents: what runs, the text (on a card that stays
+/// put while only the text scrolls inside it, long lines scrolling
+/// sideways), what to mind, and the
+/// buttons. The text is edited there, unless `big` says it is too long:
+/// then only its rows in view are drawn. `all`: typing to all, the tab's
+/// number of panes. The answer given this frame, if any.
+fn paste_body(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    big: Option<&BigPaste>,
+    text_id: egui::Id,
+    all: Option<usize>,
+) -> Option<bool> {
+    let pal = theme::p();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    // The rows (the empty one after a last line break too, where the
+    // cursor can be), the lines that run, and the lines of text.
+    let rows = big.map_or_else(|| text.split('\n').count(), |b| b.starts.len());
+    let waits = !text.ends_with('\n') && !text.is_empty();
+    let runs = rows - 1;
+    let lines = runs + usize::from(waits);
+    let chars = big.map_or_else(|| text.chars().count(), |b| b.chars);
+    // What runs, and how much there is.
+    ui.add_space(4.0);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            icons::label(ui, icons::Icon::Enter, pal.text_secondary);
+            // The same line whether the last line waits or not: only its
+            // words change as a line break is typed.
+            ui.label(match (runs, waits) {
+                (0, _) => "No line break: the text is typed at the prompt, not run.".to_string(),
+                (1, false) => {
+                    "1 line runs as a command: its line break works as Enter.".to_string()
+                }
+                (1, true) => {
+                    "1 line runs as a command, the last one waits at the prompt.".to_string()
+                }
+                (n, false) => format!(
+                    "{} lines run as commands: each line break works as Enter.",
+                    thousands(n)
+                ),
+                (n, true) => format!(
+                    "{} lines run as commands, the last one waits at the prompt.",
+                    thousands(n)
+                ),
+            });
+        },
+        |ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} line{} · {} character{}",
+                    thousands(lines),
+                    if lines == 1 { "" } else { "s" },
+                    thousands(chars),
+                    if chars == 1 { "" } else { "s" },
+                ))
+                .font(theme::caption_font())
+                .color(pal.text_secondary),
+            );
+        },
+    );
+    ui.add_space(10.0);
+    // The notes under the card, so the card takes what is left.
+    let mut notes = paste_notes(all);
+    if big.is_some() {
+        notes.insert(
+            0,
+            (
+                icons::Icon::Eye,
+                "Too long to edit here: it is shown as pasted.".into(),
+                pal.text_secondary,
+            ),
+        );
+    }
+    let row = ui.text_style_height(&egui::TextStyle::Body);
+    let footer = notes.len() as f32 * (row + 4.0)
+        + if notes.is_empty() { 0.0 } else { 6.0 }
+        + 12.0
+        + 1.0
+        + 12.0
+        + ui.spacing().interact_size.y;
+    let card = (ui.available_height() - footer).max(80.0);
+    let mono = egui::FontId::monospace(theme::TEXT_MONO);
+    let row_h = ui.fonts_mut(|f| f.row_height(&mono));
+    // The card stays; inside it the text scrolls, its bars 4 points from
+    // the card's edges, a line scrolled sideways cut short of its left edge.
+    egui::Frame::new()
+        .fill(pal.bg_input)
+        .stroke(egui::Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(6)
+        .inner_margin(egui::Margin {
+            left: TEXT_LEFT,
+            right: 4,
+            top: 4,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let height = card - 8.0 - 2.0;
+            ui.set_height(height);
+            {
+                let area = egui::ScrollArea::both()
+                    .id_salt(text_id.with("scroll"))
+                    .max_height(height)
+                    .min_scrolled_height(height)
+                    .auto_shrink([false, false]);
+                // More below: the text fades out at the card's bottom.
+                let fade = Some((24.0, pal.bg_input));
+                match big {
+                    None => {
+                        theme::quiet_scroll_area_with(ui, area, theme::thin_scroll(), fade, |ui| {
+                            let mut layouter =
+                                |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                                    // Long lines scroll sideways, not wrapped.
+                                    let job = egui::text::LayoutJob::simple(
+                                        text.as_str().to_string(),
+                                        mono.clone(),
+                                        pal.text_primary,
+                                        f32::INFINITY,
+                                    );
+                                    ui.fonts_mut(|f| f.layout_job(job))
+                                };
+                            // Up from the buttons: on at the end of the text,
+                            // brought into view even if it was there already
+                            // (the text scrolled away from it meanwhile).
+                            let came_up = crate::widgets::came_up_to(ui.ctx(), text_id);
+                            if came_up
+                                && let Some(mut state) =
+                                    egui::TextEdit::load_state(ui.ctx(), text_id)
+                            {
+                                let end = egui::text::CCursor::new(text.chars().count());
+                                state
+                                    .cursor
+                                    .set_char_range(Some(egui::text::CCursorRange::one(end)));
+                                state.store(ui.ctx(), text_id);
+                            }
+                            // Without a frame the text box keeps no margins:
+                            // the room above the text is space of its own.
+                            let view = ui.max_rect().size();
+                            ui.add_space(TEXT_TOP);
+                            let edit = egui::TextEdit::multiline(text)
+                                .id(text_id)
+                                .code_editor()
+                                .frame(egui::Frame::NONE)
+                                .margin(egui::Margin::ZERO)
+                                .desired_width(f32::INFINITY)
+                                .min_size(egui::vec2(0.0, height - TEXT_TOP))
+                                .lock_focus(true)
+                                .layouter(&mut layouter)
+                                .show(ui);
+                            // Room past the last line and column, clear of
+                            // the bars, once the text goes past the view one
+                            // way or the other (a bar shows then).
+                            let size = edit.galley.rect.size() + egui::vec2(0.0, TEXT_TOP);
+                            if size.x > view.x || size.y > view.y {
+                                let past = edit.galley_pos + edit.galley.rect.size();
+                                ui.allocate_rect(
+                                    egui::Rect::from_min_size(
+                                        past,
+                                        egui::Vec2::splat(TEXT_PAST_BARS),
+                                    ),
+                                    egui::Sense::hover(),
+                                );
+                            }
+                            keep_cursor_clear(ui, text_id, &edit, came_up);
+                            crate::scripteditor::follow_selection(ui, text_id);
+                        })
+                    }
+                    // Only the rows in view, as plain text.
+                    // Room past the last line and column, as the text box
+                    // keeps, so the bars lying over the text can be passed.
+                    Some(big) => theme::quiet_scroll_rows_with(
+                        ui,
+                        area,
+                        egui::style::ScrollStyle {
+                            content_margin: egui::Margin {
+                                right: TEXT_PAST_BARS as i8,
+                                bottom: TEXT_PAST_BARS as i8,
+                                ..egui::Margin::ZERO
+                            },
+                            ..theme::thin_scroll()
+                        },
+                        fade,
+                        (row_h, big.starts.len()),
+                        |ui, range| {
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.add_space(if range.start == 0 { TEXT_TOP } else { 0.0 });
+                                for i in range {
+                                    let line = big.line(text, i);
+                                    let shown = ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(line)
+                                                .font(mono.clone())
+                                                .color(pal.text_primary),
+                                        )
+                                        .extend()
+                                        .selectable(false),
+                                    );
+                                    // An empty line still takes its row.
+                                    if line.is_empty() {
+                                        ui.allocate_space(egui::vec2(
+                                            0.0,
+                                            row_h - shown.rect.height(),
+                                        ));
+                                    }
+                                }
+                            });
+                        },
+                    ),
+                };
+            }
+        });
+    if !notes.is_empty() {
+        ui.add_space(6.0);
+        for (icon, note, color) in &notes {
+            ui.add_space(4.0);
+            ui.label(icons::text_line(ui, *icon, note, *color));
+        }
+    }
+    ui.add_space(12.0);
+    let line = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        line.left()..=line.right(),
+        line.top(),
+        egui::Stroke::new(1.0, pal.border_subtle),
+    );
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        // The shortcut, as a key cap.
+        egui::Frame::new()
+            .stroke(egui::Stroke::new(1.0, pal.border_strong))
+            .corner_radius(4)
+            .inner_margin(egui::Margin::symmetric(5, 1))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(keys_label("Enter"))
+                        .font(theme::caption_font())
+                        .color(pal.text_secondary),
+                );
+            });
+        ui.label(egui::RichText::new("to paste").color(pal.text_secondary));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // ↑ from the buttons goes to the text, when it can be edited.
+            crate::widgets::question_buttons_up(
+                ui,
+                ("Paste", crate::widgets::Yes::Primary),
+                "Cancel",
+                false,
+                big.is_none().then_some(text_id),
+            )
+        })
+        .inner
+    })
+    .inner
 }
 
 /// Removes saved passwords from the keychain, on a thread of its own: the
@@ -10435,8 +10841,8 @@ fn update_release(ui: &mut egui::Ui, found: &update::Found, skipped: bool) {
         });
     });
     ui.add_space(8.0);
-    // The bar keeps 4 points from the card's edges; the text, 12 at the
-    // left and 8 from the bar.
+    // The bar keeps 4 points from the card's edges, over the text; the
+    // text, 12 at the left and 8 short of the bar.
     egui::Frame::new()
         .fill(pal.bg_input)
         .stroke(egui::Stroke::new(1.0, pal.border_subtle))
@@ -10451,19 +10857,22 @@ fn update_release(ui: &mut egui::Ui, found: &update::Found, skipped: bool) {
             let area = egui::ScrollArea::vertical()
                 .max_height(NOTES_HEIGHT)
                 .auto_shrink([false, true]);
-            let notes =
-                crate::theme::quiet_scroll_area_with(ui, area, crate::theme::thin_scroll(), |ui| {
-                    ui.add_space(8.0);
-                    update_notes(ui, &found.notes);
-                    ui.add_space(10.0);
-                });
+            // The words wrap 8 points short of the bar, which lies over them.
+            let bar = egui::style::ScrollStyle {
+                content_margin: egui::Margin {
+                    right: 12,
+                    ..egui::Margin::ZERO
+                },
+                ..crate::theme::thin_scroll()
+            };
             // More below: the notes fade out at the bottom, so a cut line
             // does not end dry.
-            let view = notes.inner_rect;
-            let below = notes.content_size.y - notes.state.clamped_offset().y - view.height();
-            if below > 1.0 {
-                fade_bottom(ui.painter(), view, 28.0, pal.bg_input);
-            }
+            let fade = Some((28.0, pal.bg_input));
+            crate::theme::quiet_scroll_area_with(ui, area, bar, fade, |ui| {
+                ui.add_space(8.0);
+                update_notes(ui, &found.notes);
+                ui.add_space(10.0);
+            });
         });
 }
 
@@ -10640,21 +11049,6 @@ fn update_actions(ui: &mut egui::Ui, view: &UpdateView) -> Option<UpdateDo> {
     wanted
 }
 
-/// Fades the bottom `height` points of `rect` into `bg`: what is cut there
-/// goes out softly, saying there is more below.
-fn fade_bottom(painter: &egui::Painter, rect: egui::Rect, height: f32, bg: egui::Color32) {
-    let top = (rect.bottom() - height).max(rect.top());
-    let mut mesh = egui::Mesh::default();
-    let clear = egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), 0);
-    mesh.colored_vertex(egui::pos2(rect.left(), top), clear);
-    mesh.colored_vertex(egui::pos2(rect.right(), top), clear);
-    mesh.colored_vertex(egui::pos2(rect.right(), rect.bottom()), bg);
-    mesh.colored_vertex(egui::pos2(rect.left(), rect.bottom()), bg);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(mesh);
-}
-
 /// A part of a release's notes.
 #[derive(Debug, PartialEq, Eq)]
 enum NoteBlock {
@@ -10828,8 +11222,240 @@ fn menu_letter_line(ui: &egui::Ui, response: &egui::Response, title: &str, font:
 
 #[cfg(test)]
 mod tests {
-    use super::{InFront, NoteBlock, Session, note_blocks, unused_accounts};
+    use super::{
+        BigPaste, InFront, NoteBlock, PASTE_EDIT_LINES, Session, note_blocks, paste_body,
+        thousands, unused_accounts,
+    };
+    use eframe::egui;
     use std::path::PathBuf;
+
+    /// A line break typed after the last line changes what the window
+    /// says: the keyboard stays in the text, not taken back to Paste.
+    #[test]
+    fn a_line_break_typed_in_the_paste_keeps_the_keyboard_in_the_text() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-test");
+        let mut text = "show version\nshow clock".to_owned();
+        let frame = |text: &mut String, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Window::new("Paste").show(ui.ctx(), |ui| {
+                    paste_body(ui, text, None, text_id, None);
+                });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let start = frame(&mut text, vec![]);
+        assert!(
+            start.is_some_and(|id| id != text_id),
+            "Paste has the keyboard"
+        );
+        ctx.memory_mut(|m| m.request_focus(text_id));
+        frame(&mut text, vec![]);
+        let mut state = egui::TextEdit::load_state(&ctx, text_id).expect("the text box");
+        let end = egui::text::CCursor::new(text.chars().count());
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(end)));
+        state.store(&ctx, text_id);
+        let enter = |pressed| egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut text, vec![enter(true), enter(false)]);
+        assert_eq!(text, "show version\nshow clock\n");
+        for _ in 0..3 {
+            assert_eq!(frame(&mut text, vec![]), Some(text_id));
+        }
+    }
+
+    /// The arrows on the paste window's buttons stay in it: ← and → go
+    /// from one button to the other, ↑ to the end of the text, ↓ nowhere;
+    /// never to the buttons of the window behind.
+    #[test]
+    fn the_arrows_on_the_paste_buttons_stay_in_the_window() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-arrows");
+        let mut text = "show version\nshow clock\n".to_owned();
+        let key = |key| {
+            [true, false].map(|pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+        };
+        let behind = std::cell::Cell::new(Vec::new());
+        let frame = |text: &mut String, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                // Buttons all round the window, behind it.
+                let mut ids = Vec::new();
+                for y in [20.0, 650.0] {
+                    for x in [20.0, 500.0, 940.0] {
+                        let at =
+                            egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(40.0, 20.0));
+                        ids.push(ui.put(at, egui::Button::new("x")).id);
+                    }
+                }
+                behind.set(ids);
+                egui::Window::new("Paste")
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        paste_body(ui, text, None, text_id, None);
+                    });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let paste = frame(&mut text, vec![]).expect("Paste has the keyboard");
+        frame(&mut text, vec![]);
+        let mut seen = vec![];
+        for k in [
+            egui::Key::ArrowDown,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowLeft,
+        ] {
+            frame(&mut text, key(k).into());
+            seen.push(frame(&mut text, vec![]));
+        }
+        let cancel = seen[2].expect("on Cancel");
+        assert_eq!(&seen[..2], &[Some(paste), Some(paste)]);
+        assert_ne!(cancel, paste);
+        frame(&mut text, key(egui::Key::ArrowDown).into());
+        assert_eq!(frame(&mut text, vec![]), Some(cancel));
+        frame(&mut text, key(egui::Key::ArrowUp).into());
+        assert_eq!(frame(&mut text, vec![]), Some(text_id));
+        // On at the end of the text, to go on typing.
+        let state = egui::TextEdit::load_state(&ctx, text_id).expect("the text box");
+        let end = egui::text::CCursor::new(text.chars().count());
+        assert_eq!(state.cursor.char_range().map(|r| r.primary), Some(end));
+        let behind = behind.take();
+        assert!(!behind.contains(&cancel) && !behind.contains(&paste));
+    }
+
+    /// ↑ from the buttons brings the end of the text into view every
+    /// time, also when the cursor was there already and the text was
+    /// scrolled away from it.
+    #[test]
+    fn up_from_the_paste_buttons_shows_the_end_of_the_text_every_time() {
+        let ctx = egui::Context::default();
+        let text_id = egui::Id::unique("paste-text-up");
+        let mut text: String = (1..=60).map(|i| format!("show interface {i}\n")).collect();
+        text.push_str("show clock");
+        let mut time = 0.0;
+        let mut frame = |text: &mut String, events: Vec<egui::Event>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 700.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Window::new("Paste")
+                    .fixed_size(egui::vec2(700.0, 400.0))
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        paste_body(ui, text, None, text_id, None);
+                    });
+            });
+            out.textures_delta.clear();
+            ctx.memory(|m| m.focused())
+        };
+        let up = || {
+            [true, false].map(|pressed| egui::Event::Key {
+                key: egui::Key::ArrowUp,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+        };
+        let paste = frame(&mut text, vec![]).expect("Paste has the keyboard");
+        frame(&mut text, vec![]);
+        let settle = |frame: &mut dyn FnMut(&mut String, Vec<egui::Event>) -> Option<egui::Id>,
+                      text: &mut String| {
+            for _ in 0..30 {
+                frame(text, vec![]);
+            }
+            ctx.read_response(text_id)
+                .expect("the text box")
+                .rect
+                .bottom()
+        };
+        frame(&mut text, up().into());
+        let shown = settle(&mut frame, &mut text);
+        // The text scrolled back up with the wheel, the keyboard back on
+        // Paste, and up again: the end is shown again.
+        let over = egui::pos2(500.0, 350.0);
+        frame(
+            &mut text,
+            vec![
+                egui::Event::PointerMoved(over),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 5000.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ],
+        );
+        let scrolled = settle(&mut frame, &mut text);
+        assert!(
+            scrolled > shown + 100.0,
+            "scrolled up: {scrolled} > {shown}"
+        );
+        ctx.memory_mut(|m| m.request_focus(paste));
+        frame(&mut text, vec![]);
+        frame(&mut text, up().into());
+        assert_eq!(settle(&mut frame, &mut text), shown);
+    }
+
+    #[test]
+    fn a_paste_too_long_to_edit_is_indexed_by_line() {
+        assert!(BigPaste::of("show version\nshow clock\n").is_none());
+        let text: String = (0..=PASTE_EDIT_LINES)
+            .map(|i| format!("line {i}\n"))
+            .collect();
+        let big = BigPaste::of(&text).expect("too long to edit");
+        // Every line, and the empty one after the last line break.
+        assert_eq!(big.starts.len(), PASTE_EDIT_LINES + 2);
+        assert_eq!(big.line(&text, 0), "line 0");
+        assert_eq!(
+            big.line(&text, PASTE_EDIT_LINES),
+            format!("line {PASTE_EDIT_LINES}")
+        );
+        assert_eq!(big.line(&text, PASTE_EDIT_LINES + 1), "");
+        assert_eq!(big.chars, text.chars().count());
+        assert_eq!(thousands(7), "7");
+        assert_eq!(thousands(1_000), "1,000");
+        assert_eq!(thousands(130_000), "130,000");
+        assert_eq!(thousands(5_088_895), "5,088,895");
+    }
 
     #[test]
     fn release_notes_leave_out_headings_with_nothing_under_them() {

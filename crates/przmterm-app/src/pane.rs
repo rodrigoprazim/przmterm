@@ -247,6 +247,8 @@ pub struct Pane {
     /// Macro text still to send, and when the next piece is due (`\p`).
     queue: VecDeque<Chunk>,
     queue_at: Option<std::time::Instant>,
+    /// A paste going out over a while: how much, since when.
+    pasting: Option<Pasting>,
     /// The script driving this pane, if one runs.
     script: Option<Script>,
     /// Output as plain text, for the script.
@@ -385,6 +387,7 @@ impl Pane {
             triggers: None,
             queue: VecDeque::new(),
             queue_at: None,
+            pasting: None,
             script: None,
             plain: PlainText::new(),
             transfer: None,
@@ -956,35 +959,142 @@ impl Pane {
 
     /// Sends what was typed or pasted: lines of it (pasted text) one at a
     /// time, each followed by `pause`, behind whatever is still queued, so
-    /// nothing overtakes it.
+    /// nothing overtakes it. Ctrl+C is the exception: it drops what is
+    /// still queued (the rest of a long paste) and goes at once, as it would
+    /// stop a command running; behind no more than [`QUEUE_BACKLOG`] still
+    /// on its way. A bracketed paste cut short is ended first, so the
+    /// program on the other side is not left reading a paste.
+    ///
+    /// The view goes back to the bottom, where what is sent shows, as it
+    /// does for keys: a paste confirmed in the paste window or from the
+    /// menu stayed scrolled up in the history.
     pub fn send_typed(&mut self, bytes: &[u8], pause: std::time::Duration) {
+        if !bytes.is_empty() {
+            self.term.screen_mut().reset_display();
+        }
+        if bytes.contains(&3) && !(self.queue.is_empty() && self.queue_at.is_none()) {
+            let dropped = self.queue.len();
+            let open_paste = self
+                .queue
+                .iter()
+                .any(|c| matches!(c, Chunk::Bytes(b) if b.ends_with(PASTE_END)));
+            self.queue.clear();
+            self.queue_at = None;
+            self.pasting = None;
+            if open_paste {
+                self.send(PASTE_END);
+            }
+            tracing::info!("Ctrl+C dropped {dropped} queued part(s) of what was being typed");
+        }
         let chunks = typed_chunks(bytes, pause);
         if self.queue.is_empty() && self.queue_at.is_none() && chunks.len() == 1 {
             self.send(bytes);
         } else {
+            // In pieces or line by line: its progress is shown, should it
+            // take a while.
+            if chunks.len() > 1 {
+                let pasting = self.pasting.get_or_insert(Pasting {
+                    total: 0,
+                    since: std::time::Instant::now(),
+                    gone: None,
+                });
+                pasting.total += bytes.len();
+                // More of it: going out again, not waiting yet.
+                pasting.gone = None;
+            }
             self.queue.extend(chunks);
         }
     }
 
+    /// How far a paste going out got, once it has taken longer than
+    /// [`PASTING_SHOWN`]; `None` before, and when it is done.
+    ///
+    /// All gone from here is not all taken in on the other side: up to the
+    /// SSH window (2 MB) can still be on its way, and a shell reading a
+    /// bracketed paste shows nothing until it has it all. So it waits for
+    /// the session's reply (the paste shown, or its last line's echo), for
+    /// no longer than [`PASTE_REPLY`].
+    pub fn paste_progress(&mut self, now: std::time::Instant) -> Option<PasteShown> {
+        let pasting = self.pasting.as_mut()?;
+        if self.transport.is_closed() {
+            self.pasting = None;
+            return None;
+        }
+        if let Some(gone) = pasting.gone {
+            let replied = self.last_output.is_some_and(|at| at > gone);
+            if replied || now.duration_since(gone) >= PASTE_REPLY {
+                self.pasting = None;
+                return None;
+            }
+            let shown = now.duration_since(pasting.since) >= PASTING_SHOWN;
+            return shown.then_some(PasteShown::Waiting);
+        }
+        let queued: usize = self
+            .queue
+            .iter()
+            .map(|c| match c {
+                Chunk::Bytes(b) => b.len(),
+                _ => 0,
+            })
+            .sum();
+        let left = queued + self.transport.unsent();
+        if left == 0 {
+            if let Some(pasting) = self.pasting.as_mut() {
+                pasting.gone = Some(now);
+            }
+            return self.paste_progress(now);
+        }
+        let pasting = self.pasting.as_ref()?;
+        if now.duration_since(pasting.since) < PASTING_SHOWN {
+            return None;
+        }
+        let gone = pasting.total.saturating_sub(left);
+        Some(PasteShown::Going(
+            (gone * 100 / pasting.total.max(1)).min(99) as u8,
+        ))
+    }
+
     /// Sends what is due from the macro queue. Returns when to come back for
     /// the rest, if a pause is pending.
+    ///
+    /// A pause is counted from when it was due, not from when the queue is
+    /// looked at again: the queue runs once a frame (16 ms and more, and
+    /// Windows rounds short waits up to about as much), so counted from
+    /// then, pasted lines 5 ms apart went one a frame, three times slower
+    /// and more. What fell due meanwhile goes out now, so on the whole the
+    /// lines keep their pace; no further back than [`QUEUE_CATCH_UP`], so
+    /// a window that was not drawn for a while (hidden) does not send a
+    /// burst of lines on its return.
     pub fn run_queue(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        let mut due = now;
         if let Some(at) = self.queue_at {
             if at > now {
                 return Some(at);
             }
             self.queue_at = None;
+            due = at.max(now.checked_sub(QUEUE_CATCH_UP).unwrap_or(at));
         }
         while let Some(chunk) = self.queue.pop_front() {
             match chunk {
+                // The far end reads slower than this is sent (a shell
+                // taking in a huge paste): the rest waits here, where
+                // Ctrl+C can drop it, not in the session's task.
+                Chunk::Bytes(bytes) if self.transport.unsent() > QUEUE_BACKLOG => {
+                    self.queue.push_front(Chunk::Bytes(bytes));
+                    let at = now + BACKLOG_LOOK;
+                    self.queue_at = Some(at);
+                    return Some(at);
+                }
                 Chunk::Bytes(bytes) => {
                     self.term.screen_mut().reset_display();
                     self.send(&bytes);
                 }
                 Chunk::Pause(d) => {
-                    let at = now + d;
-                    self.queue_at = Some(at);
-                    return Some(at);
+                    due += d;
+                    if due > now {
+                        self.queue_at = Some(due);
+                        return Some(due);
+                    }
                 }
                 // Buttons and shortcuts fill these in before queueing;
                 // elsewhere (triggers) nothing is typed for them.
@@ -998,6 +1108,11 @@ impl Pane {
                     );
                 }
             }
+        }
+        // All handed over, some still on its way or the reply awaited:
+        // come back to see the paste's progress to its end.
+        if self.pasting.is_some() {
+            return Some(now + PASTING_LOOK);
         }
         None
     }
@@ -1469,19 +1584,90 @@ impl Pane {
 /// Typed or pasted bytes in pieces: one per line (up to and with its CR),
 /// `pause` after each but the last. In one piece without a pause, or with
 /// at most one CR (a key, a line).
+/// How far back [`Pane::run_queue`] makes up for pauses that fell due
+/// while it was not looked at: a few frames.
+const QUEUE_CATCH_UP: std::time::Duration = std::time::Duration::from_millis(50);
+/// What typing (a paste) is sent in pieces of, at most, so that the far end
+/// reading it slowly holds up no more than a piece.
+const TYPED_PIECE: usize = 16 * 1024;
+/// How much may be on its way to the far end (sent and not gone out)
+/// before the queue holds the rest back.
+const QUEUE_BACKLOG: usize = 2 * TYPED_PIECE;
+/// How often a held-back queue looks again.
+const BACKLOG_LOOK: std::time::Duration = std::time::Duration::from_millis(10);
+/// How a bracketed paste ends.
+const PASTE_END: &[u8] = b"\x1b[201~";
+/// A paste that takes longer than this to go out shows its progress.
+const PASTING_SHOWN: std::time::Duration = std::time::Duration::from_millis(500);
+/// How often the progress of a paste handed over and still on its way is
+/// looked at.
+const PASTING_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How long a paste all gone from here waits for the session's reply
+/// before it is taken as done.
+const PASTE_REPLY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A paste going out in pieces or line by line, for its progress.
+struct Pasting {
+    /// Bytes to go, all told.
+    total: usize,
+    since: std::time::Instant,
+    /// When the last of it went from here: the session's reply awaited.
+    gone: Option<std::time::Instant>,
+}
+
+/// How far a paste going out got, as its pane and tab show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteShown {
+    /// Going out: how much of it has gone (percent).
+    Going(u8),
+    /// All gone from here; the session has not replied yet.
+    Waiting,
+}
+
+/// What was typed or pasted, split into lines with `pause` after each. Not
+/// a bracketed paste (`ESC [200~` … `ESC [201~`, asked for by the program
+/// on the other side): that program reads it whole, as one paste, and
+/// runs nothing until its end arrives, so paced it only kept the session
+/// waiting (10,000 lines: 50 s of nothing, keys typed meanwhile stuck
+/// behind it).
+///
+/// Anything longer than [`TYPED_PIECE`] goes in pieces of it, the last
+/// never shorter than [`PASTE_END`], which so stays whole.
 fn typed_chunks(bytes: &[u8], pause: std::time::Duration) -> Vec<Chunk> {
     let lines = bytes.iter().filter(|&&b| b == b'\r').count();
-    if pause.is_zero() || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
-        return vec![Chunk::Bytes(bytes.to_vec())];
+    let bracketed = bytes.starts_with(b"\x1b[200~");
+    if pause.is_zero() || bracketed || lines < 2 && bytes.last() == Some(&b'\r') || lines == 0 {
+        return pieces(bytes).map(Chunk::Bytes).collect();
     }
     let mut chunks = Vec::new();
-    for piece in bytes.split_inclusive(|&b| b == b'\r') {
+    for line in bytes.split_inclusive(|&b| b == b'\r') {
         if !chunks.is_empty() {
             chunks.push(Chunk::Pause(pause));
         }
-        chunks.push(Chunk::Bytes(piece.to_vec()));
+        chunks.extend(pieces(line).map(Chunk::Bytes));
     }
     chunks
+}
+
+/// `bytes` in pieces of [`TYPED_PIECE`], a short last one joined to the
+/// one before.
+fn pieces(bytes: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        if at >= bytes.len() && !(at == 0 && bytes.is_empty()) {
+            return None;
+        }
+        let rest = bytes.len() - at;
+        let take = if rest < TYPED_PIECE + PASTE_END.len() {
+            rest
+        } else {
+            TYPED_PIECE
+        };
+        let piece = bytes[at..at + take].to_vec();
+        at += take.max(1);
+        Some(piece)
+    })
 }
 
 #[cfg(test)]
@@ -1516,6 +1702,29 @@ mod tests {
             typed_chunks(b"a\rb\rc\r", std::time::Duration::ZERO).len(),
             1
         );
+        // A bracketed paste is read whole: all at once too.
+        assert_eq!(
+            text(b"\x1b[200~a\rb\rc\r\x1b[201~", pause),
+            "\x1b[200~a\rb\rc\r\x1b[201~"
+        );
+        // Long, in pieces; the end of a paste never cut.
+        let long = [
+            b"\x1b[200~".as_slice(),
+            &[b'x'; 2 * TYPED_PIECE - 9],
+            PASTE_END,
+        ]
+        .concat();
+        let chunks = typed_chunks(&long, pause);
+        let sizes: Vec<usize> = chunks
+            .iter()
+            .map(|c| match c {
+                Chunk::Bytes(b) => b.len(),
+                _ => 0,
+            })
+            .collect();
+        // Cut at the piece, the end would be: the last piece takes it in.
+        assert_eq!(sizes, [TYPED_PIECE, TYPED_PIECE + 3]);
+        assert!(matches!(&chunks[1], Chunk::Bytes(b) if b.ends_with(PASTE_END)));
     }
 
     use super::*;
@@ -1736,6 +1945,220 @@ mod tests {
         assert_eq!(pane.run_queue(now), Some(next), "not due yet");
         assert_eq!(pane.run_queue(next), None, "the rest went out");
         assert!(pane.queue.is_empty());
+    }
+
+    /// Pasted lines 5 ms apart keep that pace though the queue is looked
+    /// at only once a frame: what fell due meanwhile goes out then. After a
+    /// long gap (a window not drawn), no more than the catch-up's worth.
+    #[test]
+    fn pasted_lines_keep_their_pace_between_frames() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        let mut pane = Pane::launcher();
+        let text: String = (0..1000).map(|i| format!("line {i}\r")).collect();
+        pane.send_typed(text.as_bytes(), ms(5));
+        let start = std::time::Instant::now();
+        let lines_left = |pane: &Pane| {
+            pane.queue
+                .iter()
+                .filter(|c| matches!(c, Chunk::Bytes(_)))
+                .count()
+        };
+        // A frame every 16 ms: the 1,000 lines take 5 s, not one a frame.
+        let mut t = start;
+        while !pane.queue.is_empty() {
+            pane.run_queue(t);
+            t += ms(16);
+        }
+        // The frame that sent the last line: the 999 pauses after the
+        // frame it fell due in.
+        let took = t - ms(16) - start;
+        assert!(took >= ms(4_995), "never faster than 5 ms a line: {took:?}");
+        assert!(took < ms(4_995 + 16), "took {took:?}");
+        // Paused for a second (nothing drawn): only the catch-up's worth
+        // at once, then the pace again.
+        pane.send_typed(text.as_bytes(), ms(5));
+        let t = std::time::Instant::now();
+        pane.run_queue(t);
+        let before = lines_left(&pane);
+        pane.run_queue(t + Duration::from_secs(1));
+        let sent = before - lines_left(&pane);
+        assert_eq!(sent, (QUEUE_CATCH_UP.as_millis() / 5) as usize + 1);
+    }
+
+    /// Ctrl+C typed while a paste goes out line by line drops the rest of
+    /// it and goes at once, not after it.
+    #[test]
+    fn ctrl_c_drops_the_rest_of_a_paste() {
+        let ms = std::time::Duration::from_millis;
+        let transport = Open {
+            written: Default::default(),
+            logged_in: Default::default(),
+        };
+        let written = transport.written.clone();
+        let mut pane = Pane::launcher();
+        pane.transport = Box::new(transport);
+        pane.send_typed(b"one\rtwo\rthree\r", ms(5));
+        let now = std::time::Instant::now();
+        assert!(pane.run_queue(now).is_some(), "waits after the first line");
+        // Other keys wait their turn behind the paste.
+        pane.send_typed(b"x", ms(5));
+        assert_eq!(&*written.lock().unwrap(), b"one\r");
+        pane.send_typed(b"\x03", ms(5));
+        assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
+        assert_eq!(pane.run_queue(now + ms(100)), None, "nothing left");
+        assert_eq!(&*written.lock().unwrap(), b"one\r\x03");
+    }
+
+    /// A paste the far end reads slowly waits in the queue, not in the
+    /// session's task: no more than the backlog is on its way, and Ctrl+C
+    /// drops the rest, ending the paste first.
+    #[test]
+    fn a_slow_far_end_holds_the_paste_back_where_ctrl_c_drops_it() {
+        let transport = Slow::default();
+        let (written, unsent) = (transport.written.clone(), transport.unsent.clone());
+        let mut pane = Pane::launcher();
+        pane.transport = Box::new(transport);
+        let body = vec![b'x'; 10 * TYPED_PIECE];
+        let paste = [b"\x1b[200~".as_slice(), &body, PASTE_END].concat();
+        pane.send_typed(&paste, std::time::Duration::from_millis(5));
+        let now = std::time::Instant::now();
+        // Nothing goes out at the far end: only the backlog is sent.
+        assert!(pane.run_queue(now).is_some());
+        let sent = written.lock().unwrap().len();
+        assert_eq!(sent, QUEUE_BACKLOG + TYPED_PIECE);
+        assert!(
+            pane.run_queue(now + std::time::Duration::from_secs(1))
+                .is_some()
+        );
+        assert_eq!(written.lock().unwrap().len(), sent, "held back");
+        // Some of it goes out: more follows.
+        unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        pane.run_queue(now + std::time::Duration::from_secs(2));
+        assert!(written.lock().unwrap().len() > sent);
+        // Ctrl+C: the paste is ended, the rest dropped.
+        let before = written.lock().unwrap().len();
+        pane.send_typed(b"\x03", std::time::Duration::from_millis(5));
+        let tail = written.lock().unwrap()[before..].to_vec();
+        assert_eq!(tail, [PASTE_END, b"\x03"].concat());
+        assert_eq!(
+            pane.run_queue(now + std::time::Duration::from_secs(3)),
+            None
+        );
+    }
+
+    /// A paste that takes a while shows how far it got, from what is
+    /// still queued and still on its way; all gone from here, it waits for
+    /// the session to reply (or for [`PASTE_REPLY`]) before it is done.
+    #[test]
+    fn a_long_paste_shows_its_progress() {
+        let ms = std::time::Duration::from_millis;
+        let transport = Slow::default();
+        let unsent = transport.unsent.clone();
+        let mut pane = Pane::launcher();
+        pane.transport = Box::new(transport);
+        let paste = [
+            b"\x1b[200~".as_slice(),
+            &vec![b'x'; 10 * TYPED_PIECE],
+            PASTE_END,
+        ]
+        .concat();
+        let send = |pane: &mut Pane| pane.send_typed(&paste, ms(5));
+        send(&mut pane);
+        let mut now = std::time::Instant::now();
+        let start = now;
+        pane.run_queue(now);
+        // Not at once: only once it takes a while.
+        assert_eq!(pane.paste_progress(now), None);
+        now += PASTING_SHOWN;
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Going(0)));
+        // The far end takes in what is on its way, a frame at a time.
+        let frame = |pane: &mut Pane, now: &mut std::time::Instant| {
+            unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+            *now += ms(20);
+            pane.run_queue(*now)
+        };
+        frame(&mut pane, &mut now);
+        let Some(PasteShown::Going(part)) = pane.paste_progress(now) else {
+            panic!("still going");
+        };
+        assert!((20..=40).contains(&part), "{part}%");
+        while !pane.queue.is_empty() {
+            frame(&mut pane, &mut now);
+            assert!(now - start < std::time::Duration::from_secs(5), "stuck");
+        }
+        // All handed over, the last still on its way: still going.
+        assert!(matches!(
+            pane.paste_progress(now),
+            Some(PasteShown::Going(_))
+        ));
+        // All gone from here: the session's reply awaited, and looked for.
+        unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        assert!(pane.run_queue(now).is_some());
+        now += ms(100);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        // It replied (the paste shown): done.
+        pane.last_output = Some(now);
+        now += ms(1);
+        assert_eq!(pane.paste_progress(now), None);
+        assert_eq!(pane.run_queue(now), None);
+        // A session that never replies: done after a while all the same.
+        send(&mut pane);
+        while !pane.queue.is_empty() {
+            frame(&mut pane, &mut now);
+        }
+        unsent.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(pane.paste_progress(now), Some(PasteShown::Waiting));
+        assert_eq!(pane.paste_progress(now + PASTE_REPLY), None);
+    }
+
+    /// Takes what is written, and counts all of it as not gone out until
+    /// told otherwise.
+    #[derive(Default)]
+    struct Slow {
+        written: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        unsent: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Transport for Slow {
+        fn protocol(&self) -> Protocol {
+            Protocol::Ssh
+        }
+        fn read(&mut self, _: &mut [u8]) -> Result<usize, TransportError> {
+            Ok(0)
+        }
+        fn write(&mut self, data: &[u8]) -> Result<(), TransportError> {
+            self.written.lock().unwrap().extend_from_slice(data);
+            self.unsent
+                .fetch_add(data.len(), std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+        fn unsent(&self) -> usize {
+            self.unsent.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        fn resize(&mut self, _: Size) -> Result<(), TransportError> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<(), TransportError> {
+            Ok(())
+        }
+    }
+
+    /// Pasting with the view scrolled up in the history takes it back to
+    /// the bottom, as typing does.
+    #[test]
+    fn a_paste_takes_the_view_back_to_the_bottom() {
+        let mut pane = Pane::launcher();
+        let lines: String = (0..200).map(|i| format!("line {i}\r\n")).collect();
+        pane.term.feed(lines.as_bytes());
+        pane.term.screen_mut().scroll_display(50);
+        assert_ne!(pane.term.screen().display_offset(), 0);
+        pane.send_typed(
+            b"show version\rshow clock\r",
+            std::time::Duration::from_millis(5),
+        );
+        assert_eq!(pane.term.screen().display_offset(), 0);
     }
 
     #[test]

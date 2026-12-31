@@ -9,7 +9,8 @@ mod fields;
 mod layout;
 
 pub use buttons::{
-    Yes, colored_button, primary_button, question_buttons, readable_on, secondary_button,
+    Yes, came_up_to, colored_button, primary_button, question_buttons, question_buttons_up,
+    readable_on, secondary_button,
 };
 pub use choice::{combo, segmented_control, segmented_index, toggle_switch};
 pub use confirm::{
@@ -67,6 +68,17 @@ pub fn keep_focus_in<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<
     if let Some(shown) = shown {
         ctx.memory_mut(|m| m.set_modal_layer(shown.response.layer_id));
     }
+}
+
+/// [`keep_focus_in`] for a question (Close tab?, Quit PrzmTerm?), whose
+/// window is in [`egui::Order::Foreground`]: it is also drawn above every
+/// other window, the paste window and the file browsers included, while
+/// it is open. A question holds no menus, which would open under it.
+pub fn keep_on_top<R>(ctx: &egui::Context, shown: Option<&egui::InnerResponse<R>>) {
+    if let Some(shown) = shown {
+        ctx.move_to_top(shown.response.layer_id);
+    }
+    keep_focus_in(ctx, shown);
 }
 
 /// How far the focus ring stands off its widget, and how thick it is.

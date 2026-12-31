@@ -54,12 +54,27 @@ pub enum Yes {
 /// on has a ring from the start, so it is clear what Enter or Space does. Enter with the keyboard on
 /// nothing (after a click on the dialog's text) presses the button it
 /// started on. (Esc is the caller's: it knows whether the Esc that opened
-/// the question is still being read.) The answer given this frame, if any.
+/// the question is still being read.) The arrows stay on the two buttons
+/// ([`question_buttons_up`]). The answer given this frame, if any.
 pub fn question_buttons(
     ui: &mut egui::Ui,
     yes: (&str, Yes),
     no: &str,
     careful: bool,
+) -> Option<bool> {
+    question_buttons_up(ui, yes, no, careful, None)
+}
+
+/// [`question_buttons`], ↑ on a button going to the widget `up` (the
+/// paste window's text). The arrows are the buttons' own: ← and → go from
+/// one to the other, ↓ (and ↑ without `up`) nowhere. egui would move the
+/// keyboard to whatever widget lies that way, in this window or behind it.
+pub fn question_buttons_up(
+    ui: &mut egui::Ui,
+    yes: (&str, Yes),
+    no: &str,
+    careful: bool,
+    up: Option<egui::Id>,
 ) -> Option<bool> {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let pal = p();
@@ -81,6 +96,7 @@ pub fn question_buttons(
         super::strong_focus_ring(ui, &yes_button);
         super::strong_focus_ring(ui, &no_button);
         tab_between(ui, &yes_button, &no_button);
+        arrows_between(ui, &yes_button, &no_button, up);
         let nowhere = ui.ctx().memory(|m| m.focused().is_none());
         let enter = nowhere && ui.input(|i| i.key_pressed(Key::Enter));
         if no_button.clicked() || (enter && careful) {
@@ -92,6 +108,48 @@ pub fn question_buttons(
         }
     })
     .inner
+}
+
+/// The arrows on a question's buttons: `no` is at the left of `yes`, `up`
+/// above both. They are taken from egui (a filter on the button with the
+/// keyboard, read as the next frame starts), so it does not look for a
+/// widget that way itself.
+fn arrows_between(ui: &egui::Ui, yes: &egui::Response, no: &egui::Response, up: Option<egui::Id>) {
+    let Some(on) = [yes, no].into_iter().find(|b| b.has_focus()) else {
+        return;
+    };
+    let arrows = egui::EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(on.id, arrows));
+    let none = egui::Modifiers::NONE;
+    let (left, right, upward) = ui.input_mut(|i| {
+        // ↓ goes nowhere: there is nothing under the buttons.
+        i.consume_key(none, Key::ArrowDown);
+        (
+            i.consume_key(none, Key::ArrowLeft),
+            i.consume_key(none, Key::ArrowRight),
+            i.consume_key(none, Key::ArrowUp),
+        )
+    });
+    if left {
+        no.request_focus();
+    } else if right {
+        yes.request_focus();
+    } else if upward && let Some(up) = up {
+        ui.memory_mut(|m| m.request_focus(up));
+        ui.data_mut(|d| d.insert_temp(up.with("came-up"), true));
+    }
+}
+
+/// Whether the keyboard just came up to `id` from a question's buttons
+/// ([`question_buttons_up`]), asked once: a text box puts its cursor at
+/// its end then, not where it last was.
+pub fn came_up_to(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(id.with("came-up")))
+        .unwrap_or(false)
 }
 
 /// Tab (or Shift+Tab) on one of a question's two buttons goes straight to
@@ -127,8 +185,13 @@ fn tab_between(ui: &egui::Ui, yes: &egui::Response, no: &egui::Response) {
 /// (again), as a dialog opens; after that the keyboard goes where the user
 /// takes it.
 /// Whether this is that first frame.
+///
+/// Kept by `ui`'s scope, not by the widget: a widget's id counts the
+/// widgets drawn before it in the window, so one more or one fewer above
+/// it (a note of the paste window going as a line break is typed) gives it
+/// a new id, and the keyboard was taken back to it from the text.
 pub fn focus_when_shown(ui: &egui::Ui, response: &egui::Response) -> bool {
-    let key = response.id.with("shown-at");
+    let key = ui.scope_id().with("focus-when-shown");
     let pass = ui.ctx().cumulative_pass_nr();
     let last: Option<u64> = ui.data(|d| d.get_temp(key));
     ui.data_mut(|d| d.insert_temp(key, pass));

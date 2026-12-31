@@ -318,6 +318,8 @@ pub struct TerminalView {
     blink_from: std::time::Instant,
     /// Offer "Send BREAK" (serial and Telnet sessions).
     pub offer_break: bool,
+    /// How far a long paste going out got.
+    pub pasting: Option<crate::pane::PasteShown>,
     /// Keyword highlighting for what is shown.
     pub highlighter: Option<std::rc::Rc<przmterm_term::highlight::Highlighter>>,
     /// The keyword colours are turned off for now (*View › Hide Keyword
@@ -363,6 +365,7 @@ impl Default for TerminalView {
             foreground: None,
             blink_from: std::time::Instant::now(),
             offer_break: false,
+            pasting: None,
             highlighter: None,
             keywords_off: false,
             marks: crate::marks::Marks::default(),
@@ -385,6 +388,7 @@ impl TerminalView {
         use przmterm_core::Protocol::{Serial, Telnet};
         Self {
             offer_break: matches!(protocol, Serial | Telnet),
+            pasting: None,
             ..Self::default()
         }
     }
@@ -758,24 +762,29 @@ impl TerminalView {
             }
         }
         self.scroll_bar(ui, response.id, rect, term);
-        if offset > 0 {
-            // Below the find bar while it is open.
-            let down = if self.marks.found.searching() {
-                44.0
-            } else {
-                8.0
+        // Below the find bar while it is open.
+        let mut down = if self.marks.found.searching() {
+            44.0
+        } else {
+            8.0
+        };
+        let bg = rgb(self.ink().bg);
+        // A long paste going out: how far it got, and how to stop it.
+        if let Some(shown) = self.pasting {
+            let words = match shown {
+                crate::pane::PasteShown::Going(percent) => {
+                    format!("Pasting {percent}% · Ctrl+C stops")
+                }
+                crate::pane::PasteShown::Waiting => "Pasted · waiting for the session".to_string(),
             };
-            crate::icons::paint_line(
-                &painter,
-                rect.right_top() + Vec2::new(-10.0, down),
-                Align2::RIGHT_TOP,
-                (
-                    crate::icons::Icon::Up,
-                    &format!("{offset} lines · Shift+End to return"),
-                ),
-                FontId::proportional(12.0),
-                CURSOR,
-            );
+            let at = rect.right_top() + Vec2::new(-10.0, down);
+            corner_note(&painter, at, (crate::icons::Icon::Transfer, &words), bg);
+            down += 24.0;
+        }
+        if offset > 0 {
+            let words = format!("{offset} lines · Shift+End to return");
+            let at = rect.right_top() + Vec2::new(-10.0, down);
+            corner_note(&painter, at, (crate::icons::Icon::Up, &words), bg);
         }
 
         // A dead key waiting for the next one.
@@ -1337,6 +1346,27 @@ pub enum Clear {
     Scrollback,
     Screen,
     All,
+}
+
+/// A line at the terminal's top right corner (`at`, its right top): on a
+/// patch of the terminal's background (`bg`), so the text under it does
+/// not run through it.
+fn corner_note(painter: &egui::Painter, at: Pos2, note: (crate::icons::Icon, &str), bg: Color32) {
+    let galley = painter.layout_job(crate::icons::line(
+        note.0,
+        note.1,
+        FontId::proportional(12.0),
+        CURSOR,
+    ));
+    let rect = Align2::RIGHT_TOP.anchor_size(at, galley.size());
+    painter.rect(
+        rect.expand2(Vec2::new(8.0, 3.0)),
+        CornerRadius::same(6),
+        bg,
+        Stroke::new(1.0, CURSOR.gamma_multiply(0.35)),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min, galley, CURSOR);
 }
 
 impl Clear {

@@ -20,6 +20,14 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Added
 
+- A paste that takes a while to go out shows how far it got: "Pasting 34%
+  · Ctrl+C stops" at the top right of its pane, and the percentage after
+  its tab's title, so the session does not look stuck. All gone from
+  PrzmTerm, it says "Pasted · waiting for the session" until the session
+  replies (a shell shows a bracketed paste only once it has taken it all
+  in), for up to a minute. The line saying
+  how far the view is scrolled back sits on the terminal's background,
+  as this one does, so the text under them does not run through.
 - Closing a tab or a pane, disconnecting a tab, or quitting while a file
   browser's transfers run on that connection asks first, whatever the
   close-confirmation setting, and says how many transfers would stop
@@ -42,6 +50,22 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Ctrl+C typed while a long paste goes out drops the rest of it and goes
+  at once: it waited behind the whole paste, with no way to stop it. A
+  paste the other side reads slowly (a shell taking in 128,000 lines) is
+  held back in PrzmTerm, no more than 32 KB on its way, so Ctrl+C is not
+  stuck behind it either; a bracketed paste cut short is ended first.
+- The paste window (Paste into …) is redone: a line saying how many lines
+  run as commands, with the count of lines and characters; the text on a
+  card, long lines scrolling sideways instead of wrapping, the thin scroll
+  bar, fading out while more is below; notes when the last line has no line
+  break (it waits at the prompt) and when typing to all sends it to every
+  session of the tab; the shortcut as a key cap.
+  It opens as tall as the text, up to 14 lines. Counts have their
+  thousands apart (130,000).
+- A paste too long to edit there (over 2,000 lines or 200 KB) is shown as
+  pasted, only its lines in view drawn: a paste of 130,000 lines opens at
+  once instead of after seconds, and scrolls without stalling.
 - While logging, a click on the status bar's log button opens its menu
   instead of stopping the log, so a click by mistake cannot split a log
   in two files: Stop Logging is in the menu, led by a red square. Not
@@ -127,6 +151,38 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- A paste with the view scrolled up in the history takes it back to the
+  bottom, as typing does: it stayed where it was.
+- Pasting many lines keeps the delay between lines set in Settings (5 ms
+  by default): the lines went one a screen frame, 16 ms and more apart,
+  so 1,000 lines took 16 s and more instead of 5.
+- A paste to a program that reads pastes whole (bracketed paste, as bash
+  and other shells ask for) goes at once: sent line by line with the
+  delay, nothing ran until its end arrived (10,000 lines: 50 s), the
+  session seeming stuck and keys typed meanwhile waiting behind it. With
+  typing to all, each session gets the paste as its own program asked.
+- In the paste window, only the text scrolls: the whole text box, frame
+  and all, scrolled up and down with it. Selecting text past its edge
+  scrolls it too.
+- The thin scroll bars' handle is never shorter than 40 points, so over a
+  very long text it still reads as a handle.
+- The scroll bars of the paste window and of the release notes lie over
+  the text, with no strip kept for them beside it; the other quiet lists'
+  bars have no grey track behind the handle any more.
+- In the paste window, a line break typed after the last line no longer
+  takes the keyboard from the text back to Paste.
+- The paste window says in its first line when the last line waits at the
+  prompt, instead of a note under the text that came and went (the window
+  laid out anew) as a line break was typed.
+- In the paste window, ↑ from the buttons puts the cursor at the end of
+  the text and brings it into view every time, and the cursor's line and column stay clear of the scroll bars
+  lying over the text; the window opens as tall as its lines.
+- The arrow keys on a question's buttons stay on them: ← and → go from
+  one to the other, and in the paste window ↑ goes to the text. They took
+  the keyboard to any control that way, behind the window too.
+- Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all are
+  drawn above every other window: Quit asked with the paste window open
+  showed behind it.
 - The log button's menu no longer spreads "Logging to" across its width
   when a long file name wraps.
 - Dragging the scroll bar of the file browser (SFTP/SCP) scrolls the list
