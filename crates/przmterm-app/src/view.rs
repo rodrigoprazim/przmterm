@@ -572,14 +572,18 @@ impl TerminalView {
         // Fit the grid to the widget, leaving room for the scroll bar.
         let mut inner = rect.shrink(6.0);
         inner.max.x -= SCROLLBAR_W;
+        // Rows a whole number of pixels apart, from a top edge on a pixel:
+        // every row is as tall as the others, and a taller or shorter pane
+        // (the button bar shown or hidden) moves no text and no cursor.
+        // What is left over, less than a row, stays below the last one.
+        let ppp = ui.ctx().pixels_per_point();
+        inner.min.y = (inner.min.y * ppp).ceil() / ppp;
+        let cell_h = (cell_h * ppp).round().max(1.0) / ppp;
         let cols = ((inner.width() / cell_w).floor() as usize).max(1);
         let rows = ((inner.height() / cell_h).floor() as usize).max(1);
-        // What is left over (less than a row) is shared out between the
-        // rows, a fraction of a point each: the first row starts at the top
-        // edge and the last ends at the bottom one, at every font size,
-        // zoom and window size. Rows, cursor, selection and pointer all go
-        // by this pitch; the text keeps its size.
-        let cell_h = (inner.height() / rows as f32).max(cell_h);
+        // Below the last row counts as past the bottom (a selection
+        // dragged there scrolls).
+        inner.max.y = inner.min.y + rows as f32 * cell_h;
         let mut resized = None;
         if (cols, rows) != (term.screen().cols(), term.screen().rows()) {
             term.resize(cols, rows);

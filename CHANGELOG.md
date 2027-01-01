@@ -19,6 +19,10 @@ All notable changes to PrzmTerm are recorded here. The format follows
   shorter) no longer pushes the text at the top into the history when
   the rows below the prompt are empty, and hiding it again brings back
   the lines it had pushed: toggling it leaves the text where it was.
+- The terminal's rows are a whole number of pixels apart again, all the
+  same height: a taller or shorter pane no longer moves the text a pixel
+  or two, or changes the cursor's height. What is left over, less than a
+  row, stays below the last one.
 
 ### Changed
 
