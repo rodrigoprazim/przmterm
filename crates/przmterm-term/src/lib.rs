@@ -222,6 +222,34 @@ struct Primary {
     saved: Saved,
 }
 
+/// Makes `lines` `rows` tall, returning the lines taken off the top.
+///
+/// Shorter, blank rows below the cursor go first (they are not text), then
+/// lines above the cursor, which the caller keeps as history, then rows
+/// below it; taller, blank rows are added below.
+fn fit_rows(
+    lines: &mut Vec<Vec<Cell>>,
+    cursor_row: &mut usize,
+    rows: usize,
+    cols: usize,
+) -> Vec<Vec<Cell>> {
+    while lines.len() > rows
+        && lines.len() > *cursor_row + 1
+        && lines
+            .last()
+            .is_some_and(|l| l.iter().all(|c| *c == Cell::default()))
+    {
+        lines.pop();
+    }
+    let above = lines.len().saturating_sub(rows).min(*cursor_row);
+    let gone: Vec<_> = lines.drain(..above).collect();
+    *cursor_row -= above;
+    lines.truncate(rows);
+    lines.resize(rows, vec![Cell::default(); cols]);
+    *cursor_row = (*cursor_row).min(rows - 1);
+    gone
+}
+
 /// The visible grid plus everything that shapes how bytes land on it.
 #[derive(Debug, Clone)]
 pub struct Screen {
@@ -255,6 +283,10 @@ pub struct Screen {
     /// Times the history was written anew (re-wrapped to a new size, or a
     /// reset): what was worked out over it no longer holds.
     rewrites: u64,
+    /// The last lines of history that a shorter screen pushed there, and
+    /// that a taller one takes back: showing and hiding a panel leaves the
+    /// text where it was. Anything else written to the history ends it.
+    pushed_by_resize: usize,
     /// Tab stops, by column: every 8 until set or cleared (HTS, TBC).
     tabs: Vec<bool>,
     /// Insert mode (IRM, `CSI 4 h`): printing shifts the rest of the line.
@@ -411,6 +443,7 @@ impl Screen {
             display_offset: 0,
             history_base: 0,
             rewrites: 0,
+            pushed_by_resize: 0,
             tabs: default_tabs(cols),
             insert_mode: false,
             last_char: None,
@@ -683,25 +716,55 @@ impl Screen {
                 }
             }
         }
-        while self.lines.len() > rows {
-            if self.cursor.row > 0 {
-                let line = self.lines.remove(0);
-                if self.primary.is_none() {
-                    self.push_scrollback(line);
-                }
-                self.cursor.row -= 1;
-            } else {
-                self.lines.pop();
-            }
-        }
-        while self.lines.len() < rows {
-            self.lines.push(vec![Cell::default(); cols]);
-        }
         if let Some(primary) = &mut self.primary {
+            // A full-screen program is drawing: it redraws itself, and the
+            // shell's screen under it keeps its text for when it ends.
+            fit_rows(&mut self.lines, &mut self.cursor.row, rows, cols);
             for line in &mut primary.lines {
                 line.resize(cols, Cell::default());
             }
-            primary.lines.resize(rows, vec![Cell::default(); cols]);
+            let gone = fit_rows(
+                &mut primary.lines,
+                &mut primary.saved.cursor.row,
+                rows,
+                cols,
+            );
+            let kept = self.pushed_by_resize;
+            for line in gone {
+                self.push_scrollback(line);
+            }
+            self.pushed_by_resize = kept;
+        } else if rows < self.lines.len() {
+            let gone = fit_rows(&mut self.lines, &mut self.cursor.row, rows, cols);
+            let kept = self.pushed_by_resize;
+            let pushed = if self.scrollback_limit == 0 {
+                0
+            } else {
+                gone.len()
+            };
+            for line in gone {
+                self.push_scrollback(line);
+            }
+            self.pushed_by_resize = (kept + pushed).min(self.scrollback.len());
+        } else {
+            // Taller: first the lines a shorter screen pushed into history,
+            // then blank rows below.
+            let back = self
+                .pushed_by_resize
+                .min(rows - self.lines.len())
+                .min(self.scrollback.len());
+            for _ in 0..back {
+                let mut line = self
+                    .scrollback
+                    .pop_back()
+                    .map(|p| p.cells())
+                    .unwrap_or_default();
+                line.resize(cols, Cell::default());
+                self.lines.insert(0, line);
+            }
+            self.pushed_by_resize -= back;
+            self.cursor.row += back;
+            self.lines.resize(rows, vec![Cell::default(); cols]);
         }
         self.cols = cols;
         self.rows = rows;
@@ -794,6 +857,7 @@ impl Screen {
         self.lines = screen;
         self.scrollback = history;
         self.history_base += dropped;
+        self.pushed_by_resize = 0;
         self.cursor.row = new_cursor.0.saturating_sub(top).min(rows - 1);
         self.cursor.col = new_cursor.1.min(cols - 1);
         self.display_offset = 0;
@@ -814,6 +878,7 @@ impl Screen {
     }
 
     fn push_scrollback(&mut self, mut line: Vec<Cell>) {
+        self.pushed_by_resize = 0;
         if self.scrollback_limit == 0 {
             return;
         }
@@ -1002,6 +1067,7 @@ impl Screen {
             3 => {
                 self.history_base += self.scrollback.len() as u64;
                 self.scrollback.clear();
+                self.pushed_by_resize = 0;
                 self.display_offset = 0;
             }
             _ => {}
@@ -2051,6 +2117,66 @@ mod tests {
         assert_eq!(t.screen().text(), "c\nd");
         assert_eq!(t.screen().scrollback_len(), 2);
         assert_eq!(t.screen().cursor(), Cursor { row: 1, col: 1 });
+    }
+
+    #[test]
+    fn shrinking_drops_blank_rows_before_text() {
+        // A banner and a prompt at the top: a panel shown below takes
+        // the empty rows, not the banner.
+        let mut t = term(10, 6, "banner\r\nline\r\n$ ");
+        t.resize(10, 4);
+        assert_eq!(t.screen().scrollback_len(), 0);
+        assert_eq!(t.screen().line_text(0), "banner");
+        assert_eq!(t.screen().cursor(), Cursor { row: 2, col: 2 });
+    }
+
+    #[test]
+    fn showing_and_hiding_a_panel_leaves_the_text_in_place() {
+        let mut t = term(10, 4, "a\r\nb\r\nc\r\nd\r\n$ ");
+        let before = (
+            t.screen().text(),
+            t.screen().scrollback_len(),
+            t.screen().cursor(),
+        );
+        for _ in 0..3 {
+            t.resize(10, 2);
+            assert_eq!(t.screen().text(), "d\n$");
+            t.resize(10, 4);
+            assert_eq!(
+                (
+                    t.screen().text(),
+                    t.screen().scrollback_len(),
+                    t.screen().cursor()
+                ),
+                before
+            );
+        }
+        // Blank rows below a short screen the same, over and over.
+        let mut t = term(10, 6, "banner\r\n$ ");
+        for _ in 0..3 {
+            t.resize(10, 3);
+            t.resize(10, 6);
+        }
+        assert_eq!(t.screen().scrollback_len(), 0);
+        assert_eq!(t.screen().line_text(0), "banner");
+        assert_eq!(t.screen().cursor(), Cursor { row: 1, col: 2 });
+    }
+
+    #[test]
+    fn a_taller_screen_takes_back_only_what_resizing_pushed() {
+        // History written by the program stays history.
+        let mut t = term(10, 3, "a\r\nb\r\nc\r\nd\r\n$ ");
+        assert_eq!(t.screen().scrollback_len(), 2);
+        t.resize(10, 5);
+        assert_eq!(t.screen().scrollback_len(), 2);
+        assert_eq!(t.screen().cursor().row, 2);
+        // Output after a shrink ends what a taller screen takes back.
+        t.resize(10, 2);
+        assert_eq!(t.screen().scrollback_len(), 3);
+        t.feed(b"\r\nx");
+        t.resize(10, 4);
+        assert_eq!(t.screen().scrollback_len(), 4);
+        assert_eq!(t.screen().line_text(1), "x");
     }
 
     #[test]
