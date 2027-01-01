@@ -13,6 +13,13 @@ All notable changes to PrzmTerm are recorded here. The format follows
   user could make the accessibility connection stop answering by asking
   for its properties at the wrong moment (RUSTSEC-2026-0752).
 
+### Fixed
+
+- Showing the button bar (or anything else that makes the terminal
+  shorter) no longer pushes the text at the top into the history when
+  the rows below the prompt are empty, and hiding it again brings back
+  the lines it had pushed: toggling it leaves the text where it was.
+
 ### Changed
 
 - The site moved to its own address, term.przm.com.br: *About PrzmTerm*,
