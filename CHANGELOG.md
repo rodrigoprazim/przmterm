@@ -7,6 +7,18 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all stay
+  in the middle of the window, as the other questions: their title bar no
+  longer moves them.
+
+### Fixed
+
+- On macOS, *Keyboard Shortcuts* shows ⌘Q for Quit PrzmTerm, from the
+  PrzmTerm menu as in every Mac app, and says it cannot be changed: the
+  row had no key while ⌘Q quit all the same.
+
 ## [1.0.1] - 2026-12-31
 
 ### Security

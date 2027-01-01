@@ -7370,11 +7370,13 @@ impl PrzmApp {
             // menu, the shortcut): the keyboard starts on Close (Disconnect),
             // so Enter or Space confirms it.
             let mut answer = None;
+            // Fixed in the middle, as the other questions: not moved.
             let shown = egui::Window::new(title)
                 .pivot(egui::Align2::CENTER_CENTER)
                 .title_frame(crate::theme::question_title(ctx))
                 .order(egui::Order::Foreground)
-                .default_pos(center)
+                .fixed_pos(center)
+                .movable(false)
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
@@ -7955,6 +7957,7 @@ impl PrzmApp {
                 .title_frame(crate::theme::question_title(ctx))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .movable(false)
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
@@ -7994,7 +7997,8 @@ impl PrzmApp {
                 .title_frame(crate::theme::question_title(ctx))
                 .order(egui::Order::Foreground)
                 .pivot(egui::Align2::CENTER_CENTER)
-                .default_pos(ctx.content_rect().center())
+                .fixed_pos(ctx.content_rect().center())
+                .movable(false)
                 .collapsible(false)
                 .resizable(false)
                 .show_fit(ctx, |ui| {
