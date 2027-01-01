@@ -26,7 +26,8 @@
   </description>
   <launchable type="desktop-id">io.github.rodrigoprazim.przmterm.desktop</launchable>
   <icon type="stock">io.github.rodrigoprazim.przmterm</icon>
-  <url type="homepage">https://github.com/rodrigoprazim/przmterm</url>
+  <url type="homepage">https://term.przm.com.br/</url>
+  <url type="vcs-browser">https://github.com/rodrigoprazim/przmterm</url>
   <url type="bugtracker">https://github.com/rodrigoprazim/przmterm/issues</url>
   <categories>
     <category>Network</category>

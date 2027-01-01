@@ -7,6 +7,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The site moved to its own address, term.przm.com.br: *About PrzmTerm*,
+  *Help › Website* and the packages lead there. The old address still
+  takes you to it.
+
 ## [1.0.1] - 2026-12-31
 
 ### Security
