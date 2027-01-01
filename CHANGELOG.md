@@ -52,6 +52,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Changed
 
+- Close tab?, Close pane?, Disconnect, Quit PrzmTerm? and Send to all stay
+  in the middle of the window, as the other questions: their title bar no
+  longer moves them.
 - The log's times are the computer's own, with their offset from UTC
   (`2026-12-31T16:35:42.907662-03:00`), instead of UTC: they match the
   clock of what happened.
@@ -174,6 +177,9 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ### Fixed
 
+- On macOS, *Keyboard Shortcuts* shows ⌘Q for Quit PrzmTerm, from the
+  PrzmTerm menu as in every Mac app, and says it cannot be changed: the
+  row had no key while ⌘Q quit all the same.
 - A paste with the view scrolled up in the history takes it back to the
   bottom, as typing does: it stayed where it was.
 - Pasting many lines keeps the delay between lines set in Settings (5 ms

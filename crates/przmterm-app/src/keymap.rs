@@ -231,6 +231,18 @@ pub fn command(id: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.id == id)
 }
 
+/// ⌘Q on macOS: the Quit item of the PrzmTerm menu, which macOS gives
+/// every app. Not a shortcut of PrzmTerm's own (none is set for Quit
+/// there), so it was missing from the list while it quit all the same.
+fn menu_quit_keys() -> Option<Keys> {
+    Chord::parse("Cmd+Q")
+        .and_then(|c| Keys::from_chord(&c))
+        .ok()
+}
+
+/// Why ⌘Q cannot be changed in the list.
+const MENU_QUIT: &str = "Quit in the PrzmTerm menu, as in every Mac app";
+
 /// The built-in shortcuts.
 pub fn defaults() -> Keymap {
     Keymap {
@@ -803,11 +815,24 @@ impl KeymapEditor {
                             .show(ui, |ui| {
                                 for (n, c) in COMMANDS.iter().enumerate() {
                                     let keys = self.primary(c.id).map(|i| self.rows[i].0);
+                                    // ⌘Q quits from the PrzmTerm menu on
+                                    // macOS: shown, and not changed here.
+                                    let menu_quit = cfg!(target_os = "macos")
+                                        && c.id == "quit"
+                                        && keys.is_none();
                                     list_row(ui, n > 0, |ui| {
                                         ui.label(c.label);
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
+                                                if menu_quit {
+                                                    ui.add_space(crate::theme::SPACE_24);
+                                                    let caps = ui.scope(|ui| {
+                                                        key_caps(ui, menu_quit_keys().as_ref());
+                                                    });
+                                                    caps.response.on_hover_text(MENU_QUIT);
+                                                    return;
+                                                }
                                                 if crate::icons::tinted_button(
                                                     ui,
                                                     crate::icons::Icon::Edit,
@@ -951,7 +976,11 @@ impl KeymapEditor {
                         }
                     });
                 });
-                ui.weak("Copy and paste (⌘C/⌘V, Ctrl+Shift+C/V) cannot be changed.");
+                ui.weak(if cfg!(target_os = "macos") {
+                    "Copy and paste (⌘C/⌘V) and Quit (⌘Q, the PrzmTerm menu's) cannot be changed."
+                } else {
+                    "Copy and paste (Ctrl+Shift+C/V) cannot be changed."
+                });
             });
         self.edit_dialog(ctx, config_dir, buttons, vault);
         if self.changed {
