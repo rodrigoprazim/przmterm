@@ -14,16 +14,38 @@ works on servers, cloud VMs, home labs or network gear: a session tree with
 inherited settings, logging and automation. Written in Rust, one binary per
 platform for macOS, Windows and Linux. No Electron, no web view.
 
-> **Status:** 0.9.0 is out; 1.0.0 is being prepared through release
-> candidates. See the [roadmap](ROADMAP.md).
+> **Status:** 1.0.1 is the current release, and the configuration files
+> stay compatible from 1.0 on. Next come VNC (1.1.0) and the interface in
+> other languages (1.2.0); see the [roadmap](ROADMAP.md) and the
+> [changelog](CHANGELOG.md).
+
+## Features
+
+- **Sessions** in a tree of folders that pass their settings down, opened
+  in tabs, splits and tab groups, with quick connect for a host that is not
+  saved.
+- **SSH, Telnet and serial**, with jump hosts, port forwarding, X11, legacy
+  algorithms per session for older equipment, and BREAK on serial and
+  Telnet.
+- **Passwords** in the system keychain or an encrypted vault, never in the
+  configuration files.
+- **Files** over SFTP (a browser of its own), SCP and Zmodem.
+- **Automation:** button bars, triggers, keyword highlighting, logging,
+  Rhai scripts, `przm run` without a window, and an MCP server for AI
+  assistants.
+- **Moving in** from SecureCRT, PuTTY, MTPuTTY, Xshell, MobaXterm, ZOC,
+  iTerm2, Royal TS, WezTerm and OpenSSH's config; backups to move your
+  setup to another computer or hand it to someone.
+- **Updates itself**, each download checked against signed checksums, and
+  runs portable from a USB stick on Windows.
 
 ## Goals
 
 - **Native and fast.** egui on the GPU; the terminal grid has its own wgpu
-  renderer, glyphs drawn once into an atlas.
-- **Built for network gear.** Serial with BREAK, Telnet, legacy SSH algorithms
-  per session, and sessions imported from SecureCRT, PuTTY, MTPuTTY,
-  Xshell, MobaXterm, ZOC, iTerm2, Royal TS, WezTerm and OpenSSH's config.
+  renderer, glyphs drawn once into an atlas. A long history stays light:
+  it is kept as text, about 30 MB for 128,000 lines.
+- **Built for network gear** as much as for servers: serial, Telnet and
+  older SSH algorithms are first-class, not an afterthought.
 - **Everything is a command.** The GUI, the `przm` CLI, scripts and an MCP server
   call the same command bus.
 - **Plain-text configuration.** Sessions are TOML files you can keep in Git.
@@ -41,8 +63,8 @@ longer want your sessions (see
   install only for you (no administrator needed) or for everyone (Program
   Files, needs an administrator), adds PrzmTerm to the Start menu and can
   put `przm` (the command line) on the PATH; it is removed in *Settings ›
-  Apps*. It installs over a copy from the setup program of 1.0.0-rc.20 and
-  earlier, in the same folder, and takes its place in *Apps*.
+  Apps*. It also replaces a copy from the setup program of 1.0.0-rc.20
+  and earlier, in the same folder.
   Or unpack the `.zip` anywhere and run `PrzmTerm.exe` (the desktop app)
   or `przm.exe`. Or take the portable program, `…-portable.exe`: one file
   that needs no installing and keeps its settings, sessions and vault in
@@ -64,10 +86,10 @@ longer want your sessions (see
   `brew install --cask rodrigoprazim/przmterm/przmterm` (Homebrew, from the
   tap [rodrigoprazim/homebrew-przmterm](https://github.com/rodrigoprazim/homebrew-przmterm),
   once called `rodrigoprazim/tap`, a name that still works; it also puts
-  `przm` on the PATH); on Windows, from 1.0.0,
-  `winget install RodrigoPrazim.PrzmTerm` (the `.msi` for you; add
-  `--scope machine` for everyone). Either way PrzmTerm then updates itself
-  as below.
+  `przm` on the PATH); on Windows,
+  `winget install RodrigoPrazim.PrzmTerm` once Microsoft has accepted the
+  package into winget (the `.msi` for you; add `--scope machine` for
+  everyone). Either way PrzmTerm then updates itself as below.
 - **Linux** (x86_64, Ubuntu 22.04, Debian 12, Fedora 36, RHEL / Rocky /
   AlmaLinux 9 or newer, a desktop with OpenGL or Vulkan): on Ubuntu and
   Debian, open the `.deb` (or
@@ -78,28 +100,27 @@ longer want your sessions (see
   `.tar.gz` and run `przmterm`. For serial ports, add yourself to the
   `dialout` group (`sudo usermod -aG dialout $USER`, then log in again).
 
-*Help* › *Check for Updates*
-looks for a newer release on GitHub; PrzmTerm also looks when it starts,
-opens that window when it finds one and shows it in the status bar. The
-window shows what is new; *Skip This Version* keeps it from opening for that
-release, until a newer one comes out.
-*Install and Restart* downloads the release, checks it against the signed
-checksums below, and replaces this copy: PrzmTerm.app on macOS, the
-programs in their folder elsewhere; a copy installed with the Windows
-`.msi` (or the setup program before it) is updated by the new `.msi`, for
-everyone or for you as before, one installed from the `.deb` or the `.rpm`
-by the new package (Linux asks for your password), and the portable
-program by the new portable program, under the same name. When it cannot (no right to write
-there), the checked file is left in Downloads and opened. The download
-goes to a new folder of a random name (for you alone on Linux and macOS),
-and the file is checked against the signed checksum again right where it
-is used: an archive is unpacked from the bytes that were checked, and the
-Windows `.msi` is checked, and kept from changing, when PrzmTerm restarts
-to install it: a copy of PrzmTerm waits for it to quit, runs Windows
-Installer (`msiexec`, which shows its progress and, for everyone, asks for
-an administrator) and starts the new version. *Skip This
-Version* stops a release from being announced at start. Nothing is
-downloaded or installed until you click.
+### Updates
+
+*Help* › *Check for Updates* looks for a newer release on GitHub. PrzmTerm
+also looks when it starts, and when it finds one it opens that window, with
+what is new, and shows it in the status bar. *Skip This Version* keeps that
+release from being announced again. Nothing is downloaded or installed
+until you click *Install and Restart*.
+
+*Install and Restart* downloads the release into a new folder of a random
+name (yours alone on Linux and macOS), checks it against the signed
+checksums below, and replaces this copy the way it was installed:
+PrzmTerm.app on macOS; the new `.msi` on Windows, for everyone or for you
+as before (Windows Installer shows its progress and, for everyone, asks for
+an administrator); the new `.deb` or `.rpm` on Linux (which asks for your
+password); the programs in their folder for the `.zip` and the `.tar.gz`;
+and the portable program by the new one, under the same name. The file is
+checked again right where it is used, so it cannot change between the check
+and the install. When PrzmTerm cannot write where it is installed, the
+checked file is left in Downloads and opened.
+
+### Checking a download
 
 `SHA256SUMS.txt` lists every file's checksum. When it comes with
 `SHA256SUMS.txt.asc`, that is signed with the release key in
@@ -125,9 +146,11 @@ cargo run --release            # desktop app (przmterm)
 cargo run --release -p przmterm-cli -- --help   # CLI (przm)
 ```
 
-The terminal grid is drawn with wgpu. If text looks wrong on a graphics
-driver, `PRZMTERM_RENDERER=egui` paints it with egui instead, as before
-0.9.0.
+The terminal grid is drawn with wgpu: Direct3D 12 on Windows, Metal on
+macOS, Vulkan or OpenGL on Linux. If text looks wrong on a graphics
+driver, `PRZMTERM_RENDERER=egui` paints it with egui instead, and
+`WGPU_BACKEND` (`dx12`, `vulkan`, `metal` or `gl`) chooses another
+graphics API.
 
 ## Using PrzmTerm
 
@@ -152,10 +175,14 @@ never to those files.
 | --- | --- | --- |
 | New tab (same session, no new login) | Ctrl+Shift+T | ⌘⇧T |
 | New PrzmTerm tab (to connect to another host) | Ctrl+Shift+N | ⌘⇧N |
+| Close tab | Ctrl+Shift+W | ⌘⇧W |
 | Split: grid / side by side / stacked | Ctrl+Shift+G / D / E | ⌘⇧G / D / E |
 | Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V | ⌘C / ⌘V |
 | Hide / show the session list | Ctrl+Shift+S | ⌘⇧S |
 | Zoom the font in / out, reset | Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0 | ⌘+wheel or pinch, ⌘= / ⌘- / ⌘0 |
+
+Every shortcut can be changed in *Tools › Keyboard Shortcuts* (*PrzmTerm ›
+Keyboard Shortcuts* on macOS), except copy and paste and, on macOS, ⌘Q.
 
 A sample configuration is in [examples/config](examples/config). Try it with
 `PRZMTERM_HOME=examples/config cargo run`.
@@ -177,7 +204,8 @@ A sample configuration is in [examples/config](examples/config). Try it with
 
 Releases are built from this repository's source by the
 [release workflow](.github/workflows/release.yml) on GitHub Actions. Their
-checksums are signed with the release key (see [Install](#install)). Windows
+checksums are signed with the release key (see
+[Checking a download](#checking-a-download)). Windows
 executables are not signed yet: the free code signing of the
 [SignPath Foundation](https://signpath.org) is for projects with a wider
 following, and PrzmTerm will apply again once it has one. The workflow is

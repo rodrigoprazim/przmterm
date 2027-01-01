@@ -314,7 +314,34 @@ Also in 1.1.0, on the D-Bus side (Linux only); zbus 4 (RUSTSEC-2026-0724,
 the built-in viewer, directly and through SSH, on several controller
 versions and with TLS on and off.
 
-## After 1.1
+## 1.2.0 — Languages
+
+The interface in other languages, English still the default and the
+source.
+
+- [ ] **Translatable texts.** Every text of the interface in Fluent files
+  (`locales/<language>/przmterm.ftl`), built into the binary; plurals and
+  numbers written as each language writes them. A test checks that every
+  language has every text, with the same placeholders, and that no text is
+  left unused; a text missing in a language falls back to English. The
+  diagnostic log, configuration keys and the launcher's commands stay in
+  English
+- [ ] **Choosing the language.** The system's by default, another one in
+  the settings, switched at once without restarting
+- [ ] **First languages.** Português (Brasil), Español, 简体中文, Русский,
+  Deutsch, Français and 日本語; later 한국어, Italiano, Polski, Türkçe,
+  Bahasa Indonesia, Tiếng Việt, Українська and 繁體中文. Chinese, Japanese and
+  Korean drawn with the system's fonts
+- [ ] **Window sizes.** Every window checked in every language: longer
+  texts (German, Portuguese) neither widen a window nor leave it empty
+
+Out of scope: languages written right to left or needing shaping (Arabic,
+Hebrew, Persian, Hindi, Thai), which egui does not draw.
+
+**Gate:** every window checked in every first language, Portuguese
+reviewed by a native speaker.
+
+## After 1.2
 
 More button functions, as in SecureCRT's *Map Button*: send to the command
 window, credentials, menu and scroll bar functions, Telnet/SSH/VT/TN3270
