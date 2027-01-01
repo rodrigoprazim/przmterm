@@ -83,7 +83,7 @@ PublisherUrl: https://github.com/rodrigoprazim
 PublisherSupportUrl: $repo/issues
 Author: Rodrigo Prazim
 PackageName: PrzmTerm
-PackageUrl: https://rodrigoprazim.github.io/przmterm/
+PackageUrl: https://term.przm.com.br/
 License: MIT OR Apache-2.0
 LicenseUrl: $repo#license
 ShortDescription: Terminal for SSH, Telnet and serial sessions.

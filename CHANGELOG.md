@@ -13,6 +13,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
   user could make the accessibility connection stop answering by asking
   for its properties at the wrong moment (RUSTSEC-2026-0752).
 
+### Changed
+
+- The site moved to its own address, term.przm.com.br: *About PrzmTerm*,
+  *Help › Website* and the packages lead there. The old address still
+  takes you to it.
+
 ## [1.0.1] - 2026-12-31
 
 ### Security

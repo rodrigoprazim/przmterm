@@ -11,7 +11,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rodrigoprazim/przmterm"
-homepage = "https://github.com/rodrigoprazim/przmterm"
+homepage = "https://term.przm.com.br/"
 authors = ["PrzmTerm contributors"]
 
 [workspace.dependencies]

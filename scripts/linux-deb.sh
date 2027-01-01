@@ -54,7 +54,7 @@ Depends: libc6 (>= $glibc), libgcc-s1, libdbus-1-3
 Recommends: libgl1 | libvulkan1, libxkbcommon-x11-0, libwayland-client0
 Section: net
 Priority: optional
-Homepage: https://github.com/rodrigoprazim/przmterm
+Homepage: https://term.przm.com.br/
 Description: terminal for network and systems engineers
  SSH, Telnet and serial consoles with a session tree and inherited
  settings, logging, buttons, scripts, SFTP and a password vault.

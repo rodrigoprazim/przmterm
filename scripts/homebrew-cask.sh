@@ -24,7 +24,7 @@ cask "przmterm" do
   url "https://github.com/rodrigoprazim/przmterm/releases/download/v#{version}/przmterm-#{version}-macos-universal.dmg"
   name "PrzmTerm"
   desc "Terminal client for SSH, Telnet and serial sessions"
-  homepage "https://github.com/rodrigoprazim/przmterm"
+  homepage "https://term.przm.com.br/"
 
   livecheck do
     url :url

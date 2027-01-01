@@ -43,7 +43,7 @@ Version:        $rpm_version
 Release:        1
 Summary:        Terminal for network and systems engineers
 License:        MIT OR Apache-2.0
-URL:            https://github.com/rodrigoprazim/przmterm
+URL:            https://term.przm.com.br/
 BuildArch:      x86_64
 # The libraries the programs link to (the C library, libdbus) are found by
 # rpmbuild;

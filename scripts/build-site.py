@@ -36,7 +36,7 @@ from pygments.util import ClassNotFound
 
 REPO = "rodrigoprazim/przmterm"
 GH = f"https://github.com/{REPO}"
-SITE = "https://rodrigoprazim.github.io/przmterm/"
+SITE = "https://term.przm.com.br/"
 BLOB = f"{GH}/blob/main/"
 
 # (output file, source file, English title, Portuguese title, short description)
