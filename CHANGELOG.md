@@ -7,6 +7,12 @@ All notable changes to PrzmTerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- On Linux, the D-Bus library is on zbus 5.19.3: a program of the same
+  user could make the accessibility connection stop answering by asking
+  for its properties at the wrong moment (RUSTSEC-2026-0752).
+
 ### Changed
 
 - The site moved to its own address, term.przm.com.br: *About PrzmTerm*,
